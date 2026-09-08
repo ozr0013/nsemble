@@ -1,0 +1,109 @@
+# WAM
+
+**One workspace, many people, many agents.**
+
+Working with an AI agent is a single-player activity today. Each person runs an assistant in a private terminal or chat window, and teammates see only the end result: a pasted transcript, a screen share, a commit nobody watched being produced. WAM gives a small team one live workspace where several people and the AI agents they already use work on the same task at the same time. Each member attaches their own assistant over MCP, and every proposal, edit, and tool call lands in one shared, attributed timeline.
+
+This is the MVP: accounts, workspaces, real-time shared state, a bring-your-own-agent integration layer, an ordered event log with attribution, and an approval gate on every write.
+
+---
+
+## Quick start
+
+```bash
+cp .env.example .env
+npm install
+npm run seed      # creates a demo team, workspace, and agent token
+npm run dev       # api on :4000, web on :5173
+```
+
+Open http://localhost:5173 and sign in as `omar@wam.dev` / `password123`.
+
+For a single-process build:
+
+```bash
+npm run build && npm start   # serves the built UI from :4000
+```
+
+## Attach your own assistant
+
+The workspace is the MCP server; assistants are the clients. Create an agent in the workspace UI ("Attach agent") and it hands you a token, once. Then point any MCP client at the bridge:
+
+```json
+{
+  "mcpServers": {
+    "wam": {
+      "command": "npx",
+      "args": ["tsx", "/absolute/path/to/WAM/mcp/src/index.ts"],
+      "env": {
+        "WAM_AGENT_TOKEN": "wam_...",
+        "WAM_URL": "http://localhost:4000"
+      }
+    }
+  }
+}
+```
+
+The assistant then sees six tools:
+
+| Tool | What it does |
+| --- | --- |
+| `wam_context` | Goal, members, other agents, pending count, last 25 events |
+| `wam_read_doc` | Current shared document text |
+| `wam_read_events` | Replay the log from a sequence number |
+| `wam_post_message` | Say something in the shared timeline, attributed |
+| `wam_propose` | Queue a write for human approval |
+| `wam_list_proposals` | See what is pending and what was decided |
+
+Nothing an assistant does writes to shared state. `wam_propose` queues; a human approves.
+
+## How it works
+
+**Approval gate.** An agent token carries scopes. The default is `read,propose`: the agent can look and suggest, and its intended write sits in the workspace as a proposal until a member approves or rejects it. Only an agent a member explicitly granted `write` can skip the gate. `server/src/routes/agent.ts` and `server/src/lib/auth.ts`.
+
+**Concurrent editing.** Humans edit at human speed, approved agent writes land at machine speed, and both go through the same Yjs CRDT document, so concurrent edits merge instead of clobbering. The server holds one live `Y.Doc` per workspace document, relays the Yjs sync protocol over `/ws/doc`, and persists the encoded CRDT state write-behind so a reconnecting client resumes rather than restarts. `server/src/lib/ydocs.ts`, `server/src/lib/realtime.ts`.
+
+**Attributed, replayable log.** Every meaningful action appends one event with a gapless per-workspace `seq`, an actor (a member, or an agent plus the member who attached it), and a JSON payload. Because seq is gapless, any participant can reconstruct how the workspace reached its current state by replaying from 0. Sequence allocation happens inside an `IMMEDIATE` transaction rather than as a read-then-write, since agents append fast enough to race. `server/src/lib/events.ts`.
+
+**Two channels.** `/ws/doc` carries binary Yjs sync and awareness frames. `/ws/events` carries JSON: a replay of the recent log on connect, then live events, proposal changes, and presence.
+
+## Layout
+
+```
+server/    Express API, websockets, Yjs rooms, event log      (TypeScript)
+web/       Vite + React + Tailwind client                     (TypeScript)
+mcp/       stdio MCP server — the bring-your-own-agent bridge  (TypeScript)
+scripts/   smoke, realtime/CRDT, and MCP verification
+```
+
+## Data model
+
+`users`, `workspaces`, `memberships`, `agents`, `events`, `proposals`, `docs`. Drizzle ORM over SQLite via Node's built-in `node:sqlite` driver, so there is no native build step. Table definitions are plain (text ids, ISO timestamps, no SQLite-only types) so the same Drizzle schema ports to Postgres by swapping the dialect in `server/src/db/index.ts`. Schema and DDL live in `server/src/db/schema.ts` and are applied at boot.
+
+## Verifying it
+
+With the server running:
+
+```bash
+npm run smoke                                          # API + approval gate, 29 checks
+node scripts/crdt-check.mjs <userToken> <wsId> <agentToken>   # concurrent editing + persistence
+node scripts/mcp-check.mjs <agentToken>                # the MCP bridge end to end
+```
+
+The smoke test proves the parts that matter: a proposal does not touch the document, an agent without the `write` scope cannot write directly, a rejected proposal leaves the document alone, an approved one lands, a decision cannot be made twice, the log is gapless, agent actions are attributed to the agent rather than to its owner, and a revoked token stops working.
+
+## Where this goes next
+
+Roughly in the order the capstone proposal sets out:
+
+- Per-agent permission scoping beyond read/propose/write — path and document-level scopes.
+- Agent-to-agent handoff, and branching a session then merging it back.
+- Full session replay in the UI, scrubbing the event log.
+- Multiple documents and real files per workspace, not one `notes` document.
+- Invite links instead of joining by workspace id.
+- Postgres and Redis pub/sub for multi-node deployment (`server/src/lib/bus.ts` is the seam).
+- Secret scanning and prompt-injection defenses on content an agent retrieves, per the ethics section of the proposal.
+
+## Security notes for the MVP
+
+Agent tokens are shown once and stored in plaintext in the database; hash them before this leaves a laptop. Session JWTs are passed as a websocket query parameter, which is fine over TLS but shows up in proxy logs. Joining a workspace only requires knowing its id. All three are deliberate MVP shortcuts, not the intended design.

@@ -1,0 +1,114 @@
+export type User = { id: string; name: string; email: string };
+export type Member = User & { role: string };
+export type AgentInfo = {
+  id: string;
+  name: string;
+  ownerId: string;
+  scopes: string[];
+  lastSeenAt: string | null;
+};
+export type Actor = { kind: "user" | "agent" | "system"; id: string; name: string };
+export type WamEvent = {
+  id: string;
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  actor: Actor;
+};
+export type Proposal = {
+  id: string;
+  title: string;
+  rationale: string;
+  action: { kind: string; docKey?: string; content: string };
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+  decidedAt: string | null;
+  decidedBy: { id: string; name: string } | null;
+  agent: { id: string; name: string; owner: { id: string; name: string } } | null;
+};
+export type WorkspaceSummary = {
+  id: string;
+  name: string;
+  goal: string;
+  role: string;
+  counts: { members: number; agents: number; events: number };
+};
+export type WorkspaceDetail = {
+  id: string;
+  name: string;
+  goal: string;
+  members: Member[];
+  agents: AgentInfo[];
+};
+
+const TOKEN_KEY = "wam.token";
+
+export const getToken = () => localStorage.getItem(TOKEN_KEY);
+export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
+export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const res = await fetch(path, {
+    ...init,
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(init.headers ?? {}),
+    },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((body as { error?: string }).error ?? `request failed (${res.status})`);
+  return body as T;
+}
+
+export const api = {
+  me: () => request<{ user: User }>("/api/auth/me"),
+  login: (email: string, password: string) =>
+    request<{ user: User; token: string }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  register: (email: string, password: string, name: string) =>
+    request<{ user: User; token: string }>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, password, name }),
+    }),
+  logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
+
+  workspaces: () => request<{ workspaces: WorkspaceSummary[] }>("/api/workspaces"),
+  createWorkspace: (name: string, goal: string) =>
+    request<{ workspace: { id: string } }>("/api/workspaces", {
+      method: "POST",
+      body: JSON.stringify({ name, goal }),
+    }),
+  joinWorkspace: (id: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/join`, { method: "POST" }),
+  workspace: (id: string) =>
+    request<{ workspace: WorkspaceDetail; doc: string }>(`/api/workspaces/${id}`),
+  setGoal: (id: string, goal: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}`, { method: "PATCH", body: JSON.stringify({ goal }) }),
+
+  events: (id: string) => request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events`),
+  postMessage: (id: string, text: string) =>
+    request<{ event: WamEvent }>(`/api/workspaces/${id}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+
+  proposals: (id: string) => request<{ proposals: Proposal[] }>(`/api/workspaces/${id}/proposals`),
+  approve: (id: string, proposalId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/proposals/${proposalId}/approve`, { method: "POST" }),
+  reject: (id: string, proposalId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/proposals/${proposalId}/reject`, { method: "POST" }),
+
+  createAgent: (id: string, name: string, scopes: string[]) =>
+    request<{ agent: AgentInfo; token: string }>(`/api/workspaces/${id}/agents`, {
+      method: "POST",
+      body: JSON.stringify({ name, scopes }),
+    }),
+  revokeAgent: (id: string, agentId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/agents/${agentId}`, { method: "DELETE" }),
+};

@@ -1,0 +1,348 @@
+import { Router } from "express";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { randomBytes } from "node:crypto";
+
+import {
+  db,
+  id as newId,
+  now,
+  agents,
+  docs,
+  events,
+  memberships,
+  proposals,
+  users,
+  workspaces,
+} from "../db/index.js";
+import { isMember, requireMember, requireUser } from "../lib/auth.js";
+import { appendEvent, listEvents } from "../lib/events.js";
+import { publish } from "../lib/bus.js";
+import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
+
+export const workspacesRouter = Router();
+workspacesRouter.use(requireUser);
+
+/* ------------------------------- workspaces ------------------------------- */
+
+workspacesRouter.get("/", async (req, res) => {
+  const mine = await db
+    .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+    .from(memberships)
+    .where(eq(memberships.userId, req.user!.id));
+
+  if (mine.length === 0) return res.json({ workspaces: [] });
+  const ids = mine.map((m) => m.workspaceId);
+
+  const rows = await db.select().from(workspaces).where(inArray(workspaces.id, ids));
+  const toMap = (list: { workspaceId: string; n: number }[]) =>
+    new Map(list.map((r) => [r.workspaceId, Number(r.n)]));
+
+  const [memberCounts, agentCounts, eventCounts] = await Promise.all([
+    db
+      .select({ workspaceId: memberships.workspaceId, n: sql<number>`count(*)` })
+      .from(memberships)
+      .where(inArray(memberships.workspaceId, ids))
+      .groupBy(memberships.workspaceId)
+      .then(toMap),
+    db
+      .select({ workspaceId: agents.workspaceId, n: sql<number>`count(*)` })
+      .from(agents)
+      .where(and(inArray(agents.workspaceId, ids), isNull(agents.revokedAt)))
+      .groupBy(agents.workspaceId)
+      .then(toMap),
+    db
+      .select({ workspaceId: events.workspaceId, n: sql<number>`count(*)` })
+      .from(events)
+      .where(inArray(events.workspaceId, ids))
+      .groupBy(events.workspaceId)
+      .then(toMap),
+  ]);
+
+  const roleById = new Map(mine.map((m) => [m.workspaceId, m.role]));
+  res.json({
+    workspaces: rows
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((w) => ({
+        id: w.id,
+        name: w.name,
+        goal: w.goal,
+        role: roleById.get(w.id) ?? "member",
+        createdAt: w.createdAt,
+        counts: {
+          members: memberCounts.get(w.id) ?? 0,
+          agents: agentCounts.get(w.id) ?? 0,
+          events: eventCounts.get(w.id) ?? 0,
+        },
+      })),
+  });
+});
+
+workspacesRouter.post("/", async (req, res) => {
+  const parsed = z
+    .object({ name: z.string().min(1), goal: z.string().default("") })
+    .safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "name is required" });
+
+  const workspace = { id: newId(), name: parsed.data.name, goal: parsed.data.goal, createdAt: now() };
+  await db.insert(workspaces).values(workspace);
+  await db.insert(memberships).values({
+    id: newId(),
+    userId: req.user!.id,
+    workspaceId: workspace.id,
+    role: "owner",
+    createdAt: now(),
+  });
+  await db
+    .insert(docs)
+    .values({ id: newId(), workspaceId: workspace.id, key: "notes", text: "", updatedAt: now() });
+
+  await appendEvent(workspace.id, "session.created", { name: workspace.name }, { userId: req.user!.id });
+  if (workspace.goal) {
+    await appendEvent(workspace.id, "goal.set", { goal: workspace.goal }, { userId: req.user!.id });
+  }
+  res.json({ workspace });
+});
+
+/** Join by workspace id — the MVP stand-in for invite links. */
+workspacesRouter.post("/:workspaceId/join", async (req, res) => {
+  const { workspaceId } = req.params;
+  const rows = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+  if (!rows.length) return res.status(404).json({ error: "no such workspace" });
+
+  if (!(await isMember(req.user!.id, workspaceId))) {
+    await db
+      .insert(memberships)
+      .values({ id: newId(), userId: req.user!.id, workspaceId, role: "member", createdAt: now() });
+    await appendEvent(workspaceId, "member.joined", { name: req.user!.name }, { userId: req.user!.id });
+  }
+  res.json({ ok: true, workspace: rows[0] });
+});
+
+workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
+  const { workspaceId } = req.params;
+  const rows = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+  const workspace = rows[0];
+  if (!workspace) return res.status(404).json({ error: "no such workspace" });
+
+  const memberRows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      role: memberships.role,
+    })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(eq(memberships.workspaceId, workspaceId));
+
+  const agentRows = await db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), isNull(agents.revokedAt)));
+
+  res.json({
+    workspace: {
+      id: workspace.id,
+      name: workspace.name,
+      goal: workspace.goal,
+      members: memberRows,
+      agents: agentRows.map((a) => ({
+        id: a.id,
+        name: a.name,
+        ownerId: a.ownerId,
+        scopes: a.scopes.split(","),
+        lastSeenAt: a.lastSeenAt,
+      })),
+    },
+    doc: await readDoc(workspaceId, "notes"),
+  });
+});
+
+workspacesRouter.patch("/:workspaceId", requireMember, async (req, res) => {
+  const parsed = z.object({ goal: z.string() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "goal is required" });
+
+  await db
+    .update(workspaces)
+    .set({ goal: parsed.data.goal })
+    .where(eq(workspaces.id, req.params.workspaceId));
+  await appendEvent(req.params.workspaceId, "goal.set", { goal: parsed.data.goal }, { userId: req.user!.id });
+  res.json({ ok: true });
+});
+
+/* ---------------------------------- log ----------------------------------- */
+
+workspacesRouter.get("/:workspaceId/events", requireMember, async (req, res) => {
+  res.json({ events: await listEvents(req.params.workspaceId, Number(req.query.since ?? -1)) });
+});
+
+workspacesRouter.post("/:workspaceId/messages", requireMember, async (req, res) => {
+  const parsed = z.object({ text: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "text is required" });
+
+  const event = await appendEvent(
+    req.params.workspaceId,
+    "message.posted",
+    { text: parsed.data.text },
+    { userId: req.user!.id }
+  );
+  res.json({ event });
+});
+
+/* --------------------------------- agents --------------------------------- */
+
+workspacesRouter.post("/:workspaceId/agents", requireMember, async (req, res) => {
+  const parsed = z
+    .object({
+      name: z.string().min(1),
+      scopes: z.array(z.enum(["read", "propose", "write"])).default(["read", "propose"]),
+    })
+    .safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "name is required" });
+
+  const agent = {
+    id: newId(),
+    name: parsed.data.name,
+    token: `wam_${randomBytes(24).toString("hex")}`,
+    ownerId: req.user!.id,
+    workspaceId: req.params.workspaceId,
+    scopes: parsed.data.scopes.join(","),
+    lastSeenAt: null,
+    revokedAt: null,
+    createdAt: now(),
+  };
+  await db.insert(agents).values(agent);
+
+  await appendEvent(
+    req.params.workspaceId,
+    "agent.attached",
+    { agentName: agent.name, scopes: parsed.data.scopes },
+    // Attributed to the human: a person attached this agent, the agent did not
+    // announce itself.
+    { userId: req.user!.id }
+  );
+
+  // The token is returned exactly once, at creation.
+  res.json({
+    agent: { id: agent.id, name: agent.name, ownerId: agent.ownerId, scopes: parsed.data.scopes },
+    token: agent.token,
+  });
+});
+
+workspacesRouter.delete("/:workspaceId/agents/:agentId", requireMember, async (req, res) => {
+  const rows = await db.select().from(agents).where(eq(agents.id, req.params.agentId)).limit(1);
+  const agent = rows[0];
+  if (!agent || agent.workspaceId !== req.params.workspaceId) {
+    return res.status(404).json({ error: "no such agent" });
+  }
+  if (agent.ownerId !== req.user!.id) {
+    return res.status(403).json({ error: "only the agent's owner can revoke it" });
+  }
+  await db.update(agents).set({ revokedAt: now() }).where(eq(agents.id, agent.id));
+  res.json({ ok: true });
+});
+
+/* ------------------------------- proposals -------------------------------- */
+
+workspacesRouter.get("/:workspaceId/proposals", requireMember, async (req, res) => {
+  const rows = await db
+    .select()
+    .from(proposals)
+    .where(eq(proposals.workspaceId, req.params.workspaceId))
+    .orderBy(desc(proposals.createdAt));
+
+  const agentIds = [...new Set(rows.map((p) => p.agentId).filter(Boolean))] as string[];
+  const deciderIds = [...new Set(rows.map((p) => p.decidedById).filter(Boolean))] as string[];
+
+  const agentRows = agentIds.length
+    ? await db.select().from(agents).where(inArray(agents.id, agentIds))
+    : [];
+  const ownerIds = [...new Set(agentRows.map((a) => a.ownerId))];
+  const peopleIds = [...new Set([...deciderIds, ...ownerIds])];
+  const peopleRows = peopleIds.length
+    ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, peopleIds))
+    : [];
+
+  const agentById = new Map(agentRows.map((a) => [a.id, a]));
+  const personById = new Map(peopleRows.map((u) => [u.id, u]));
+
+  res.json({
+    proposals: rows.map((p) => {
+      const agent = p.agentId ? agentById.get(p.agentId) : undefined;
+      return {
+        id: p.id,
+        title: p.title,
+        rationale: p.rationale,
+        action: JSON.parse(p.action),
+        status: p.status,
+        createdAt: p.createdAt,
+        decidedAt: p.decidedAt,
+        decidedBy: p.decidedById ? (personById.get(p.decidedById) ?? null) : null,
+        agent: agent
+          ? {
+              id: agent.id,
+              name: agent.name,
+              owner: personById.get(agent.ownerId) ?? { id: agent.ownerId, name: "unknown" },
+            }
+          : null,
+      };
+    }),
+  });
+});
+
+async function decide(
+  proposalId: string,
+  workspaceId: string,
+  userId: string,
+  decision: "approved" | "rejected"
+): Promise<{ ok: true } | { error: string; code: number }> {
+  const rows = await db.select().from(proposals).where(eq(proposals.id, proposalId)).limit(1);
+  const proposal = rows[0];
+  if (!proposal || proposal.workspaceId !== workspaceId) return { error: "no such proposal", code: 404 };
+  if (proposal.status !== "pending") return { error: `already ${proposal.status}`, code: 409 };
+
+  await db
+    .update(proposals)
+    .set({ status: decision, decidedById: userId, decidedAt: now() })
+    .where(eq(proposals.id, proposalId));
+
+  if (decision === "approved") {
+    const action = JSON.parse(proposal.action) as DocAction;
+    await applyAction(workspaceId, action);
+    await appendEvent(
+      workspaceId,
+      "proposal.approved",
+      { proposalId, title: proposal.title },
+      { userId, agentId: proposal.agentId }
+    );
+    await appendEvent(
+      workspaceId,
+      "doc.updated",
+      { docKey: action.docKey || "notes", via: "proposal", proposalId },
+      { userId, agentId: proposal.agentId }
+    );
+  } else {
+    await appendEvent(
+      workspaceId,
+      "proposal.rejected",
+      { proposalId, title: proposal.title },
+      { userId, agentId: proposal.agentId }
+    );
+  }
+
+  publish({ type: "proposals", workspaceId });
+  return { ok: true as const };
+}
+
+workspacesRouter.post("/:workspaceId/proposals/:id/approve", requireMember, async (req, res) => {
+  const result = await decide(req.params.id, req.params.workspaceId, req.user!.id, "approved");
+  if ("error" in result) return res.status(result.code).json({ error: result.error });
+  res.json({ ok: true, doc: await readDoc(req.params.workspaceId, "notes") });
+});
+
+workspacesRouter.post("/:workspaceId/proposals/:id/reject", requireMember, async (req, res) => {
+  const result = await decide(req.params.id, req.params.workspaceId, req.user!.id, "rejected");
+  if ("error" in result) return res.status(result.code).json({ error: result.error });
+  res.json({ ok: true });
+});
