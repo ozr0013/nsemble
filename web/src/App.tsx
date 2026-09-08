@@ -3,7 +3,38 @@ import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { api, clearToken, type User } from "./lib/api";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
+import Landing from "./pages/Landing";
 import Workspace from "./pages/Workspace";
+
+function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: () => void; children: React.ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between border-b border-neutral-800 px-6 py-3">
+        <button onClick={() => navigate("/")} className="flex items-center gap-2 text-left">
+          <span className="grid h-7 w-7 place-items-center rounded-md bg-indigo-500 text-xs font-bold text-white">
+            W
+          </span>
+          <span className="text-sm font-semibold tracking-tight">
+            WAM
+            <span className="ml-2 font-normal text-neutral-500">
+              one workspace, many people, many agents
+            </span>
+          </span>
+        </button>
+        {user && (
+          <div className="flex items-center gap-3 text-sm">
+            <span className="text-neutral-400">{user.name}</span>
+            <button className="btn-ghost" onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        )}
+      </header>
+      {children}
+    </div>
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -30,34 +61,43 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen">
-      <header className="flex items-center justify-between border-b border-neutral-800 px-6 py-3">
-        <button onClick={() => navigate("/")} className="flex items-center gap-2 text-left">
-          <span className="grid h-7 w-7 place-items-center rounded-md bg-indigo-500 text-xs font-bold text-white">
-            W
-          </span>
-          <span className="text-sm font-semibold tracking-tight">
-            WAM
-            <span className="ml-2 font-normal text-neutral-500">
-              one workspace, many people, many agents
-            </span>
-          </span>
-        </button>
-        {user && (
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-neutral-400">{user.name}</span>
-            <button className="btn-ghost" onClick={signOut}>
-              Sign out
-            </button>
-          </div>
-        )}
-      </header>
-
-      <Routes>
-        <Route path="/login" element={user ? <Navigate to="/" /> : <Login onAuth={setUser} />} />
-        <Route path="/" element={user ? <Home /> : <Navigate to="/login" />} />
-        <Route path="/w/:id" element={user ? <Workspace me={user} /> : <Navigate to="/login" />} />
-      </Routes>
-    </div>
+    <Routes>
+      <Route
+        path="/"
+        element={
+          user ? (
+            <Shell user={user} onSignOut={signOut}>
+              <Home />
+            </Shell>
+          ) : (
+            <Landing />
+          )
+        }
+      />
+      <Route
+        path="/login"
+        element={
+          user ? (
+            <Navigate to="/" />
+          ) : (
+            <Shell user={null} onSignOut={signOut}>
+              <Login onAuth={setUser} />
+            </Shell>
+          )
+        }
+      />
+      <Route
+        path="/w/:id"
+        element={
+          user ? (
+            <Shell user={user} onSignOut={signOut}>
+              <Workspace me={user} />
+            </Shell>
+          ) : (
+            <Navigate to="/login" />
+          )
+        }
+      />
+    </Routes>
   );
 }
