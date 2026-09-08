@@ -79,10 +79,10 @@ export default function SharedDoc({ workspaceId, me }: { workspaceId: string; me
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2">
-        <h2 className="text-sm font-semibold">Shared doc</h2>
-        <span className="text-xs text-neutral-500">
-          <span className={status === "connected" ? "text-emerald-400" : "text-amber-400"}>●</span> {status}
+      <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-2.5">
+        <h2 className="eyebrow">Shared doc</h2>
+        <span className="font-mono text-xs text-landing-ink3">
+          <span className={status === "connected" ? "text-emerald-600" : "text-amber-600"}>●</span> {status}
           {peers > 0 && ` · ${peers} here`}
         </span>
       </div>
@@ -91,7 +91,7 @@ export default function SharedDoc({ workspaceId, me }: { workspaceId: string; me
         spellCheck={false}
         placeholder="Everyone in this workspace edits this together. Approved agent writes land here too."
         className="min-h-[22rem] flex-1 resize-none bg-transparent p-4 font-mono text-sm leading-relaxed
-          text-neutral-200 outline-none placeholder:text-neutral-600"
+          text-landing-ink outline-none placeholder:text-landing-ink3"
       />
     </div>
   );

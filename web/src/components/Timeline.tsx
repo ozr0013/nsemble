@@ -15,10 +15,10 @@ const LABELS: Record<string, string> = {
 };
 
 const TONE: Record<string, string> = {
-  "proposal.created": "text-amber-400",
-  "proposal.approved": "text-emerald-400",
-  "proposal.rejected": "text-red-400",
-  "doc.updated": "text-indigo-400",
+  "proposal.created": "text-amber-600",
+  "proposal.approved": "text-emerald-600",
+  "proposal.rejected": "text-red-600",
+  "doc.updated": "text-landing-accent",
 };
 
 function detail(e: WamEvent) {
@@ -42,26 +42,24 @@ export default function Timeline({ events }: { events: WamEvent[] }) {
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="border-b border-neutral-800 px-4 py-2">
-        <h2 className="text-sm font-semibold">Timeline</h2>
-        <p className="text-xs text-neutral-500">Ordered, attributed, replayable from seq 0</p>
+      <div className="border-b border-black/[0.06] px-4 py-2.5">
+        <h2 className="eyebrow">Timeline</h2>
+        <p className="mt-0.5 text-xs text-landing-ink3">Ordered, attributed, replayable from seq 0</p>
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto p-4">
         {events.map((e) => (
           <div key={e.id} className="text-sm">
-            <span className="mr-2 font-mono text-[10px] text-neutral-600">
+            <span className="mr-2 font-mono text-[10px] text-landing-ink3">
               {String(e.seq).padStart(3, "0")}
             </span>
             <span
-              className={
-                e.actor.kind === "agent" ? "font-medium text-fuchsia-300" : "font-medium text-neutral-200"
-              }
+              className={e.actor.kind === "agent" ? "font-medium text-landing-accent" : "font-medium text-landing-ink"}
             >
               {e.actor.name}
-              {e.actor.kind === "agent" && <span className="ml-1 text-[10px] text-neutral-500">agent</span>}
+              {e.actor.kind === "agent" && <span className="ml-1 text-[10px] text-landing-ink3">agent</span>}
             </span>{" "}
-            <span className={TONE[e.type] ?? "text-neutral-500"}>{LABELS[e.type] ?? e.type}</span>{" "}
-            <span className="text-neutral-400">{detail(e)}</span>
+            <span className={TONE[e.type] ?? "text-landing-ink3"}>{LABELS[e.type] ?? e.type}</span>{" "}
+            <span className="text-landing-ink2">{detail(e)}</span>
           </div>
         ))}
         <div ref={bottom} />

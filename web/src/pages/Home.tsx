@@ -36,29 +36,34 @@ export default function Home() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-6 py-10">
-      <h1 className="text-lg font-semibold">Workspaces</h1>
+    <div className="mx-auto max-w-4xl px-6 py-14">
+      <p className="eyebrow">Workspaces</p>
+      <h1 className="mt-2 font-serif text-3xl text-landing-ink">Pick up where you left off.</h1>
 
-      <div className="mt-4 space-y-2">
+      <div className="mt-8 space-y-2">
         {workspaces.length === 0 && (
-          <p className="text-sm text-neutral-500">No workspaces yet. Open one below.</p>
+          <p className="text-sm text-landing-ink2">No workspaces yet. Open one below.</p>
         )}
         {workspaces.map((w) => (
-          <Link key={w.id} to={`/w/${w.id}`} className="card block px-4 py-3 hover:border-neutral-700">
-            <div className="flex items-baseline justify-between">
-              <span className="font-medium">{w.name}</span>
-              <span className="text-xs text-neutral-500">
+          <Link
+            key={w.id}
+            to={`/w/${w.id}`}
+            className="card block px-5 py-4 transition-colors hover:border-black/[0.14]"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <span className="font-medium text-landing-ink">{w.name}</span>
+              <span className="font-mono text-xs text-landing-ink3">
                 {w.counts.members} members · {w.counts.agents} agents · {w.counts.events} events
               </span>
             </div>
-            {w.goal && <p className="mt-1 text-sm text-neutral-400">{w.goal}</p>}
+            {w.goal && <p className="mt-1 text-sm text-landing-ink2">{w.goal}</p>}
           </Link>
         ))}
       </div>
 
-      <div className="mt-10 grid gap-6 md:grid-cols-2">
-        <form onSubmit={create} className="card space-y-3 p-4">
-          <h2 className="text-sm font-semibold">Open a workspace</h2>
+      <div className="mt-12 grid gap-6 md:grid-cols-2">
+        <form onSubmit={create} className="card space-y-3 p-5">
+          <h2 className="eyebrow">Open a workspace</h2>
           <input className="input" placeholder="Task name" value={name} onChange={(e) => setName(e.target.value)} />
           <input
             className="input"
@@ -69,15 +74,15 @@ export default function Home() {
           <button className="btn-primary">Create</button>
         </form>
 
-        <form onSubmit={join} className="card space-y-3 p-4">
-          <h2 className="text-sm font-semibold">Join a teammate's workspace</h2>
+        <form onSubmit={join} className="card space-y-3 p-5">
+          <h2 className="eyebrow">Join a teammate's workspace</h2>
           <input
             className="input font-mono text-xs"
             placeholder="Workspace ID"
             value={joinId}
             onChange={(e) => setJoinId(e.target.value)}
           />
-          {error && <p className="text-sm text-red-400">{error}</p>}
+          {error && <p className="text-sm text-red-600">{error}</p>}
           <button className="btn-ghost">Join</button>
         </form>
       </div>

@@ -3,30 +3,35 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 body {
-  @apply bg-neutral-950 text-neutral-200 antialiased;
+  @apply bg-landing-bg text-landing-ink antialiased;
 }
 
 .card {
-  @apply rounded-xl border border-neutral-800 bg-neutral-900/60;
+  @apply rounded-2xl border border-black/[0.06] bg-landing-surface shadow-[0_1px_2px_rgba(11,15,26,0.04)];
+}
+
+/* Small mono uppercase label — the same "eyebrow" convention as the landing page. */
+.eyebrow {
+  @apply font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-landing-ink3;
 }
 
 .btn {
-  @apply rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-40;
+  @apply rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-40;
 }
 
 .btn-primary {
-  @apply btn bg-indigo-500 text-white hover:bg-indigo-400;
+  @apply btn bg-landing-ink text-white hover:bg-black;
 }
 
 .btn-ghost {
-  @apply btn border border-neutral-700 text-neutral-300 hover:bg-neutral-800;
+  @apply btn border border-black/10 text-landing-ink2 hover:border-black/20 hover:bg-black/[0.03] hover:text-landing-ink;
 }
 
 .input {
-  @apply w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm
-    text-neutral-100 placeholder-neutral-500 outline-none focus:border-indigo-500;
+  @apply w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm
+    text-landing-ink placeholder-landing-ink3 outline-none transition-colors focus:border-landing-accent;
 }
