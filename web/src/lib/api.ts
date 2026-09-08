@@ -38,6 +38,7 @@ export type WorkspaceDetail = {
   id: string;
   name: string;
   goal: string;
+  plan: string;
   members: Member[];
   agents: AgentInfo[];
 };
@@ -90,12 +91,14 @@ export const api = {
     request<{ workspace: WorkspaceDetail; doc: string }>(`/api/workspaces/${id}`),
   setGoal: (id: string, goal: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}`, { method: "PATCH", body: JSON.stringify({ goal }) }),
+  setPlan: (id: string, plan: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}`, { method: "PATCH", body: JSON.stringify({ plan }) }),
 
   events: (id: string) => request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events`),
-  postMessage: (id: string, text: string) =>
+  postMessage: (id: string, text: string, toAgentId?: string) =>
     request<{ event: WamEvent }>(`/api/workspaces/${id}/messages`, {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(toAgentId ? { text, toAgentId } : { text }),
     }),
 
   proposals: (id: string) => request<{ proposals: Proposal[] }>(`/api/workspaces/${id}/proposals`),

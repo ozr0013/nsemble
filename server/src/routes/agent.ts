@@ -41,7 +41,7 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
   ]);
 
   res.json({
-    workspace: { id: workspace.id, name: workspace.name, goal: workspace.goal },
+    workspace: { id: workspace.id, name: workspace.name, goal: workspace.goal, plan: workspace.plan },
     you: { agentId: req.agent!.id, name: req.agent!.name, scopes: req.agent!.scopes },
     members: memberRows.map((m) => m.name),
     agents: agentRows.map((a) => a.name),

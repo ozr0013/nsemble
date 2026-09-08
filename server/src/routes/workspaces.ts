@@ -146,6 +146,7 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
       id: workspace.id,
       name: workspace.name,
       goal: workspace.goal,
+      plan: workspace.plan,
       members: memberRows,
       agents: agentRows.map((a) => ({
         id: a.id,
@@ -160,14 +161,21 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
 });
 
 workspacesRouter.patch("/:workspaceId", requireMember, async (req, res) => {
-  const parsed = z.object({ goal: z.string() }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "goal is required" });
+  const parsed = z
+    .object({ goal: z.string().optional(), plan: z.string().optional() })
+    .refine((v) => v.goal !== undefined || v.plan !== undefined, "goal or plan is required")
+    .safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "goal or plan is required" });
 
-  await db
-    .update(workspaces)
-    .set({ goal: parsed.data.goal })
-    .where(eq(workspaces.id, req.params.workspaceId));
-  await appendEvent(req.params.workspaceId, "goal.set", { goal: parsed.data.goal }, { userId: req.user!.id });
+  const { workspaceId } = req.params;
+  if (parsed.data.goal !== undefined) {
+    await db.update(workspaces).set({ goal: parsed.data.goal }).where(eq(workspaces.id, workspaceId));
+    await appendEvent(workspaceId, "goal.set", { goal: parsed.data.goal }, { userId: req.user!.id });
+  }
+  if (parsed.data.plan !== undefined) {
+    await db.update(workspaces).set({ plan: parsed.data.plan }).where(eq(workspaces.id, workspaceId));
+    await appendEvent(workspaceId, "plan.set", { plan: parsed.data.plan }, { userId: req.user!.id });
+  }
   res.json({ ok: true });
 });
 
@@ -178,15 +186,30 @@ workspacesRouter.get("/:workspaceId/events", requireMember, async (req, res) => 
 });
 
 workspacesRouter.post("/:workspaceId/messages", requireMember, async (req, res) => {
-  const parsed = z.object({ text: z.string().min(1) }).safeParse(req.body);
+  const parsed = z
+    .object({ text: z.string().min(1), toAgentId: z.string().optional() })
+    .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "text is required" });
 
-  const event = await appendEvent(
-    req.params.workspaceId,
-    "message.posted",
-    { text: parsed.data.text },
-    { userId: req.user!.id }
-  );
+  const { workspaceId } = req.params;
+  const payload: Record<string, unknown> = { text: parsed.data.text };
+
+  // A note addressed to one specific agent, not the whole timeline. Resolve
+  // and denormalize the name now so the client never has to look it up.
+  if (parsed.data.toAgentId) {
+    const rows = await db
+      .select({ id: agents.id, name: agents.name })
+      .from(agents)
+      .where(
+        and(eq(agents.id, parsed.data.toAgentId), eq(agents.workspaceId, workspaceId), isNull(agents.revokedAt))
+      )
+      .limit(1);
+    if (!rows.length) return res.status(404).json({ error: "no such agent" });
+    payload.toAgentId = rows[0].id;
+    payload.toAgentName = rows[0].name;
+  }
+
+  const event = await appendEvent(workspaceId, "message.posted", payload, { userId: req.user!.id });
   res.json({ event });
 });
 

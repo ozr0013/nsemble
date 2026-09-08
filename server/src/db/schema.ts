@@ -20,6 +20,8 @@ export const workspaces = sqliteTable("workspaces", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   goal: text("goal").notNull().default(""),
+  /** The master agent's plan: a short, human-edited list of steps for the session. */
+  plan: text("plan").notNull().default(""),
   createdAt: text("created_at").notNull(),
 });
 
@@ -121,6 +123,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   goal TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS memberships (

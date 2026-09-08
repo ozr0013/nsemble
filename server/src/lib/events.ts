@@ -7,6 +7,7 @@ export type EventType =
   | "member.joined"
   | "agent.attached"
   | "goal.set"
+  | "plan.set"
   | "message.posted"
   | "proposal.created"
   | "proposal.approved"
