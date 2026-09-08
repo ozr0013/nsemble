@@ -68,25 +68,25 @@ export default function Workspace({ me }: { me: User }) {
     setMessage("");
   }
 
-  if (!detail) return <div className="p-10 text-sm text-neutral-500">Loading workspace…</div>;
+  if (!detail) return <div className="p-10 text-sm text-landing-ink3">Loading workspace…</div>;
 
   const pending = proposals.filter((p) => p.status === "pending").length;
 
   return (
-    <div className="mx-auto max-w-7xl px-6 py-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-semibold">{detail.name}</h1>
+    <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="flex flex-wrap items-start justify-between gap-6">
+        <div className="min-w-0">
+          <h1 className="font-serif text-2xl text-landing-ink">{detail.name}</h1>
           <form
-            className="mt-1 flex items-center gap-2"
+            className="mt-1.5 flex items-center gap-2"
             onSubmit={async (e) => {
               e.preventDefault();
               await api.setGoal(id, goalDraft);
             }}
           >
             <input
-              className="w-[36rem] max-w-full border-b border-transparent bg-transparent text-sm text-neutral-400
-                outline-none hover:border-neutral-800 focus:border-indigo-500"
+              className="w-[32rem] max-w-full border-b border-transparent bg-transparent text-sm text-landing-ink2
+                outline-none hover:border-black/10 focus:border-landing-accent"
               value={goalDraft}
               placeholder="State the goal for this session…"
               onChange={(e) => setGoalDraft(e.target.value)}
@@ -95,12 +95,16 @@ export default function Workspace({ me }: { me: User }) {
           </form>
         </div>
 
-        <div className="text-right text-xs text-neutral-500">
-          <div className="font-mono">{detail.id}</div>
-          <div className="mt-1">
+        <div className="flex shrink-0 flex-col items-end gap-1.5 text-right">
+          <span className="font-mono text-xs text-landing-ink3">{detail.id}</span>
+          <span className="text-xs text-landing-ink3">
             {presence.length > 0 ? `${presence.map((p) => p.name).join(", ")} online` : "nobody else online"}
-          </div>
-          {pending > 0 && <div className="mt-1 text-amber-400">{pending} awaiting approval</div>}
+          </span>
+          {pending > 0 && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+              {pending} awaiting approval
+            </span>
+          )}
         </div>
       </div>
 
@@ -114,7 +118,7 @@ export default function Workspace({ me }: { me: User }) {
         />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="h-[22rem] lg:col-span-2">
           <SharedDoc workspaceId={id} me={me.name} />
         </div>
@@ -130,7 +134,7 @@ export default function Workspace({ me }: { me: User }) {
         </div>
       </div>
 
-      <form onSubmit={send} className="mt-4 flex gap-2">
+      <form onSubmit={send} className="mt-6 flex gap-2">
         <input
           className="input"
           placeholder="Say something to the team and their agents…"
@@ -140,21 +144,19 @@ export default function Workspace({ me }: { me: User }) {
         <button className="btn-primary shrink-0">Post</button>
       </form>
 
-      <div className="mt-6 grid gap-4 md:grid-cols-2">
+      <div className="mt-8 grid gap-6 md:grid-cols-2">
         <Agents workspaceId={id} agents={detail.agents} meId={me.id} onChanged={loadDetail} />
-        <div className="card p-4">
-          <h2 className="text-sm font-semibold">Members</h2>
-          <div className="mt-3 space-y-1 text-sm">
+        <div className="card p-5">
+          <h2 className="eyebrow">Members</h2>
+          <div className="mt-3 space-y-1.5 text-sm">
             {detail.members.map((m) => (
               <div key={m.id} className="flex justify-between">
-                <span>{m.name}</span>
-                <span className="text-xs text-neutral-600">{m.role}</span>
+                <span className="text-landing-ink">{m.name}</span>
+                <span className="text-xs text-landing-ink3">{m.role}</span>
               </div>
             ))}
           </div>
-          <p className="mt-4 text-xs text-neutral-500">
-            Share the workspace ID above so a teammate can join.
-          </p>
+          <p className="mt-4 text-xs text-landing-ink3">Share the workspace ID above so a teammate can join.</p>
         </div>
       </div>
     </div>

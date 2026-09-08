@@ -28,23 +28,23 @@ export default function Agents({
   }
 
   return (
-    <div className="card p-4">
-      <h2 className="text-sm font-semibold">Attached agents</h2>
-      <p className="mt-0.5 text-xs text-neutral-500">
+    <div className="card p-5">
+      <h2 className="eyebrow">Attached agents</h2>
+      <p className="mt-1 text-sm text-landing-ink2">
         Each member brings their own assistant over MCP. Nobody shares an account.
       </p>
 
       <div className="mt-3 space-y-1">
-        {agents.length === 0 && <p className="text-sm text-neutral-500">None attached yet.</p>}
+        {agents.length === 0 && <p className="text-sm text-landing-ink3">None attached yet.</p>}
         {agents.map((a) => (
           <div key={a.id} className="flex items-center justify-between text-sm">
             <span>
-              <span className="text-fuchsia-300">{a.name}</span>
-              <span className="ml-2 text-xs text-neutral-600">{a.scopes.join(", ")}</span>
+              <span className="font-medium text-landing-accent">{a.name}</span>
+              <span className="ml-2 text-xs text-landing-ink3">{a.scopes.join(", ")}</span>
             </span>
             {a.ownerId === meId && (
               <button
-                className="text-xs text-neutral-500 hover:text-red-400"
+                className="text-xs text-landing-ink3 hover:text-red-600"
                 onClick={async () => {
                   await api.revokeAgent(workspaceId, a.id);
                   onChanged();
@@ -64,7 +64,7 @@ export default function Agents({
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <label className="flex items-center gap-2 text-xs text-neutral-400">
+        <label className="flex items-center gap-2 text-xs text-landing-ink2">
           <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} />
           grant direct write (skips the approval gate)
         </label>
@@ -72,12 +72,12 @@ export default function Agents({
       </form>
 
       {issued && (
-        <div className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
-          <p className="text-xs text-emerald-400">Token, shown once. Point your assistant at it:</p>
-          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-neutral-300">
+        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+          <p className="text-xs font-medium text-emerald-700">Token, shown once. Point your assistant at it:</p>
+          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-landing-ink2">
             {`WAM_AGENT_TOKEN=${issued} npx wam-mcp`}
           </pre>
-          <button className="mt-2 text-xs text-neutral-500 hover:text-neutral-300" onClick={() => setIssued(null)}>
+          <button className="mt-2 text-xs text-landing-ink3 hover:text-landing-ink" onClick={() => setIssued(null)}>
             dismiss
           </button>
         </div>

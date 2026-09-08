@@ -64,24 +64,24 @@ export default function AgentChannel({
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="border-b border-neutral-800 px-4 py-2">
-        <h2 className="text-sm font-semibold">Notes to an agent</h2>
-        <p className="text-xs text-neutral-500">Not a live chat — it sees this next time it polls the workspace.</p>
+      <div className="border-b border-black/[0.06] px-4 py-2.5">
+        <h2 className="eyebrow">Notes to an agent</h2>
+        <p className="mt-0.5 text-xs text-landing-ink3">Not a live chat — it sees this next time it polls.</p>
       </div>
 
       {agents.length === 0 ? (
-        <p className="p-4 text-sm text-neutral-500">Attach an agent below to start leaving it notes.</p>
+        <p className="p-4 text-sm text-landing-ink3">Attach an agent below to start leaving it notes.</p>
       ) : (
         <>
-          <div className="flex flex-wrap gap-1.5 border-b border-neutral-800 p-3">
+          <div className="flex flex-wrap gap-1.5 border-b border-black/[0.06] p-3">
             {agents.map((a) => (
               <button
                 key={a.id}
                 onClick={() => setSelected(a.id)}
                 className={`rounded-full px-2.5 py-1 text-xs transition-colors ${
                   a.id === selected
-                    ? "bg-fuchsia-500/15 text-fuchsia-300"
-                    : "border border-neutral-700 text-neutral-400 hover:bg-neutral-800"
+                    ? "bg-landing-accent-soft text-landing-accent"
+                    : "border border-black/10 text-landing-ink2 hover:bg-black/[0.03]"
                 }`}
               >
                 {a.name}
@@ -91,7 +91,7 @@ export default function AgentChannel({
 
           <div className="flex-1 space-y-2 overflow-y-auto p-4">
             {thread.length === 0 && (
-              <p className="text-sm text-neutral-500">
+              <p className="text-sm text-landing-ink3">
                 Nothing yet with {agent?.name}. Its messages, proposals, and any notes you leave it show up here.
               </p>
             )}
@@ -99,21 +99,21 @@ export default function AgentChannel({
               const isAgent = e.actor.kind === "agent";
               return (
                 <div key={e.id} className="text-sm">
-                  <span className="mr-2 font-mono text-[10px] text-neutral-600">
+                  <span className="mr-2 font-mono text-[10px] text-landing-ink3">
                     {String(e.seq).padStart(3, "0")}
                   </span>
                   {isAgent ? (
-                    <span className="font-medium text-fuchsia-300">{e.actor.name}</span>
+                    <span className="font-medium text-landing-accent">{e.actor.name}</span>
                   ) : (
-                    <span className="font-medium text-neutral-300">{e.actor.name} → note</span>
+                    <span className="font-medium text-landing-ink">{e.actor.name} → note</span>
                   )}
-                  <span className="text-neutral-400"> {line(e)}</span>
+                  <span className="text-landing-ink2"> {line(e)}</span>
                 </div>
               );
             })}
           </div>
 
-          <form onSubmit={sendNote} className="flex gap-2 border-t border-neutral-800 p-3">
+          <form onSubmit={sendNote} className="flex gap-2 border-t border-black/[0.06] p-3">
             <input
               className="input"
               placeholder={agent ? `Leave a note for ${agent.name}…` : "Pick an agent above…"}

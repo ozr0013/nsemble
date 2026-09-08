@@ -28,13 +28,14 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
   }
 
   return (
-    <div className="mx-auto mt-24 w-full max-w-sm px-6">
-      <h1 className="text-xl font-semibold">{mode === "login" ? "Sign in" : "Create an account"}</h1>
-      <p className="mt-1 text-sm text-neutral-500">
-        Seeded demo account: omar@wam.dev / password123
-      </p>
+    <div className="mx-auto mt-28 w-full max-w-sm px-6">
+      <p className="eyebrow">{mode === "login" ? "Welcome back" : "Get started"}</p>
+      <h1 className="mt-2 font-serif text-3xl text-landing-ink">
+        {mode === "login" ? "Sign in" : "Create an account"}
+      </h1>
+      <p className="mt-2 text-sm text-landing-ink2">Seeded demo account: omar@wam.dev / password123</p>
 
-      <form onSubmit={submit} className="mt-6 space-y-3">
+      <form onSubmit={submit} className="mt-7 space-y-3">
         {mode === "register" && (
           <input className="input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
         )}
@@ -52,14 +53,14 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {error && <p className="text-sm text-red-600">{error}</p>}
         <button className="btn-primary w-full" disabled={busy}>
           {busy ? "Working…" : mode === "login" ? "Sign in" : "Create account"}
         </button>
       </form>
 
       <button
-        className="mt-4 text-sm text-neutral-500 hover:text-neutral-300"
+        className="mt-4 text-sm text-landing-ink2 hover:text-landing-ink"
         onClick={() => setMode(mode === "login" ? "register" : "login")}
       >
         {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}

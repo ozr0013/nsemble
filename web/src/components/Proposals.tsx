@@ -31,10 +31,10 @@ export default function Proposals({
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2">
-        <h2 className="text-sm font-semibold">Approval gate</h2>
+      <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-2.5">
+        <h2 className="eyebrow">Approval gate</h2>
         {pending.length > 0 && (
-          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400">
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
             {pending.length} waiting
           </span>
         )}
@@ -42,19 +42,19 @@ export default function Proposals({
 
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         {pending.length === 0 && (
-          <p className="text-sm text-neutral-500">
+          <p className="text-sm text-landing-ink3">
             Nothing waiting. Agent writes queue here before they touch shared state.
           </p>
         )}
 
         {pending.map((p) => (
-          <div key={p.id} className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
-            <div className="text-sm font-medium text-neutral-100">{p.title}</div>
-            <div className="mt-0.5 text-xs text-neutral-500">
+          <div key={p.id} className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
+            <div className="text-sm font-medium text-landing-ink">{p.title}</div>
+            <div className="mt-0.5 text-xs text-landing-ink3">
               {p.agent ? `${p.agent.name} · attached by ${p.agent.owner.name}` : "unknown agent"}
             </div>
-            {p.rationale && <p className="mt-2 text-sm text-neutral-400">{p.rationale}</p>}
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-neutral-950 p-2 font-mono text-xs text-neutral-300">
+            {p.rationale && <p className="mt-2 text-sm text-landing-ink2">{p.rationale}</p>}
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-2 font-mono text-xs text-landing-ink2">
               {p.action.kind} → {p.action.docKey ?? "notes"}
               {"\n\n"}
               {p.action.content}
@@ -72,11 +72,11 @@ export default function Proposals({
 
         {settled.length > 0 && (
           <div className="pt-2">
-            <div className="mb-1 text-xs uppercase tracking-wide text-neutral-600">Decided</div>
+            <div className="eyebrow mb-1">Decided</div>
             {settled.map((p) => (
-              <div key={p.id} className="flex items-baseline justify-between py-1 text-xs">
-                <span className="truncate text-neutral-400">{p.title}</span>
-                <span className={p.status === "approved" ? "text-emerald-400" : "text-red-400"}>
+              <div key={p.id} className="flex items-baseline justify-between gap-3 py-1 text-xs">
+                <span className="truncate text-landing-ink2">{p.title}</span>
+                <span className={p.status === "approved" ? "shrink-0 text-emerald-600" : "shrink-0 text-red-600"}>
                   {p.status}
                   {p.decidedBy ? ` · ${p.decidedBy.name}` : ""}
                 </span>
