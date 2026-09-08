@@ -1,0 +1,226 @@
+import type { Server } from "node:http";
+import { WebSocketServer, WebSocket } from "ws";
+import * as Y from "yjs";
+import * as syncProtocol from "y-protocols/sync";
+import * as awarenessProtocol from "y-protocols/awareness";
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
+
+import { agentFromToken, isMember, readToken } from "./auth.js";
+import { getRoom, flush, type Room } from "./ydocs.js";
+import { subscribe, publish } from "./bus.js";
+import { recentEvents } from "./events.js";
+
+const MSG_SYNC = 0;
+const MSG_AWARENESS = 1;
+
+const awarenessByRoom = new WeakMap<Room, awarenessProtocol.Awareness>();
+
+function awarenessFor(room: Room) {
+  let a = awarenessByRoom.get(room);
+  if (!a) {
+    a = new awarenessProtocol.Awareness(room.doc);
+    a.setLocalState(null); // the server is not a participant
+    awarenessByRoom.set(room, a);
+  }
+  return a;
+}
+
+/**
+ * Resolves whoever is on the other end of a websocket: either a signed-in
+ * human (session JWT) or an attached agent (agent token). Returns the
+ * workspace they are allowed into, or null.
+ */
+async function authenticate(token: string | null, workspaceId: string) {
+  if (!token) return null;
+
+  const user = readToken(token);
+  if (user) {
+    if (!(await isMember(user.id, workspaceId))) return null;
+    return { kind: "user" as const, id: user.id, name: user.name };
+  }
+
+  const agent = await agentFromToken(token);
+  if (!agent || agent.workspaceId !== workspaceId) return null;
+  return { kind: "agent" as const, id: agent.id, name: agent.name };
+}
+
+export function attachRealtime(server: Server) {
+  const docWss = new WebSocketServer({ noServer: true });
+  const eventWss = new WebSocketServer({ noServer: true });
+
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const workspaceId = url.searchParams.get("workspace") ?? "";
+    const token = url.searchParams.get("token");
+
+    void (async () => {
+      const who = await authenticate(token, workspaceId);
+      if (!who) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+
+      if (url.pathname === "/ws/doc") {
+        const docKey = url.searchParams.get("doc") || "notes";
+        docWss.handleUpgrade(req, socket, head, (ws) => {
+          void handleDoc(ws, workspaceId, docKey);
+        });
+      } else if (url.pathname === "/ws/events") {
+        eventWss.handleUpgrade(req, socket, head, (ws) => {
+          handleEvents(ws, workspaceId, who);
+        });
+      } else {
+        socket.destroy();
+      }
+    })();
+  });
+}
+
+/* ------------------------------- doc channel ------------------------------ */
+
+async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string) {
+  const room = await getRoom(workspaceId, docKey);
+  const awareness = awarenessFor(room);
+  const conn = { send: (data: Uint8Array) => safeSend(ws, data) };
+  room.conns.add(conn);
+
+  // Step 1 of the Yjs sync protocol: tell the client our state vector.
+  {
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SYNC);
+    syncProtocol.writeSyncStep1(enc, room.doc);
+    safeSend(ws, encoding.toUint8Array(enc));
+  }
+
+  // Seed the newcomer with everyone else's awareness state.
+  const states = awareness.getStates();
+  if (states.size > 0) {
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_AWARENESS);
+    encoding.writeVarUint8Array(
+      enc,
+      awarenessProtocol.encodeAwarenessUpdate(awareness, Array.from(states.keys()))
+    );
+    safeSend(ws, encoding.toUint8Array(enc));
+  }
+
+  const onDocUpdate = (update: Uint8Array, origin: unknown) => {
+    if (origin === conn) return; // don't echo an update back to its author
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SYNC);
+    syncProtocol.writeUpdate(enc, update);
+    safeSend(ws, encoding.toUint8Array(enc));
+  };
+  room.doc.on("update", onDocUpdate);
+
+  const onAwareness = ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => {
+    if (origin === conn) return;
+    const changed = [...added, ...updated, ...removed];
+    if (changed.length === 0) return;
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_AWARENESS);
+    encoding.writeVarUint8Array(enc, awarenessProtocol.encodeAwarenessUpdate(awareness, changed));
+    safeSend(ws, encoding.toUint8Array(enc));
+  };
+  awareness.on("update", onAwareness);
+
+  const controlled = new Set<number>();
+
+  ws.on("message", (data: Buffer) => {
+    try {
+      const dec = decoding.createDecoder(new Uint8Array(data));
+      const enc = encoding.createEncoder();
+      const type = decoding.readVarUint(dec);
+
+      if (type === MSG_SYNC) {
+        encoding.writeVarUint(enc, MSG_SYNC);
+        syncProtocol.readSyncMessage(dec, enc, room.doc, conn);
+        if (encoding.length(enc) > 1) safeSend(ws, encoding.toUint8Array(enc));
+      } else if (type === MSG_AWARENESS) {
+        const update = decoding.readVarUint8Array(dec);
+        awarenessProtocol.applyAwarenessUpdate(awareness, update, conn);
+        for (const client of awareness.getStates().keys()) controlled.add(client);
+      }
+    } catch (err) {
+      console.error("[ws/doc] bad message", err);
+    }
+  });
+
+  const cleanup = () => {
+    room.doc.off("update", onDocUpdate);
+    awareness.off("update", onAwareness);
+    room.conns.delete(conn);
+    awarenessProtocol.removeAwarenessStates(awareness, Array.from(controlled), null);
+    void flush(workspaceId, room).catch(() => {});
+  };
+  ws.on("close", cleanup);
+  ws.on("error", cleanup);
+}
+
+/* ------------------------------ event channel ----------------------------- */
+
+const presence = new Map<string, Map<string, { kind: string; id: string; name: string }>>();
+
+function handleEvents(
+  ws: WebSocket,
+  workspaceId: string,
+  who: { kind: "user" | "agent"; id: string; name: string }
+) {
+  const connId = `${who.kind}:${who.id}:${Math.random().toString(36).slice(2, 8)}`;
+  if (!presence.has(workspaceId)) presence.set(workspaceId, new Map());
+  presence.get(workspaceId)!.set(connId, who);
+
+  const broadcastPresence = () =>
+    publish({
+      type: "presence",
+      workspaceId,
+      participants: dedupe(Array.from(presence.get(workspaceId)?.values() ?? [])),
+    });
+
+  const unsubscribe = subscribe(workspaceId, (msg) => {
+    sendJson(ws, msg);
+  });
+
+  // Replay the tail of the log so a joining client has immediate context.
+  void recentEvents(workspaceId, 100).then((events) => {
+    sendJson(ws, { type: "replay", workspaceId, events });
+    broadcastPresence();
+  });
+
+  const cleanup = () => {
+    unsubscribe();
+    presence.get(workspaceId)?.delete(connId);
+    broadcastPresence();
+  };
+  ws.on("close", cleanup);
+  ws.on("error", cleanup);
+}
+
+function dedupe(list: { kind: string; id: string; name: string }[]) {
+  const seen = new Map<string, { kind: string; id: string; name: string }>();
+  for (const p of list) seen.set(`${p.kind}:${p.id}`, p);
+  return Array.from(seen.values());
+}
+
+/** The event channel is text, not binary: browsers hand binary frames back as
+ *  Blobs, which JSON.parse cannot read. */
+function sendJson(ws: WebSocket, value: unknown) {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  try {
+    ws.send(JSON.stringify(value));
+  } catch {
+    /* client vanished mid-send */
+  }
+}
+
+function safeSend(ws: WebSocket, data: Uint8Array | Buffer) {
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(data);
+    } catch {
+      /* client vanished mid-send */
+    }
+  }
+}

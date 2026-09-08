@@ -1,0 +1,69 @@
+import { useEffect, useRef } from "react";
+import type { WamEvent } from "../lib/api";
+
+const LABELS: Record<string, string> = {
+  "session.created": "opened the workspace",
+  "member.joined": "joined",
+  "agent.attached": "attached an agent",
+  "goal.set": "set the goal",
+  "message.posted": "said",
+  "proposal.created": "proposed",
+  "proposal.approved": "approved",
+  "proposal.rejected": "rejected",
+  "doc.updated": "wrote to the doc",
+};
+
+const TONE: Record<string, string> = {
+  "proposal.created": "text-amber-400",
+  "proposal.approved": "text-emerald-400",
+  "proposal.rejected": "text-red-400",
+  "doc.updated": "text-indigo-400",
+};
+
+function detail(e: WamEvent) {
+  const p = e.payload as Record<string, string>;
+  if (e.type === "message.posted") return p.text;
+  if (e.type === "goal.set") return p.goal;
+  if (e.type === "agent.attached") return p.agentName;
+  if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.rejected")
+    return p.title;
+  if (e.type === "doc.updated") return `${p.docKey ?? "notes"} (${p.via ?? "edit"})`;
+  if (e.type === "session.created") return p.name;
+  return "";
+}
+
+export default function Timeline({ events }: { events: WamEvent[] }) {
+  const bottom = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [events.length]);
+
+  return (
+    <div className="card flex h-full flex-col">
+      <div className="border-b border-neutral-800 px-4 py-2">
+        <h2 className="text-sm font-semibold">Timeline</h2>
+        <p className="text-xs text-neutral-500">Ordered, attributed, replayable from seq 0</p>
+      </div>
+      <div className="flex-1 space-y-2 overflow-y-auto p-4">
+        {events.map((e) => (
+          <div key={e.id} className="text-sm">
+            <span className="mr-2 font-mono text-[10px] text-neutral-600">
+              {String(e.seq).padStart(3, "0")}
+            </span>
+            <span
+              className={
+                e.actor.kind === "agent" ? "font-medium text-fuchsia-300" : "font-medium text-neutral-200"
+              }
+            >
+              {e.actor.name}
+              {e.actor.kind === "agent" && <span className="ml-1 text-[10px] text-neutral-500">agent</span>}
+            </span>{" "}
+            <span className={TONE[e.type] ?? "text-neutral-500"}>{LABELS[e.type] ?? e.type}</span>{" "}
+            <span className="text-neutral-400">{detail(e)}</span>
+          </div>
+        ))}
+        <div ref={bottom} />
+      </div>
+    </div>
+  );
+}

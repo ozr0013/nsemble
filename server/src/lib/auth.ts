@@ -1,0 +1,116 @@
+import type { NextFunction, Request, Response } from "express";
+import { and, eq } from "drizzle-orm";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+
+import { db, now, agents, memberships } from "../db/index.js";
+
+const SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
+export const COOKIE = "wam_session";
+
+export type SessionUser = { id: string; email: string; name: string };
+export type SessionAgent = {
+  id: string;
+  name: string;
+  ownerId: string;
+  workspaceId: string;
+  scopes: string[];
+};
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      user?: SessionUser;
+      agent?: SessionAgent;
+    }
+  }
+}
+
+export const hashPassword = (plain: string) => bcrypt.hash(plain, 10);
+export const verifyPassword = (plain: string, hash: string) => bcrypt.compare(plain, hash);
+
+export function signToken(user: SessionUser) {
+  return jwt.sign({ sub: user.id, email: user.email, name: user.name }, SECRET, { expiresIn: "30d" });
+}
+
+export function readToken(token: string): SessionUser | null {
+  try {
+    const p = jwt.verify(token, SECRET) as jwt.JwtPayload;
+    if (!p.sub) return null;
+    return { id: String(p.sub), email: String(p.email), name: String(p.name) };
+  } catch {
+    return null;
+  }
+}
+
+function tokenFromRequest(req: Request): string | null {
+  const cookie = (req as Request & { cookies?: Record<string, string> }).cookies?.[COOKIE];
+  if (cookie) return cookie;
+  const header = req.headers.authorization;
+  return header?.startsWith("Bearer ") ? header.slice(7) : null;
+}
+
+/** Requires a signed-in human. */
+export function requireUser(req: Request, res: Response, next: NextFunction) {
+  const token = tokenFromRequest(req);
+  const user = token ? readToken(token) : null;
+  if (!user) return res.status(401).json({ error: "not signed in" });
+  req.user = user;
+  next();
+}
+
+export async function isMember(userId: string, workspaceId: string) {
+  const rows = await db
+    .select({ role: memberships.role })
+    .from(memberships)
+    .where(and(eq(memberships.userId, userId), eq(memberships.workspaceId, workspaceId)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** Requires the signed-in human to be a member of the workspace in the path. */
+export async function requireMember(req: Request, res: Response, next: NextFunction) {
+  const workspaceId = req.params.workspaceId ?? req.params.id;
+  if (!req.user) return res.status(401).json({ error: "not signed in" });
+  if (!(await isMember(req.user.id, workspaceId))) {
+    return res.status(403).json({ error: "not a member of this workspace" });
+  }
+  next();
+}
+
+export async function agentFromToken(token: string): Promise<SessionAgent | null> {
+  const rows = await db.select().from(agents).where(eq(agents.token, token)).limit(1);
+  const agent = rows[0];
+  if (!agent || agent.revokedAt) return null;
+  return {
+    id: agent.id,
+    name: agent.name,
+    ownerId: agent.ownerId,
+    workspaceId: agent.workspaceId,
+    scopes: agent.scopes.split(",").map((s) => s.trim()).filter(Boolean),
+  };
+}
+
+/** Requires a valid agent token, presented by the MCP server on a member's behalf. */
+export async function requireAgent(req: Request, res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: "missing agent token" });
+
+  const agent = await agentFromToken(token);
+  if (!agent) return res.status(401).json({ error: "invalid or revoked agent token" });
+
+  await db.update(agents).set({ lastSeenAt: now() }).where(eq(agents.id, agent.id));
+  req.agent = agent;
+  next();
+}
+
+export function requireScope(scope: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.agent?.scopes.includes(scope)) {
+      return res.status(403).json({ error: `agent token lacks the "${scope}" scope` });
+    }
+    next();
+  };
+}
