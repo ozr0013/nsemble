@@ -6,6 +6,7 @@ const LABELS: Record<string, string> = {
   "member.joined": "joined",
   "agent.attached": "attached an agent",
   "goal.set": "set the goal",
+  "plan.set": "updated the plan",
   "message.posted": "said",
   "proposal.created": "proposed",
   "proposal.approved": "approved",
@@ -22,8 +23,9 @@ const TONE: Record<string, string> = {
 
 function detail(e: WamEvent) {
   const p = e.payload as Record<string, string>;
-  if (e.type === "message.posted") return p.text;
+  if (e.type === "message.posted") return p.toAgentName ? `→ ${p.toAgentName}: ${p.text}` : p.text;
   if (e.type === "goal.set") return p.goal;
+  if (e.type === "plan.set") return p.plan;
   if (e.type === "agent.attached") return p.agentName;
   if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.rejected")
     return p.title;

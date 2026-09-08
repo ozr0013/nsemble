@@ -24,6 +24,19 @@ sqlite.exec("PRAGMA journal_mode = WAL;");
 sqlite.exec("PRAGMA foreign_keys = ON;");
 sqlite.exec(DDL);
 
+/**
+ * `CREATE TABLE IF NOT EXISTS` above only shapes a brand-new database file. A
+ * column added to the schema later needs an explicit, idempotent ALTER for a
+ * database that already exists on disk.
+ */
+function ensureColumn(table: string, column: string, decl: string) {
+  const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === column)) {
+    sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+  }
+}
+ensureColumn("workspaces", "plan", "TEXT NOT NULL DEFAULT ''");
+
 export const db = drizzle(async (query, params, method) => {
   const stmt = sqlite.prepare(query);
   const args = params.map(normalize);

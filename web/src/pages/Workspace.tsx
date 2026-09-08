@@ -12,6 +12,8 @@ import SharedDoc from "../components/SharedDoc";
 import Timeline from "../components/Timeline";
 import Proposals from "../components/Proposals";
 import Agents from "../components/Agents";
+import MasterAgent from "../components/MasterAgent";
+import AgentChannel from "../components/AgentChannel";
 
 export default function Workspace({ me }: { me: User }) {
   const { id = "" } = useParams();
@@ -102,16 +104,29 @@ export default function Workspace({ me }: { me: User }) {
         </div>
       </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <div className="mt-6">
+        <MasterAgent
+          workspaceId={id}
+          plan={detail.plan}
+          proposals={proposals}
+          agents={detail.agents}
+          onPlanSaved={loadDetail}
+        />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <div className="h-[22rem] lg:col-span-2">
           <SharedDoc workspaceId={id} me={me.name} />
         </div>
-        <div className="lg:row-span-2">
+        <div className="h-[22rem]">
           <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} />
         </div>
 
         <div className="h-96 lg:col-span-2">
           <Timeline events={events} />
+        </div>
+        <div className="h-96">
+          <AgentChannel workspaceId={id} agents={detail.agents} events={events} />
         </div>
       </div>
 

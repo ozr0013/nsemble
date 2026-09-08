@@ -67,6 +67,12 @@ Nothing an assistant does writes to shared state. `wam_propose` queues; a human 
 
 **Two channels.** `/ws/doc` carries binary Yjs sync and awareness frames. `/ws/events` carries JSON: a replay of the recent log on connect, then live events, proposal changes, and presence.
 
+**Master agent panel.** Each workspace has a `plan` field next to its `goal` — a human-edited, multi-line breakdown of the session, editable from the dashboard and readable by attached agents via `wam_context`. Below it, "next steps" is a live rollup of pending proposals: not an AI guessing, just what's actually queued right now. `server/src/routes/workspaces.ts`, `web/src/components/MasterAgent.tsx`.
+
+**Conflict detection.** When two different agents each have a pending proposal touching the same doc key, the dashboard flags it: approving one could silently invalidate the intent behind the other. Detection is a pure function over the same proposal data the approval gate already shows, so it stays correct as proposals resolve. `web/src/lib/conflicts.ts`. The Slack notice shown alongside it is a UI mock, not wired to a real webhook.
+
+**Notes to an agent.** A per-agent panel filters the same event log down to one agent's messages and proposals, plus any note a member leaves it. It's explicitly not a live chat — nothing in WAM runs an LLM, so a note sits until that agent's actual assistant next polls the workspace over MCP. `web/src/components/AgentChannel.tsx`.
+
 ## Layout
 
 ```
