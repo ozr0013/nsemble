@@ -84,8 +84,8 @@ export default function MasterAgent({
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="-mx-3 block w-[calc(100%+1.5rem)] rounded-xl px-3 py-2 text-left text-sm leading-relaxed
-              text-landing-ink transition-colors hover:bg-black/[0.03]"
+            className="-mx-3 block w-[calc(100%+1.5rem)] px-3 py-2 text-left text-sm leading-relaxed
+              text-landing-ink transition-colors hover:bg-landing-bg"
           >
             <span className="whitespace-pre-wrap">{plan}</span>
           </button>
@@ -105,7 +105,7 @@ export default function MasterAgent({
           {conflicts.map((c) => {
             const names = [...new Set(c.proposals.map((p) => p.agent!.name))];
             return (
-              <div key={c.docKey} className="rounded-xl border border-red-200 bg-red-50 p-3">
+              <div key={c.docKey} className="border border-red-500/40 bg-red-50 p-3">
                 <p className="text-sm text-red-700">
                   <span className="font-medium">{names.join(" and ")}</span> both have pending changes to{" "}
                   <code className="rounded bg-white px-1 py-0.5 text-xs">{c.docKey}</code> — approving one may
@@ -130,16 +130,17 @@ export default function MasterAgent({
           {pending.map((p) => (
             <li
               key={p.id}
-              className={`flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-sm ${
-                conflictedProposalIds.has(p.id) ? "bg-red-50 ring-1 ring-red-200" : "bg-black/[0.025]"
+              className={`flex items-center justify-between gap-3 px-2.5 py-1.5 text-sm ${
+                conflictedProposalIds.has(p.id) ? "border border-red-500/40 bg-red-50" : "bg-landing-bg"
               }`}
             >
               <span className="min-w-0 truncate">
-                {p.agent && <span className="text-landing-accent">{p.agent.name}</span>}
+                {p.agent && <span className="agent-dot" />}
+                {p.agent && <span className="font-medium text-landing-ink">{p.agent.name}</span>}
                 <span className="text-landing-ink3"> → </span>
                 <span className="text-landing-ink">{p.title}</span>
               </span>
-              <code className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] text-landing-ink3">
+              <code className="shrink-0 border border-landing-ink/12 bg-white px-1.5 py-0.5 text-[10px] text-landing-ink3">
                 {p.action.docKey ?? "notes"}
               </code>
             </li>

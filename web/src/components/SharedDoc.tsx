@@ -79,7 +79,7 @@ export default function SharedDoc({ workspaceId, me }: { workspaceId: string; me
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-2.5">
+      <div className="flex items-center justify-between border-b border-landing-ink/12 px-4 py-2.5">
         <h2 className="eyebrow">Shared doc</h2>
         <span className="font-mono text-xs text-landing-ink3">
           <span className={status === "connected" ? "text-emerald-600" : "text-amber-600"}>●</span> {status}

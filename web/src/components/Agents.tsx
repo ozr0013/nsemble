@@ -39,7 +39,8 @@ export default function Agents({
         {agents.map((a) => (
           <div key={a.id} className="flex items-center justify-between text-sm">
             <span>
-              <span className="font-medium text-landing-accent">{a.name}</span>
+              <span className="agent-dot" />
+              <span className="font-medium text-landing-ink">{a.name}</span>
               <span className="ml-2 text-xs text-landing-ink3">{a.scopes.join(", ")}</span>
             </span>
             {a.ownerId === meId && (
@@ -72,7 +73,7 @@ export default function Agents({
       </form>
 
       {issued && (
-        <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+        <div className="mt-3 border border-emerald-500/40 bg-emerald-50 p-3">
           <p className="text-xs font-medium text-emerald-700">Token, shown once. Point your assistant at it:</p>
           <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-landing-ink2">
             {`WAM_AGENT_TOKEN=${issued} npx wam-mcp`}

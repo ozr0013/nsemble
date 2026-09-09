@@ -31,10 +31,10 @@ export default function Proposals({
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-2.5">
+      <div className="flex items-center justify-between border-b border-landing-ink/12 px-4 py-2.5">
         <h2 className="eyebrow">Approval gate</h2>
         {pending.length > 0 && (
-          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+          <span className="border border-amber-600/40 bg-amber-50 px-2 py-0.5 font-mono text-[11px] uppercase text-amber-700">
             {pending.length} waiting
           </span>
         )}
@@ -48,13 +48,16 @@ export default function Proposals({
         )}
 
         {pending.map((p) => (
-          <div key={p.id} className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-            <div className="text-sm font-medium text-landing-ink">{p.title}</div>
+          <div key={p.id} className="border border-amber-500/40 bg-amber-50/60 p-3">
+            <div className="text-sm font-medium text-landing-ink">
+              {p.agent && <span className="agent-dot" />}
+              {p.title}
+            </div>
             <div className="mt-0.5 text-xs text-landing-ink3">
               {p.agent ? `${p.agent.name} · attached by ${p.agent.owner.name}` : "unknown agent"}
             </div>
             {p.rationale && <p className="mt-2 text-sm text-landing-ink2">{p.rationale}</p>}
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-2 font-mono text-xs text-landing-ink2">
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap border border-landing-ink/12 bg-white p-2 font-mono text-xs text-landing-ink2">
               {p.action.kind} → {p.action.docKey ?? "notes"}
               {"\n\n"}
               {p.action.content}

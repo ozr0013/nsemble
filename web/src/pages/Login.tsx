@@ -30,7 +30,7 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
   return (
     <div className="mx-auto mt-28 w-full max-w-sm px-6">
       <p className="eyebrow">{mode === "login" ? "Welcome back" : "Get started"}</p>
-      <h1 className="mt-2 font-serif text-3xl text-landing-ink">
+      <h1 className="mt-2 text-3xl font-semibold text-landing-ink">
         {mode === "login" ? "Sign in" : "Create an account"}
       </h1>
       <p className="mt-2 text-sm text-landing-ink2">Seeded demo account: omar@wam.dev / password123</p>

@@ -18,7 +18,7 @@ const TONE: Record<string, string> = {
   "proposal.created": "text-amber-600",
   "proposal.approved": "text-emerald-600",
   "proposal.rejected": "text-red-600",
-  "doc.updated": "text-landing-accent",
+  "doc.updated": "text-landing-ink2 underline decoration-landing-accent-deep decoration-2 underline-offset-2",
 };
 
 function detail(e: WamEvent) {
@@ -42,7 +42,7 @@ export default function Timeline({ events }: { events: WamEvent[] }) {
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="border-b border-black/[0.06] px-4 py-2.5">
+      <div className="border-b border-landing-ink/12 px-4 py-2.5">
         <h2 className="eyebrow">Timeline</h2>
         <p className="mt-0.5 text-xs text-landing-ink3">Ordered, attributed, replayable from seq 0</p>
       </div>
@@ -52,9 +52,8 @@ export default function Timeline({ events }: { events: WamEvent[] }) {
             <span className="mr-2 font-mono text-[10px] text-landing-ink3">
               {String(e.seq).padStart(3, "0")}
             </span>
-            <span
-              className={e.actor.kind === "agent" ? "font-medium text-landing-accent" : "font-medium text-landing-ink"}
-            >
+            <span className="font-medium text-landing-ink">
+              {e.actor.kind === "agent" && <span className="agent-dot" />}
               {e.actor.name}
               {e.actor.kind === "agent" && <span className="ml-1 text-[10px] text-landing-ink3">agent</span>}
             </span>{" "}

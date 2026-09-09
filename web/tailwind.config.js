@@ -4,27 +4,31 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
-        serif: ["'Instrument Serif'", "Georgia", "serif"],
-        mono: ["'DM Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        sans: ["'IBM Plex Sans'", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ["'IBM Plex Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       colors: {
         landing: {
-          bg: "#e9e7de",
+          bg: "#f2f0e6",
           surface: "#ffffff",
-          ink: "#0b0f1a",
-          ink2: "#68655c",
-          ink3: "#9c988c",
-          accent: "#ef4d23",
-          "accent-soft": "#fce9e0",
-          peach: "#f6c6a8",
-          "peach-deep": "#ee9d76",
-          dark: "#0b0d10",
+          ink: "#17170f",
+          ink2: "#57544a",
+          ink3: "#8d8a7c",
+          line: "#17170f",
+          accent: "#eef22a",
+          "accent-deep": "#c7cb1a",
+          dark: "#111108",
         },
       },
       fontSize: {
-        display: ["clamp(3rem, 6.4vw, 5.75rem)", { lineHeight: "1.02", letterSpacing: "-0.01em" }],
-        h2: ["clamp(2rem, 4vw, 3.25rem)", { lineHeight: "1.06", letterSpacing: "-0.01em" }],
+        display: ["clamp(2.5rem, 4.6vw, 4.1rem)", { lineHeight: "1.06", letterSpacing: "-0.015em" }],
+        h2: ["clamp(1.9rem, 3.4vw, 2.9rem)", { lineHeight: "1.08", letterSpacing: "-0.01em" }],
+      },
+      backgroundImage: {
+        dotted: "radial-gradient(currentColor 1px, transparent 0)",
+      },
+      backgroundSize: {
+        dotted: "18px 18px",
       },
     },
   },
