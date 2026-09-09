@@ -38,17 +38,19 @@ export default function Home() {
   return (
     <div className="mx-auto max-w-4xl px-6 py-14">
       <p className="eyebrow">Workspaces</p>
-      <h1 className="mt-2 font-serif text-3xl text-landing-ink">Pick up where you left off.</h1>
+      <h1 className="mt-2 text-3xl font-semibold text-landing-ink">Pick up where you left off.</h1>
 
-      <div className="mt-8 space-y-2">
+      <div className="mt-8 border border-landing-ink">
         {workspaces.length === 0 && (
-          <p className="text-sm text-landing-ink2">No workspaces yet. Open one below.</p>
+          <p className="p-5 text-sm text-landing-ink2">No workspaces yet. Open one below.</p>
         )}
-        {workspaces.map((w) => (
+        {workspaces.map((w, i) => (
           <Link
             key={w.id}
             to={`/w/${w.id}`}
-            className="card block px-5 py-4 transition-colors hover:border-black/[0.14]"
+            className={`block px-5 py-4 transition-colors hover:bg-white ${
+              i !== workspaces.length - 1 ? "border-b border-landing-ink/15" : ""
+            }`}
           >
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <span className="font-medium text-landing-ink">{w.name}</span>
@@ -61,8 +63,8 @@ export default function Home() {
         ))}
       </div>
 
-      <div className="mt-12 grid gap-6 md:grid-cols-2">
-        <form onSubmit={create} className="card space-y-3 p-5">
+      <div className="mt-12 grid gap-px border border-landing-ink bg-landing-ink md:grid-cols-2">
+        <form onSubmit={create} className="space-y-3 bg-landing-bg p-5">
           <h2 className="eyebrow">Open a workspace</h2>
           <input className="input" placeholder="Task name" value={name} onChange={(e) => setName(e.target.value)} />
           <input
@@ -74,7 +76,7 @@ export default function Home() {
           <button className="btn-primary">Create</button>
         </form>
 
-        <form onSubmit={join} className="card space-y-3 p-5">
+        <form onSubmit={join} className="space-y-3 bg-landing-bg p-5">
           <h2 className="eyebrow">Join a teammate's workspace</h2>
           <input
             className="input font-mono text-xs"

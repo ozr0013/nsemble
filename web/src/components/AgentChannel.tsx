@@ -64,7 +64,7 @@ export default function AgentChannel({
 
   return (
     <div className="card flex h-full flex-col">
-      <div className="border-b border-black/[0.06] px-4 py-2.5">
+      <div className="border-b border-landing-ink/12 px-4 py-2.5">
         <h2 className="eyebrow">Notes to an agent</h2>
         <p className="mt-0.5 text-xs text-landing-ink3">Not a live chat — it sees this next time it polls.</p>
       </div>
@@ -73,15 +73,15 @@ export default function AgentChannel({
         <p className="p-4 text-sm text-landing-ink3">Attach an agent below to start leaving it notes.</p>
       ) : (
         <>
-          <div className="flex flex-wrap gap-1.5 border-b border-black/[0.06] p-3">
+          <div className="flex flex-wrap gap-1.5 border-b border-landing-ink/12 p-3">
             {agents.map((a) => (
               <button
                 key={a.id}
                 onClick={() => setSelected(a.id)}
-                className={`rounded-full px-2.5 py-1 text-xs transition-colors ${
+                className={`border px-2.5 py-1 font-mono text-xs transition-colors ${
                   a.id === selected
-                    ? "bg-landing-accent-soft text-landing-accent"
-                    : "border border-black/10 text-landing-ink2 hover:bg-black/[0.03]"
+                    ? "border-landing-ink bg-landing-accent text-landing-ink"
+                    : "border-landing-ink/20 text-landing-ink2 hover:border-landing-ink/50"
                 }`}
               >
                 {a.name}
@@ -103,7 +103,10 @@ export default function AgentChannel({
                     {String(e.seq).padStart(3, "0")}
                   </span>
                   {isAgent ? (
-                    <span className="font-medium text-landing-accent">{e.actor.name}</span>
+                    <span className="font-medium text-landing-ink">
+                      <span className="agent-dot" />
+                      {e.actor.name}
+                    </span>
                   ) : (
                     <span className="font-medium text-landing-ink">{e.actor.name} → note</span>
                   )}
@@ -113,7 +116,7 @@ export default function AgentChannel({
             })}
           </div>
 
-          <form onSubmit={sendNote} className="flex gap-2 border-t border-black/[0.06] p-3">
+          <form onSubmit={sendNote} className="flex gap-2 border-t border-landing-ink/12 p-3">
             <input
               className="input"
               placeholder={agent ? `Leave a note for ${agent.name}…` : "Pick an agent above…"}

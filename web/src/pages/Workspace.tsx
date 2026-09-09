@@ -74,9 +74,9 @@ export default function Workspace({ me }: { me: User }) {
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-8">
-      <div className="flex flex-wrap items-start justify-between gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-6 border border-landing-ink bg-white px-5 py-4">
         <div className="min-w-0">
-          <h1 className="font-serif text-2xl text-landing-ink">{detail.name}</h1>
+          <h1 className="text-2xl font-semibold text-landing-ink">{detail.name}</h1>
           <form
             className="mt-1.5 flex items-center gap-2"
             onSubmit={async (e) => {
@@ -86,7 +86,7 @@ export default function Workspace({ me }: { me: User }) {
           >
             <input
               className="w-[32rem] max-w-full border-b border-transparent bg-transparent text-sm text-landing-ink2
-                outline-none hover:border-black/10 focus:border-landing-accent"
+                outline-none hover:border-landing-ink/20 focus:border-landing-ink"
               value={goalDraft}
               placeholder="State the goal for this session…"
               onChange={(e) => setGoalDraft(e.target.value)}
@@ -101,7 +101,7 @@ export default function Workspace({ me }: { me: User }) {
             {presence.length > 0 ? `${presence.map((p) => p.name).join(", ")} online` : "nobody else online"}
           </span>
           {pending > 0 && (
-            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+            <span className="border border-amber-600/40 bg-amber-50 px-2.5 py-1 font-mono text-[11px] uppercase text-amber-700">
               {pending} awaiting approval
             </span>
           )}

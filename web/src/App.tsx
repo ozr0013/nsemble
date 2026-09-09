@@ -9,14 +9,16 @@ import Workspace from "./pages/Workspace";
 function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: () => void; children: React.ReactNode }) {
   const navigate = useNavigate();
   return (
-    <div className="min-h-screen bg-landing-bg">
-      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-black/[0.06] bg-landing-bg/90 px-6 py-3 backdrop-blur">
+    <div className="dot-field min-h-screen">
+      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-landing-ink bg-landing-bg/95 px-6 py-3 backdrop-blur">
         <button onClick={() => navigate("/")} className="flex items-center gap-2.5 text-left">
-          <span className="grid h-8 w-8 place-items-center rounded-full bg-landing-accent text-xs font-bold text-white">
+          <span className="grid h-8 w-8 place-items-center border border-landing-ink bg-landing-accent font-mono text-xs font-bold text-landing-ink">
             W
           </span>
-          <span className="font-serif text-lg text-landing-ink">WAM</span>
-          <span className="hidden text-sm text-landing-ink3 sm:inline">one workspace, many people, many agents</span>
+          <span className="font-mono text-sm font-semibold text-landing-ink">WAM</span>
+          <span className="hidden font-mono text-xs uppercase tracking-wide text-landing-ink3 sm:inline">
+            one workspace, many people, many agents
+          </span>
         </button>
         {user && (
           <div className="flex items-center gap-3 text-sm">
@@ -53,7 +55,11 @@ export default function App() {
   }
 
   if (loading) {
-    return <div className="grid h-screen place-items-center bg-landing-bg text-sm text-landing-ink3">Loading WAM…</div>;
+    return (
+      <div className="dot-field grid h-screen place-items-center font-mono text-sm text-landing-ink3">
+        Loading WAM…
+      </div>
+    );
   }
 
   return (

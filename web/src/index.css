@@ -10,28 +10,78 @@ body {
   @apply bg-landing-bg text-landing-ink antialiased;
 }
 
-.card {
-  @apply rounded-2xl border border-black/[0.06] bg-landing-surface shadow-[0_1px_2px_rgba(11,15,26,0.04)];
+/* Halftone paper texture — the workshop board every panel sits on. */
+.dot-field {
+  background-color: #f2f0e6;
+  background-image: radial-gradient(rgba(23, 23, 15, 0.16) 1px, transparent 0);
+  background-size: 16px 16px;
 }
 
-/* Small mono uppercase label — the same "eyebrow" convention as the landing page. */
+.dot-field-deep {
+  background-color: #ebe8da;
+  background-image: radial-gradient(rgba(23, 23, 15, 0.22) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+.dot-field-dark {
+  background-color: #111108;
+  background-image: radial-gradient(rgba(238, 242, 42, 0.16) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+/* A panel pinned to the board: sharp corners, one solid ink rule. */
+.card {
+  @apply bg-landing-surface;
+  border: 1px solid rgba(23, 23, 15, 0.12);
+}
+
+/* Small mono label used as a structural marker, not decoration — section
+   index, field name, status tag. */
 .eyebrow {
-  @apply font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-landing-ink3;
+  @apply font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-landing-ink3;
 }
 
 .btn {
-  @apply rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-40;
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium
+    transition-colors disabled:cursor-not-allowed disabled:opacity-40;
 }
 
 .btn-primary {
-  @apply btn bg-landing-ink text-white hover:bg-black;
+  @apply btn bg-landing-ink text-landing-bg hover:bg-black;
 }
 
 .btn-ghost {
-  @apply btn border border-black/10 text-landing-ink2 hover:border-black/20 hover:bg-black/[0.03] hover:text-landing-ink;
+  @apply btn text-landing-ink;
+  border: 1px solid rgba(23, 23, 15, 0.7);
+}
+.btn-ghost:hover {
+  @apply bg-landing-ink text-landing-bg;
 }
 
 .input {
-  @apply w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm
-    text-landing-ink placeholder-landing-ink3 outline-none transition-colors focus:border-landing-accent;
+  @apply w-full bg-white px-3 py-2 text-sm text-landing-ink outline-none transition-colors placeholder:text-landing-ink3;
+  border: 1px solid rgba(23, 23, 15, 0.2);
+}
+.input:focus {
+  border-color: #17170f;
+}
+
+/* The one accent color in the system — a signal strip, never body text. */
+.mark {
+  @apply bg-landing-accent px-1 text-landing-ink;
+}
+
+/* Agent vs. human is read by this dot, not by color-coding the name. */
+.agent-dot {
+  @apply mr-1.5 inline-block h-[7px] w-[7px] shrink-0 rounded-full bg-landing-accent align-middle;
+  outline: 1px solid rgba(23, 23, 15, 0.3);
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-33.3333%);
+  }
 }
