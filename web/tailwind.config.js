@@ -6,6 +6,7 @@ export default {
       fontFamily: {
         sans: ["'IBM Plex Sans'", "ui-sans-serif", "system-ui", "sans-serif"],
         mono: ["'IBM Plex Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        pixel: ["'Press Start 2P'", "'IBM Plex Mono'", "monospace"],
       },
       colors: {
         landing: {
