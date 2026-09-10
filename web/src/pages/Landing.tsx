@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 const REPO_URL = "https://github.com/ozr0013/WAM";
@@ -209,6 +209,236 @@ function LogMock() {
   );
 }
 
+/* ------------------------------- showcase -------------------------------- */
+
+function IconPlay({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M8 5.5v13l11-6.5-11-6.5Z" />
+    </svg>
+  );
+}
+
+function IconPause({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <rect x="6" y="5" width="4" height="14" />
+      <rect x="14" y="5" width="4" height="14" />
+    </svg>
+  );
+}
+
+/** One isometric slab: a top face plus two shaded side faces. */
+function Layer({ oy, dotted, delay }: { oy: number; dotted: boolean; delay: number }) {
+  const t = 22;
+  const top = `0,${oy - 50} 100,${oy} 0,${oy + 50} -100,${oy}`;
+  const left = `-100,${oy} 0,${oy + 50} 0,${oy + 50 + t} -100,${oy + t}`;
+  const right = `0,${oy + 50} 100,${oy} 100,${oy + t} 0,${oy + 50 + t}`;
+  const fill = dotted ? "url(#stack-dots)" : "#ffffff";
+  return (
+    <g style={{ animation: "layer-drop .5s ease-out both", animationDelay: `${delay}ms` }}>
+      <polygon points={left} fill={fill} fillOpacity={dotted ? 1 : 0.88} stroke="#17170f" strokeWidth="1.5" />
+      <polygon points={right} fill={fill} fillOpacity={dotted ? 0.7 : 0.72} stroke="#17170f" strokeWidth="1.5" />
+      <polygon points={top} fill={fill} stroke="#17170f" strokeWidth="1.5" />
+    </g>
+  );
+}
+
+function LayerStack({ replayKey }: { replayKey: number }) {
+  return (
+    <svg viewBox="-130 -80 260 300" className="h-full w-full" role="img" aria-label="Three stacked layers: a proposal, a review, and the merged document">
+      <defs>
+        <pattern id="stack-dots" width="8" height="8" patternUnits="userSpaceOnUse">
+          <circle cx="1.4" cy="1.4" r="1.4" fill="#17170f" fillOpacity="0.55" />
+        </pattern>
+      </defs>
+      <g key={replayKey}>
+        <Layer oy={128} dotted delay={0} />
+        <Layer oy={64} dotted delay={120} />
+        <Layer oy={0} dotted={false} delay={240} />
+      </g>
+      <g style={{ animation: "layer-drop .5s ease-out both", animationDelay: "360ms" }} key={`badge-${replayKey}`}>
+        <circle cx="58" cy="-22" r="30" fill="#eef22a" stroke="#17170f" strokeWidth="1.5" />
+        <path d="M46 -22 51 -14 71 -32" fill="none" stroke="#17170f" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+    </svg>
+  );
+}
+
+function AttachVisual() {
+  return (
+    <div className="flex flex-col items-center gap-5">
+      <span className="border border-landing-ink bg-white px-4 py-2.5 text-sm font-medium text-landing-ink">Your workspace</span>
+      <svg viewBox="0 0 220 44" className="h-9 w-48 text-landing-ink/30" aria-hidden="true">
+        <path d="M110 0 V18 M110 18 L20 18 V36 M110 18 L110 36 M110 18 L200 18 V36" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {["Claude Code", "Cursor", "Any MCP client"].map((label) => (
+          <span key={label} className="border border-landing-ink bg-white px-3 py-1.5 font-mono text-[11px] text-landing-ink2">
+            {label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProposeVisual() {
+  return (
+    <div className="w-full max-w-[280px] border border-landing-ink bg-white p-4">
+      <span className="border border-landing-ink/20 px-2 py-0.5 font-mono text-[10px] text-landing-ink2">scope: read, propose</span>
+      <p className="mt-3 font-mono text-[13px] leading-snug text-landing-ink">
+        wam_propose → update <span className="mark">notes.md</span>
+      </p>
+      <div className="mt-4 flex items-center justify-between border-t border-landing-ink/15 pt-3">
+        <span className="text-xs text-landing-ink3">waiting on a human</span>
+        <span className="border border-amber-600/40 bg-amber-50 px-2 py-0.5 font-mono text-[10px] uppercase text-amber-700">pending</span>
+      </div>
+    </div>
+  );
+}
+
+function ApproveVisual() {
+  return (
+    <div className="w-full max-w-[280px] border border-landing-ink bg-white p-4">
+      <span className="border border-landing-ink/20 px-2 py-0.5 font-mono text-[10px] text-landing-ink2">scope: read, propose</span>
+      <p className="mt-3 font-mono text-[13px] leading-snug text-landing-ink3 line-through">wam_propose → update notes.md</p>
+      <div className="mt-4 flex items-center gap-1.5 border-t border-landing-ink/15 pt-3 text-[12.5px] font-medium text-emerald-700">
+        <IconCheck className="h-3.5 w-3.5" /> Approved by Ava · seq #482
+      </div>
+    </div>
+  );
+}
+
+type Scene = { tag: string; big: string; sub: string; body: string };
+
+const SCENES: Scene[] = [
+  {
+    tag: "01 · Attach",
+    big: "1 token",
+    sub: "and any MCP client is in the room",
+    body: "Claude, Cursor, or a script you wrote — point it at the bridge and it sees what a member sees.",
+  },
+  {
+    tag: "02 · Propose",
+    big: "Read + propose",
+    sub: "the default scope for every agent",
+    body: "An agent can look around and suggest a change. It cannot touch shared state without a human saying yes.",
+  },
+  {
+    tag: "03 · Approve",
+    big: "1 decision",
+    sub: "made once, by a person",
+    body: "A teammate approves or rejects from the timeline. The same proposal can't be decided twice.",
+  },
+  {
+    tag: "04 · Merge",
+    big: "Zero",
+    sub: "merge conflicts, by construction",
+    body: "The approved write and every concurrent edit pass through the same Yjs document.",
+  },
+  {
+    tag: "05 · Replay",
+    big: "Seq 0",
+    sub: "replay the whole log, in order",
+    body: "Every action — human or agent — appended once. Anyone can reconstruct exactly how the workspace got here.",
+  },
+];
+
+const DWELL_MS = 3600;
+
+function SceneVisual({ index, replayKey }: { index: number; replayKey: number }) {
+  if (index === 0) return <AttachVisual />;
+  if (index === 1) return <ProposeVisual />;
+  if (index === 2) return <ApproveVisual />;
+  if (index === 3) return <LayerStack replayKey={replayKey} />;
+  return (
+    <div className="w-full max-w-[360px]">
+      <LogMock />
+    </div>
+  );
+}
+
+function Showcase() {
+  const [index, setIndex] = useState(0);
+  const [replayKey, setReplayKey] = useState(0);
+  const [playing, setPlaying] = useState(true);
+
+  // A viewer who has asked for less motion gets a still frame they drive by hand.
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (mq.matches) setPlaying(false);
+    const onChange = () => setPlaying(!mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  function goTo(i: number) {
+    setIndex(i);
+    setReplayKey((k) => k + 1);
+    setPlaying(true);
+  }
+
+  function advance() {
+    setIndex((i) => (i + 1) % SCENES.length);
+    setReplayKey((k) => k + 1);
+  }
+
+  const scene = SCENES[index];
+
+  return (
+    <section className="dot-field-deep border-b border-landing-ink">
+      <Container className="py-16 md:py-20">
+        <div className="mb-8 flex gap-1.5">
+          {SCENES.map((s, i) => (
+            <button
+              key={s.tag}
+              type="button"
+              onClick={() => goTo(i)}
+              aria-label={`Jump to ${s.tag}`}
+              aria-current={i === index}
+              className="h-1 flex-1 overflow-hidden bg-landing-ink/15"
+            >
+              {i < index && <span className="block h-full w-full bg-landing-ink" />}
+              {i === index && (
+                <span
+                  key={replayKey}
+                  className="block h-full bg-landing-ink"
+                  style={{ animation: `scene-fill ${DWELL_MS}ms linear forwards`, animationPlayState: playing ? "running" : "paused" }}
+                  onAnimationEnd={advance}
+                />
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+          <div className="relative flex h-[280px] items-center justify-center sm:h-[340px]">
+            <div key={replayKey} className="flex h-full w-full items-center justify-center">
+              <SceneVisual index={index} replayKey={replayKey} />
+            </div>
+            <button
+              type="button"
+              onClick={() => setPlaying((p) => !p)}
+              aria-label={playing ? "Pause" : "Play"}
+              className="absolute bottom-[10%] left-[10%] grid h-12 w-12 place-items-center rounded-full border border-landing-ink bg-landing-accent text-landing-ink shadow-[0_2px_0_#17170f] transition-transform hover:scale-105 active:scale-95"
+            >
+              {playing ? <IconPause className="h-4 w-4" /> : <IconPlay className="h-4 w-4 translate-x-[1px]" />}
+            </button>
+          </div>
+
+          <div key={`copy-${index}`} style={{ animation: "scene-copy-in .4s ease-out both" }}>
+            <span className="border border-landing-ink px-2.5 py-1 font-mono text-[11px] uppercase tracking-wide text-landing-ink2">{scene.tag}</span>
+            <p className="mt-5 text-[3rem] font-bold leading-none text-landing-ink sm:text-[4rem]">{scene.big}</p>
+            <p className="mt-2 text-2xl text-landing-ink2">{scene.sub}</p>
+            <p className="mt-6 max-w-sm text-sm leading-relaxed text-landing-ink2">{scene.body}</p>
+          </div>
+        </div>
+      </Container>
+    </section>
+  );
+}
+
 const PILLARS = [
   {
     n: "01",
@@ -357,27 +587,39 @@ export default function Landing() {
 
       <main>
         {/* hero */}
-        <section id="top" className="border-b border-landing-ink">
-          <Container className="grid gap-14 py-16 md:py-24 lg:grid-cols-[1.2fr_1fr] lg:items-center lg:gap-14">
+        <section id="top" className="border-b border-landing-ink bg-landing-accent">
+          <Container className="pt-12 sm:pt-16">
+            <p
+              className="select-none whitespace-nowrap font-pixel leading-none text-landing-ink"
+              style={{ fontSize: "clamp(2rem, 9.5vw, 6.5rem)" }}
+              aria-hidden="true"
+            >
+              WAM
+            </p>
+          </Container>
+          <Container className="grid gap-14 pb-16 pt-10 md:pb-24 md:pt-14 lg:grid-cols-[1.2fr_1fr] lg:items-center lg:gap-14">
             <div>
-              <p className="font-mono text-xs uppercase tracking-[0.12em] text-landing-ink2">
+              <p className="font-mono text-xs uppercase tracking-[0.12em] text-landing-ink/60">
                 Multiplayer workspace · MCP-native
               </p>
               <h1 className="mt-3 max-w-xl text-balance font-sans text-display font-semibold text-landing-ink">
                 One workspace for humans and the agents they run.
               </h1>
-              <p className="mt-6 max-w-md text-pretty text-lg leading-relaxed text-landing-ink2">
+              <p className="mt-6 max-w-md text-pretty text-lg leading-relaxed text-landing-ink/75">
                 Working with an agent today is single-player. WAM gives a small team one live workspace — every
                 proposal, edit, and tool call lands in a shared, attributed timeline, gated by human approval.
               </p>
               <div className="mt-9 flex flex-wrap items-center gap-5">
-                <PillButton to="/login">Get started</PillButton>
-                <a href="#how-it-works" className="font-mono text-[12px] uppercase tracking-wide text-landing-ink2 underline decoration-landing-ink/25 decoration-2 underline-offset-4 transition-colors hover:text-landing-ink hover:decoration-landing-accent-deep">
-                  See how it works ↓
+                <Link to="/login" className="inline-flex items-center gap-2.5 border border-landing-ink bg-landing-ink px-5 py-2.5 text-sm font-medium text-landing-accent transition-colors hover:bg-black">
+                  Get started
+                  <IconArrow className="h-3.5 w-3.5" />
+                </Link>
+                <a href="#how-it-works" className="inline-flex items-center gap-2 border border-landing-ink px-5 py-2.5 font-mono text-[12px] uppercase tracking-wide text-landing-ink transition-colors hover:bg-landing-ink hover:text-landing-accent">
+                  See how it works
                 </a>
               </div>
-              <p className="mt-8 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wide text-landing-ink3">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Self-hosted · open source
+              <p className="mt-8 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wide text-landing-ink/60">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-700" /> Self-hosted · open source
               </p>
             </div>
             <LogbookCard />
@@ -396,6 +638,8 @@ export default function Landing() {
             ))}
           </div>
         </section>
+
+        <Showcase />
 
         {/* pillars */}
         <section id="how-it-works" className="scroll-mt-16 border-b border-landing-ink py-16 md:py-20">
