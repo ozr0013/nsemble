@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
-import { getToken } from "../lib/api";
+import { getToken, wsBase } from "../lib/api";
 
 /**
  * The shared document, backed by a Yjs CRDT over the workspace websocket.
@@ -18,8 +18,7 @@ export default function SharedDoc({ workspaceId, me }: { workspaceId: string; me
   useEffect(() => {
     const doc = new Y.Doc();
     const text = doc.getText("content");
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const provider = new WebsocketProvider(`${proto}//${location.host}/ws`, "doc", doc, {
+    const provider = new WebsocketProvider(`${wsBase()}/ws`, "doc", doc, {
       params: { workspace: workspaceId, token: getToken() ?? "", doc: "notes" },
     });
 

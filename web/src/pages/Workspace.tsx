@@ -7,6 +7,7 @@ import {
   type User,
   type WamEvent,
   type WorkspaceDetail,
+  wsBase,
 } from "../lib/api";
 import SharedDoc from "../components/SharedDoc";
 import Timeline from "../components/Timeline";
@@ -43,10 +44,7 @@ export default function Workspace({ me }: { me: User }) {
 
   // Live event stream: replay on connect, then append as things happen.
   useEffect(() => {
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(
-      `${proto}//${location.host}/ws/events?workspace=${id}&token=${encodeURIComponent(getToken() ?? "")}`
-    );
+    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}&token=${encodeURIComponent(getToken() ?? "")}`);
     wsRef.current = ws;
 
     ws.onmessage = (raw) => {
