@@ -43,6 +43,20 @@ export type WorkspaceDetail = {
   agents: AgentInfo[];
 };
 
+/**
+ * Where the API lives. Empty in dev and in the single-process build, where
+ * Vite (or Express) serves /api and /ws from the same origin. Set
+ * VITE_API_URL when the UI is hosted apart from the server.
+ */
+export const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+
+/** Websocket origin matching API_BASE, or the page's own host. */
+export function wsBase(): string {
+  if (API_BASE) return API_BASE.replace(/^http/, "ws");
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}`;
+}
+
 const TOKEN_KEY = "wam.token";
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -51,7 +65,7 @@ export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     credentials: "include",
     headers: {
