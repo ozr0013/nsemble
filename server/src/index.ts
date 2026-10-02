@@ -15,7 +15,7 @@ import { attachRealtime } from "./lib/realtime.js";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
-const WEB_ORIGIN = process.env.WEB_ORIGIN ?? "http://localhost:5173";
+const WEB_ORIGIN = process.env.WEB_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? "http://localhost:5173";
 
 app.use(cors({ origin: WEB_ORIGIN, credentials: true }));
 app.use(express.json({ limit: "2mb" }));

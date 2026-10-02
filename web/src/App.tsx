@@ -5,6 +5,7 @@ import Login from "./pages/Login";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Workspace from "./pages/Workspace";
+import { Wordmark } from "./components/Logo";
 
 function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: () => void; children: React.ReactNode }) {
   const navigate = useNavigate();
@@ -12,10 +13,7 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
     <div className="dot-field min-h-screen">
       <header className="sticky top-0 z-40 flex items-center justify-between border-b border-landing-ink bg-landing-bg/95 px-6 py-3 backdrop-blur">
         <button onClick={() => navigate("/")} className="flex items-center gap-2.5 text-left">
-          <span className="grid h-8 w-8 place-items-center border border-landing-ink bg-landing-accent font-mono text-xs font-bold text-landing-ink">
-            W
-          </span>
-          <span className="font-mono text-sm font-semibold text-landing-ink">WAM</span>
+          <Wordmark />
           <span className="hidden font-mono text-xs uppercase tracking-wide text-landing-ink3 sm:inline">
             one workspace, many people, many agents
           </span>
@@ -57,7 +55,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="dot-field grid h-screen place-items-center font-mono text-sm text-landing-ink3">
-        Loading WAM…
+        Loading nsemble…
       </div>
     );
   }

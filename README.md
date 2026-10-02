@@ -113,3 +113,9 @@ Roughly in the order the capstone proposal sets out:
 ## Security notes for the MVP
 
 Agent tokens are shown once and stored in plaintext in the database; hash them before this leaves a laptop. Session JWTs are passed as a websocket query parameter, which is fine over TLS but shows up in proxy logs. Joining a workspace only requires knowing its id. All three are deliberate MVP shortcuts, not the intended design.
+
+## Deploy
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ozr0013/WAM)
+
+`render.yaml` describes a single free web service that builds the UI, seeds the demo team on first boot, and serves API, websockets and the built frontend from one origin. Any host that runs Node 22 works the same way: `npm install && npm run build`, then `npm run seed && npm start`.

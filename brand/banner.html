@@ -1,0 +1,97 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;background:#000}
+  body{width:2276px;height:600px;overflow:hidden;position:relative;font-family:"IBM Plex Mono","SFMono-Regular",Menlo,monospace}
+  canvas{position:absolute;inset:0}
+  .mark{position:absolute;left:130px;top:112px;width:92px;height:92px}
+  .tag{position:absolute;left:130px;bottom:72px;font-size:26px;letter-spacing:0.08em;text-transform:uppercase}
+  .frame{position:absolute;inset:0;pointer-events:none}
+</style></head>
+<body>
+<canvas id="c" width="2276" height="600"></canvas>
+<svg class="mark" id="mark" viewBox="0 0 100 100"></svg>
+<div class="tag" id="tag"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const V = q.get('v') || '1';
+const NAME = (q.get('n') || 'NSEMBLE').toUpperCase();
+const W = 2276, H = 600;
+const themes = {
+  // black ground, red dots
+  '1': { bg:'#0b0909', dot:'#a3161c', dotHi:'#ff2b2b', mark:'#ff2b2b', tag:'#6e2a2c', tagText:'' },
+  // red ground, black dots
+  '2': { bg:'#c1121f', dot:'#120909', dotHi:'#120909', mark:'#120909', tag:'#5a0a10', tagText:'' },
+  // black ground, centred wordmark + tagline
+  '3': { bg:'#0b0909', dot:'#c8102e', dotHi:'#ff2b2b', mark:'#ff2b2b', tag:'#8a4a4c', tagText:'one workspace · many people · many agents' },
+};
+const T = themes[V];
+document.body.style.background = T.bg;
+
+// --- asterisk mark (12 spokes, square-ended), like a tiny spinner glyph
+const mark = document.getElementById('mark');
+let spokes = '';
+for (let i = 0; i < 12; i++) {
+  spokes += `<rect x="46" y="4" width="8" height="26" rx="1.5" fill="${T.mark}" transform="rotate(${i*30} 50 50)"/>`;
+}
+mark.innerHTML = spokes + `<circle cx="50" cy="50" r="7" fill="${T.mark}"/>`;
+
+// --- tagline
+const tag = document.getElementById('tag');
+tag.textContent = T.tagText;
+tag.style.color = T.tag;
+
+// --- dot-matrix wordmark: rasterise "WAM" to a coarse grid, then draw one rounded square per lit cell
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+ctx.fillStyle = T.bg; ctx.fillRect(0,0,W,H);
+
+const pitch = 14, size = 11, r = 2;   // grid pitch, square size, corner radius
+const off = document.createElement('canvas'); off.width = W; off.height = H;
+const o = off.getContext('2d');
+o.fillStyle = '#fff';
+o.textBaseline = 'alphabetic';
+
+if (V === '3') {
+  // fully visible, centred, smaller
+  const fs = fit(NAME, W * 0.72, 380);
+  o.font = `900 ${fs}px "Arial Black","Helvetica Neue",Arial,sans-serif`;
+  o.textAlign = 'center';
+  o.fillText(NAME, W/2, 300 + fs * 0.36);
+  tag.style.left = '50%'; tag.style.transform = 'translateX(-50%)'; tag.style.bottom = '64px';
+  tag.style.whiteSpace = 'nowrap';
+} else {
+  // huge, right-aligned, cropped by the bottom edge like the reference
+  // word spans the banner, left edge aligned under the mark; bottom ~20% of the caps is cropped
+  const fs = fit(NAME, W - 130 - 60, 600);
+  o.font = `900 ${fs}px "Arial Black","Helvetica Neue",Arial,sans-serif`;
+  o.textAlign = 'left';
+  const capH = fs * 0.733;
+  o.fillText(NAME, 130, H + capH * 0.2);
+}
+
+function fit(text, maxW, maxFs){
+  let fs = maxFs;
+  for (;;) { o.font = `900 ${fs}px "Arial Black","Helvetica Neue",Arial,sans-serif`;
+    if (o.measureText(text).width <= maxW || fs < 40) return fs; fs -= 4; }
+}
+const px = o.getImageData(0,0,W,H).data;
+const cols = Math.ceil(W / pitch), rows = Math.ceil(H / pitch);
+function rr(x,y,w,h,rad){ctx.beginPath();ctx.moveTo(x+rad,y);ctx.arcTo(x+w,y,x+w,y+h,rad);ctx.arcTo(x+w,y+h,x,y+h,rad);ctx.arcTo(x,y+h,x,y,rad);ctx.arcTo(x,y,x+w,y,rad);ctx.closePath();ctx.fill();}
+for (let gy = 0; gy < rows; gy++) {
+  for (let gx = 0; gx < cols; gx++) {
+    const cx = gx*pitch + pitch/2, cy = gy*pitch + pitch/2;
+    if (cx >= W || cy >= H) continue;
+    const a = px[((cy|0)*W + (cx|0))*4 + 3];
+    if (a > 128) {
+      // a faint vertical gradient: lower rows a touch brighter, like light catching the bottom
+      const t = gy / rows;
+      ctx.fillStyle = (V === '2') ? T.dot : mix(T.dot, T.dotHi, Math.max(0, t - 0.55) * 0.9);
+      rr(gx*pitch + (pitch-size)/2, gy*pitch + (pitch-size)/2, size, size, r);
+    }
+  }
+}
+function mix(a,b,t){const pa=hex(a),pb=hex(b);return `rgb(${pa.map((v,i)=>Math.round(v+(pb[i]-v)*t)).join(',')})`;}
+function hex(h){h=h.replace('#','');return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16));}
+</script>
+</body></html>
