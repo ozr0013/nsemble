@@ -1,9 +1,12 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, setToken, type User } from "../lib/api";
 
 export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("omar@wam.dev");
+  // The landing page's email box hands off here as ?mode=register&email=…
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<"login" | "register">(params.get("mode") === "register" ? "register" : "login");
+  const [email, setEmail] = useState(params.get("email") ?? "omar@wam.dev");
   const [password, setPassword] = useState("password123");
   const [name, setName] = useState("");
   const [error, setError] = useState("");

@@ -25,7 +25,7 @@ body {
 
 .dot-field-dark {
   background-color: #111108;
-  background-image: radial-gradient(rgba(238, 242, 42, 0.16) 1px, transparent 0);
+  background-image: radial-gradient(rgba(90, 168, 124, 0.2) 1px, transparent 0);
   background-size: 16px 16px;
 }
 
@@ -68,7 +68,7 @@ body {
 
 /* The one accent color in the system — a signal strip, never body text. */
 .mark {
-  @apply bg-landing-accent px-1 text-landing-ink;
+  @apply bg-landing-accent px-1 text-white;
 }
 
 /* Agent vs. human is read by this dot, not by color-coding the name. */
@@ -76,43 +76,74 @@ body {
   @apply mr-1.5 inline-block h-[7px] w-[7px] shrink-0 rounded-full bg-landing-accent align-middle;
   outline: 1px solid rgba(23, 23, 15, 0.3);
 }
-
-@keyframes scene-fill {
-  from {
-    width: 0%;
-  }
-  to {
-    width: 100%;
-  }
+.agent-dot-dark {
+  @apply mr-1.5 inline-block h-[7px] w-[7px] shrink-0 rounded-full bg-landing-accent-light align-middle;
+  outline: 1px solid rgba(255, 255, 255, 0.25);
 }
 
-@keyframes scene-copy-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
+/* ---------------------------------------------------------------------------
+   Landing page (dark). Frosted pill nav, outlined section numerals, the
+   accent gradient button, and a scroll-in reveal.
+   ------------------------------------------------------------------------- */
+
+.glass {
+  background: rgba(20, 22, 20, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+/* Frosted panel laid over a photo: a faint sheen along the top edge, the
+   scene blurred through it, deep shadow underneath. */
+.glass-panel {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 32%),
+    rgba(14, 16, 14, 0.88);
+  -webkit-backdrop-filter: blur(22px) saturate(130%);
+  backdrop-filter: blur(22px) saturate(130%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 30px 80px rgba(0, 0, 0, 0.45);
+}
+
+.outline-num {
+  color: transparent;
+  -webkit-text-stroke: 1.5px #8e938c;
+}
+
+.btn-accent {
+  background: linear-gradient(135deg, #3f9c6a, #1f5a38);
+  box-shadow: 0 6px 24px rgba(63, 156, 106, 0.25);
+  transition:
+    filter 0.15s ease,
+    transform 0.15s ease;
+}
+.btn-accent:hover {
+  filter: brightness(1.1);
+}
+.btn-accent:active {
+  transform: translateY(1px);
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.reveal.is-shown {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
     opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes layer-drop {
-  from {
-    transform: translateY(-24px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-@keyframes marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-33.3333%);
+    transform: none;
+    transition: none;
   }
 }

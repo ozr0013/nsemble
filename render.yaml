@@ -1,0 +1,16 @@
+# One-click deploy: https://render.com/deploy?repo=https://github.com/ozr0013/WAM
+# Free tier: the SQLite file lives on ephemeral disk, so the demo data is
+# re-seeded whenever the service starts fresh.
+services:
+  - type: web
+    name: nsemble
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: "[ -f wam.db ] || npm run seed; npm start"
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: NODE_VERSION
+        value: "22"

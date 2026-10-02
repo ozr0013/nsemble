@@ -1,6 +1,7 @@
 {
   "name": "wam",
   "private": true,
+  "engines": { "node": ">=22.13" },
   "version": "0.1.0",
   "description": "WAM — a multiplayer workspace for teams and the AI agents they already use.",
   "workspaces": [

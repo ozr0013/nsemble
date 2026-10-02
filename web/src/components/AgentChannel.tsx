@@ -80,7 +80,7 @@ export default function AgentChannel({
                 onClick={() => setSelected(a.id)}
                 className={`border px-2.5 py-1 font-mono text-xs transition-colors ${
                   a.id === selected
-                    ? "border-landing-ink bg-landing-accent text-landing-ink"
+                    ? "border-landing-accent bg-landing-accent text-white"
                     : "border-landing-ink/20 text-landing-ink2 hover:border-landing-ink/50"
                 }`}
               >
