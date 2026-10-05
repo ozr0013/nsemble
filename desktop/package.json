@@ -1,0 +1,35 @@
+{
+  "name": "@wam/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "nsemble desktop: the web workspace in an Electron shell with tray approvals, notifications, and an agent console.",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build && electron .",
+    "dev": "npm run build && NSEMBLE_DEV_URL=http://localhost:5173 electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/ws": "^8.5.13",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3"
+  },
+  "build": {
+    "appId": "ai.nsemble.desktop",
+    "productName": "nsemble",
+    "directories": { "output": "release" },
+    "files": ["dist/**", "assets/**", "package.json"],
+    "extraResources": [{ "from": "../web/dist", "to": "web", "filter": ["**/*"] }],
+    "mac": { "category": "public.app-category.developer-tools", "target": ["dmg", "zip"] },
+    "win": { "target": ["nsis", "portable"] },
+    "linux": { "target": ["AppImage"] }
+  }
+}

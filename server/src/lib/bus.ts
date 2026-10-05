@@ -11,6 +11,7 @@ bus.setMaxListeners(0);
 export type BusMessage =
   | { type: "event"; workspaceId: string; event: unknown }
   | { type: "proposals"; workspaceId: string }
+  | { type: "agents"; workspaceId: string }
   | { type: "presence"; workspaceId: string; participants: unknown[] };
 
 export function publish(msg: BusMessage) {

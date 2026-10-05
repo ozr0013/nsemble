@@ -9,3 +9,9 @@ dist/
 web/dist/
 mcp/dist/
 .vercel/
+
+# Mac app build output (the .xcodeproj is generated from mac/project.yml)
+mac/build/
+mac/nsemble.xcodeproj/xcuserdata/
+desktop/dist/
+desktop/release/

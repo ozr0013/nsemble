@@ -2,11 +2,15 @@
   "name": "@wam/mcp",
   "private": true,
   "type": "module",
-  "bin": { "wam-mcp": "dist/index.js" },
+  "bin": {
+    "wam-mcp": "dist/index.js",
+    "wam-mcp-http": "dist/http.js"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "tsx src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "http": "tsx src/http.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.13.0",

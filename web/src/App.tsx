@@ -1,33 +1,33 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { api, clearToken, type User } from "./lib/api";
+import { api, clearToken, getToken, type User } from "./lib/api";
+import { desktop, isDesktop } from "./lib/desktop";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Workspace from "./pages/Workspace";
-import { Wordmark } from "./components/Logo";
+import { LogoMark } from "./components/Logo";
 
 function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: () => void; children: React.ReactNode }) {
   const navigate = useNavigate();
+  const macDesktop = isDesktop && desktop?.platform === "darwin";
   return (
-    <div className="dot-field min-h-screen">
-      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-landing-ink bg-landing-bg/95 px-6 py-3 backdrop-blur">
-        <button onClick={() => navigate("/")} className="flex items-center gap-2.5 text-left">
-          <Wordmark />
-          <span className="hidden font-mono text-xs uppercase tracking-wide text-landing-ink3 sm:inline">
-            one workspace, many people, many agents
-          </span>
+    <div className="app flex h-screen flex-col font-display">
+      <header className={`drag flex h-11 shrink-0 items-center justify-between border-b border-white/[.06] pr-3 ${macDesktop ? "pl-20" : "pl-4"}`}>
+        <button onClick={() => navigate("/")} className="no-drag flex items-center gap-2 text-left">
+          <LogoMark className="h-5 w-5 text-landing-accent-light" />
+          <span className="text-[15px] font-semibold leading-none tracking-tight">nsemble</span>
+          <span className="label ml-2 hidden md:inline">one workspace · many people · many agents</span>
         </button>
         {user && (
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-landing-ink2">{user.name}</span>
-            <button className="btn-ghost" onClick={onSignOut}>
-              Sign out
-            </button>
+          <div className="no-drag flex items-center gap-2 text-[13px]">
+            <span className="text-night-muted">{user.name}</span>
+            {isDesktop && <span className="pill">desktop</span>}
+            <button className="btn-link" onClick={onSignOut}>Sign out</button>
           </div>
         )}
       </header>
-      {children}
+      <main className="flex min-h-0 flex-1 flex-col">{children}</main>
     </div>
   );
 }
@@ -45,6 +45,11 @@ export default function App() {
       .finally(() => setLoading(false));
   }, []);
 
+  // The desktop shell keeps its own socket for the tray and notifications.
+  useEffect(() => {
+    desktop?.session({ token: user ? getToken() : null, ...(user ? {} : { workspaceId: null, workspaceName: null }) });
+  }, [user]);
+
   async function signOut() {
     await api.logout().catch(() => {});
     clearToken();
@@ -54,7 +59,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="dot-field grid h-screen place-items-center font-mono text-sm text-landing-ink3">
+      <div className="app grid h-screen place-items-center font-mono text-[12px] uppercase tracking-wide text-night-faint">
         Loading nsemble…
       </div>
     );
@@ -69,6 +74,8 @@ export default function App() {
             <Shell user={user} onSignOut={signOut}>
               <Home />
             </Shell>
+          ) : isDesktop ? (
+            <Navigate to="/login" />
           ) : (
             <Landing />
           )

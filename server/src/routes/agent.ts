@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db, id as newId, now, agents, memberships, proposals, users, workspaces } from "../db/index.js";
@@ -128,13 +128,27 @@ agentRouter.get("/proposals", requireScope("read"), async (req, res) => {
     .orderBy(desc(proposals.createdAt))
     .limit(50);
 
+  // A coordinating agent needs to read what its peers proposed, not just the
+  // titles, so the full action rides along. Names resolve in two queries.
+  const agentIds = [...new Set(rows.map((p) => p.agentId).filter(Boolean))] as string[];
+  const deciderIds = [...new Set(rows.map((p) => p.decidedById).filter(Boolean))] as string[];
+  const agentRows = agentIds.length ? await db.select({ id: agents.id, name: agents.name }).from(agents).where(inArray(agents.id, agentIds)) : [];
+  const userRows = deciderIds.length ? await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, deciderIds)) : [];
+  const agentName = new Map(agentRows.map((a) => [a.id, a.name]));
+  const userName = new Map(userRows.map((u) => [u.id, u.name]));
+
   res.json({
     proposals: rows.map((p) => ({
       id: p.id,
       title: p.title,
+      rationale: p.rationale,
+      action: JSON.parse(p.action),
       status: p.status,
       mine: p.agentId === req.agent!.id,
+      agent: p.agentId ? (agentName.get(p.agentId) ?? "unknown") : null,
+      decidedBy: p.decidedById ? (userName.get(p.decidedById) ?? null) : null,
       createdAt: p.createdAt,
+      decidedAt: p.decidedAt,
     })),
   });
 });

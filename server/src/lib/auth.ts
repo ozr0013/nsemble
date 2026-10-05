@@ -4,6 +4,8 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 
 import { db, now, agents, memberships } from "../db/index.js";
+import { appendEvent } from "./events.js";
+import { publish } from "./bus.js";
 
 const SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
 export const COOKIE = "wam_session";
@@ -101,9 +103,44 @@ export async function requireAgent(req: Request, res: Response, next: NextFuncti
   const agent = await agentFromToken(token);
   if (!agent) return res.status(401).json({ error: "invalid or revoked agent token" });
 
-  await db.update(agents).set({ lastSeenAt: now() }).where(eq(agents.id, agent.id));
+  await noteAgentSeen(agent);
   req.agent = agent;
   next();
+}
+
+/**
+ * How long an agent can be quiet before its next call counts as a new
+ * connection. Keeps "connected" to one event per working session, not one per
+ * tool call.
+ */
+const CONNECT_GAP_MS = 10 * 60 * 1000;
+
+/**
+ * Records that an agent is active right now so clients can show it as live,
+ * and writes an `agent.connected` event the first time it shows up after a
+ * gap. The assistant never announces itself; the server does, from the fact
+ * that it called.
+ */
+async function noteAgentSeen(agent: SessionAgent) {
+  const rows = await db
+    .select({ lastSeenAt: agents.lastSeenAt })
+    .from(agents)
+    .where(eq(agents.id, agent.id))
+    .limit(1);
+  const last = rows[0]?.lastSeenAt ? Date.parse(rows[0].lastSeenAt) : NaN;
+  const stamp = now();
+  await db.update(agents).set({ lastSeenAt: stamp }).where(eq(agents.id, agent.id));
+
+  if (Number.isNaN(last) || Date.now() - last > CONNECT_GAP_MS) {
+    await appendEvent(
+      agent.workspaceId,
+      "agent.connected",
+      { agentName: agent.name, scopes: agent.scopes },
+      { agentId: agent.id, userId: agent.ownerId }
+    );
+  }
+  // Cheap "still here" signal; clients refresh last-seen without a log entry.
+  publish({ type: "agents", workspaceId: agent.workspaceId });
 }
 
 export function requireScope(scope: string) {

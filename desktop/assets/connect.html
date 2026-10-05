@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Connect to nsemble</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0909; color: #f3f1ea; font: 14px/1.5 "IBM Plex Sans", -apple-system, system-ui, sans-serif; }
+  main { padding: 36px 32px; -webkit-app-region: drag; }
+  h1 { font: 600 22px/1.2 "IBM Plex Mono", ui-monospace, monospace; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h1 span { color: #ff2b2b; }
+  p { margin: 0 0 18px; color: #b9b4a8; }
+  label { display: block; font-family: ui-monospace, monospace; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #8a8478; margin-bottom: 6px; }
+  input, button { -webkit-app-region: no-drag; font: inherit; }
+  input { width: 100%; box-sizing: border-box; padding: 10px 12px; background: #16130f; border: 1px solid #2a2520; color: #f3f1ea; border-radius: 6px; outline: none; }
+  input:focus { border-color: #ff2b2b; }
+  .row { display: flex; gap: 10px; margin-top: 14px; }
+  button { padding: 9px 16px; border-radius: 999px; border: 1px solid #2a2520; background: #16130f; color: #f3f1ea; cursor: pointer; }
+  button.primary { background: #ff2b2b; border-color: #ff2b2b; color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .status { margin-top: 14px; min-height: 22px; font-family: ui-monospace, monospace; font-size: 12px; color: #b9b4a8; }
+  .status.ok { color: #39d98a; } .status.err { color: #ff6b6b; }
+  .hint { margin-top: 18px; font-size: 12px; color: #8a8478; }
+</style>
+</head>
+<body>
+<main>
+  <h1><span>*</span> nsemble</h1>
+  <p>Where does your team's server run?</p>
+  <label for="url">Server URL</label>
+  <input id="url" placeholder="http://192.168.1.20:4000" autofocus spellcheck="false" />
+  <div class="row">
+    <button id="test">Test</button>
+    <button id="save" class="primary">Connect</button>
+  </div>
+  <div id="status" class="status"></div>
+  <div class="hint">Your own machine: <code>http://localhost:4000</code>. The Windows box: the address <code>start.ps1</code> printed. Change it later from File → Change server.</div>
+</main>
+<script>
+  const input = document.getElementById("url");
+  const status = document.getElementById("status");
+  const test = document.getElementById("test");
+  const save = document.getElementById("save");
+  input.value = window.nsemble.serverURL || "http://localhost:4000";
+  function show(ok, msg) { status.textContent = msg; status.className = "status " + (ok ? "ok" : "err"); }
+  test.onclick = async () => { show(true, "Testing…"); const r = await window.nsemble.connect.test(input.value); show(r.ok, r.message); };
+  save.onclick = async () => {
+    save.disabled = true; show(true, "Connecting…");
+    const r = await window.nsemble.connect.test(input.value);
+    if (!r.ok) { show(false, r.message); save.disabled = false; return; }
+    const s = await window.nsemble.connect.save(input.value);
+    if (!s.ok) { show(false, s.message); save.disabled = false; }
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
+</script>
+</body>
+</html>

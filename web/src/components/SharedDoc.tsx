@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { getToken, wsBase } from "../lib/api";
+import Panel, { LiveDot } from "./Panel";
 
 /**
  * The shared document, backed by a Yjs CRDT over the workspace websocket.
@@ -10,7 +11,7 @@ import { getToken, wsBase } from "../lib/api";
  * the same doc at machine speed. Because both go through the CRDT, concurrent
  * edits merge instead of clobbering, which is the whole point.
  */
-export default function SharedDoc({ workspaceId, me }: { workspaceId: string; me: string }) {
+export default function SharedDoc({ workspaceId, me, className = "" }: { workspaceId: string; me: string; className?: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState("connecting");
   const [peers, setPeers] = useState(0);
@@ -77,21 +78,24 @@ export default function SharedDoc({ workspaceId, me }: { workspaceId: string; me
   }, [workspaceId, me]);
 
   return (
-    <div className="card flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-landing-ink/12 px-4 py-2.5">
-        <h2 className="eyebrow">Shared doc</h2>
-        <span className="font-mono text-xs text-landing-ink3">
-          <span className={status === "connected" ? "text-emerald-600" : "text-amber-600"}>●</span> {status}
-          {peers > 0 && ` · ${peers} here`}
+    <Panel
+      label="Shared doc · notes"
+      className={className}
+      bodyClassName="flex"
+      right={
+        <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-night-faint">
+          <LiveDot on={status === "connected"} />
+          {status}
+          {peers > 1 && ` · ${peers} here`}
         </span>
-      </div>
+      }
+    >
       <textarea
         ref={ref}
         spellCheck={false}
         placeholder="Everyone in this workspace edits this together. Approved agent writes land here too."
-        className="min-h-[22rem] flex-1 resize-none bg-transparent p-4 font-mono text-sm leading-relaxed
-          text-landing-ink outline-none placeholder:text-landing-ink3"
+        className="scroll min-h-0 flex-1 resize-none bg-transparent px-4 py-3 font-mono text-[12.5px] leading-relaxed text-night-text outline-none placeholder:text-night-faint"
       />
-    </div>
+    </Panel>
   );
 }

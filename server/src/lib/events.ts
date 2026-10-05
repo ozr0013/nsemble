@@ -6,6 +6,7 @@ export type EventType =
   | "session.created"
   | "member.joined"
   | "agent.attached"
+  | "agent.connected"
   | "goal.set"
   | "plan.set"
   | "message.posted"

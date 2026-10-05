@@ -147,3 +147,88 @@ body {
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   The app (dark). Same system as the landing page: near-black ground, cream
+   type, mono labels, green accent, frosted panels. Every panel scrolls inside
+   itself so a workspace fits one screen.
+   ------------------------------------------------------------------------- */
+@layer components {
+
+.app {
+  @apply bg-night-bg text-night-text;
+  color-scheme: dark;
+}
+
+.panel {
+  @apply flex min-h-0 flex-col overflow-hidden rounded-2xl bg-night-surface ring-1 ring-white/[.06];
+}
+
+.panel-head {
+  @apply flex shrink-0 items-center justify-between gap-3 border-b border-white/[.06] px-4 py-2;
+}
+
+.label {
+  @apply font-mono text-[10.5px] uppercase tracking-wide text-night-faint;
+}
+
+.field {
+  @apply w-full rounded-lg bg-white/[.05] px-3 py-1.5 text-[13px] text-night-text outline-none ring-1 ring-white/[.08]
+    transition placeholder:text-night-faint focus:ring-white/25 disabled:opacity-50;
+}
+
+.btn-go {
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-landing-accent px-3.5 py-1.5 text-[12px] font-medium
+    text-white shadow-[0_4px_16px_rgba(63,156,106,.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40
+    disabled:shadow-none;
+}
+
+.btn-quiet {
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-white/[.06] px-3.5 py-1.5 text-[12px] text-night-muted
+    ring-1 ring-white/[.08] transition hover:bg-white/[.1] hover:text-night-text disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+.btn-link {
+  @apply text-[12px] text-night-faint transition hover:text-night-text;
+}
+
+.pill {
+  @apply inline-flex items-center rounded-full bg-white/[.06] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-night-muted;
+}
+
+.pill-amber {
+  @apply inline-flex items-center rounded-full bg-amber-400/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-amber-300;
+}
+
+.pill-live {
+  @apply inline-flex items-center gap-1.5 rounded-full bg-landing-accent/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-landing-accent-light;
+}
+
+.seq {
+  @apply w-7 shrink-0 font-mono text-[11px] text-night-faint;
+}
+
+.mono-block {
+  @apply rounded-lg bg-black/30 p-2.5 font-mono text-[11.5px] leading-snug text-night-text/90;
+}
+
+.scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+.scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 8px; }
+.scroll::-webkit-scrollbar-track { background: transparent; }
+
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+
+.app select.field {
+  @apply appearance-none bg-no-repeat pr-7;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a79f' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+}
+.app select.field option { background: #1a1d1a; color: #f3f1ea; }
+
+.app textarea.field { @apply resize-none leading-relaxed; }
+}
