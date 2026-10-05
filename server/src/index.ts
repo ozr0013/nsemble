@@ -17,7 +17,11 @@ const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? "http://localhost:5173";
 
-app.use(cors({ origin: WEB_ORIGIN, credentials: true }));
+// Several UIs may talk to one server (local Vite, the Vercel build, a LAN
+// address). WEB_ORIGIN takes a comma-separated list. Native clients (the Mac
+// app) are not browsers and are unaffected by CORS.
+const ORIGINS = WEB_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
+app.use(cors({ origin: ORIGINS.length === 1 ? ORIGINS[0] : ORIGINS, credentials: true }));
 app.use(express.json({ limit: "2mb" }));
 app.use(cookieParser());
 
@@ -43,7 +47,12 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 const server = http.createServer(app);
 attachRealtime(server);
 
-server.listen(PORT, () => {
-  console.log(`[wam] api + ws listening on http://localhost:${PORT}`);
+// Node binds every interface (dual-stack) by default, so a LAN client reaches
+// the server at http://<this machine's ip>:PORT. Set HOST to narrow that.
+const HOST = process.env.HOST;
+const onListening = () => {
+  console.log(`[wam] api + ws listening on http://${HOST ?? "localhost"}:${PORT}`);
   if (!fs.existsSync(webDist)) console.log(`[wam] frontend dev server expected at ${WEB_ORIGIN}`);
-});
+};
+if (HOST) server.listen(PORT, HOST, onListening);
+else server.listen(PORT, onListening);

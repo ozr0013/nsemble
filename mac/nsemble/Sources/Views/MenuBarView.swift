@@ -1,0 +1,64 @@
+import SwiftUI
+
+/// Pending approvals one click from the menu bar, so a reviewer never has to
+/// leave the terminal to let an agent's change land.
+struct MenuBarView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                BrandMark(size: 12)
+                Text("nsemble").font(.headline.monospaced())
+                Spacer()
+                if let s = app.selectedStore {
+                    Circle().fill(s.connected ? Color.green : Color.orange).frame(width: 7, height: 7)
+                }
+            }
+
+            if app.user == nil {
+                Text("Not signed in.").font(.callout).foregroundStyle(.secondary)
+            } else if let store = app.selectedStore {
+                Text(store.detail?.name ?? "").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                if store.pending.isEmpty {
+                    Text("No proposals waiting.").font(.callout).foregroundStyle(.tertiary)
+                }
+                ForEach(store.pending.prefix(5)) { p in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(p.title).font(.callout.weight(.medium)).lineLimit(2)
+                        if let a = p.agent {
+                            Text("\(a.name) · \(p.action.kind.replacingOccurrences(of: "doc.", with: "")) → \(p.action.docKey ?? "notes")")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(p.action.content).font(.caption.monospaced()).lineLimit(3).foregroundStyle(.secondary)
+                        HStack {
+                            Button("Reject") { Task { await store.reject(p) } }.controlSize(.small)
+                            Button("Approve") { Task { await store.approve(p) } }.controlSize(.small).buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .padding(8)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                }
+                if store.pending.count > 5 {
+                    Text("+\(store.pending.count - 5) more in the app").font(.caption).foregroundStyle(.tertiary)
+                }
+            } else {
+                Text("No workspace selected.").font(.callout).foregroundStyle(.secondary)
+            }
+
+            Divider()
+            HStack {
+                Button("Open nsemble") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    let mains = NSApp.windows.filter { $0.canBecomeMain && !$0.className.contains("StatusBar") }
+                    if mains.isEmpty { openWindow(id: "main") } else { mains.forEach { $0.makeKeyAndOrderFront(nil) } }
+                }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(width: 320)
+    }
+}

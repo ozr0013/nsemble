@@ -179,6 +179,39 @@ workspacesRouter.patch("/:workspaceId", requireMember, async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------------------------------- doc ----------------------------------- */
+
+const humanActionSchema = z.object({
+  kind: z.enum(["doc.append", "doc.replace"]),
+  docKey: z.string().default("notes"),
+  content: z.string(),
+});
+
+workspacesRouter.get("/:workspaceId/doc", requireMember, async (req, res) => {
+  const key = String(req.query.key ?? "notes");
+  res.json({ key, text: await readDoc(req.params.workspaceId, key) });
+});
+
+/**
+ * A member's edit from a client that does not speak Yjs (the native Mac app).
+ * It lands through the same server-side Y.Doc as approved proposals, so
+ * browser clients watch it arrive instead of discovering it on refresh.
+ */
+workspacesRouter.post("/:workspaceId/doc", requireMember, async (req, res) => {
+  const parsed = humanActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "kind and content are required" });
+
+  const { workspaceId } = req.params;
+  const text = await applyAction(workspaceId, parsed.data as DocAction);
+  await appendEvent(
+    workspaceId,
+    "doc.updated",
+    { docKey: parsed.data.docKey, via: "human" },
+    { userId: req.user!.id }
+  );
+  res.json({ ok: true, text });
+});
+
 /* ---------------------------------- log ----------------------------------- */
 
 workspacesRouter.get("/:workspaceId/events", requireMember, async (req, res) => {

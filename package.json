@@ -1,13 +1,16 @@
 {
   "name": "wam",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "version": "0.1.0",
-  "description": "WAM — a multiplayer workspace for teams and the AI agents they already use.",
+  "description": "WAM \u2014 a multiplayer workspace for teams and the AI agents they already use.",
   "workspaces": [
     "server",
     "web",
-    "mcp"
+    "mcp",
+    "desktop"
   ],
   "scripts": {
     "setup": "npm install && npm run seed",
@@ -15,7 +18,8 @@
     "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w web\"",
     "build": "npm run build -w web && npm run build -w mcp",
     "start": "npm run start -w server",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "desktop": "npm run dev -w desktop"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

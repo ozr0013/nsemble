@@ -1,21 +1,34 @@
-import { useState } from "react";
-import { api, type AgentInfo } from "../lib/api";
+import { useEffect, useState } from "react";
+import { api, type AgentInfo, type WamEvent } from "../lib/api";
+import { desktop } from "../lib/desktop";
+import Panel, { clock } from "./Panel";
+import { detail as describe } from "./Timeline";
 
 /** Attach your own assistant. The token is shown once, at creation. */
 export default function Agents({
   workspaceId,
   agents,
   meId,
+  events,
   onChanged,
 }: {
   workspaceId: string;
   agents: AgentInfo[];
   meId: string;
+  events: WamEvent[];
   onChanged: () => void;
 }) {
   const [name, setName] = useState("");
   const [canWrite, setCanWrite] = useState(false);
   const [issued, setIssued] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [, tick] = useState(0);
+
+  // "active now" ages out without a server event.
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(t);
+  }, []);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -24,65 +37,81 @@ export default function Agents({
     const { token } = await api.createAgent(workspaceId, name.trim(), scopes);
     setIssued(token);
     setName("");
+    setAdding(false);
     onChanged();
   }
 
+  function activity(a: AgentInfo): "live" | "recent" | "idle" | "never" {
+    if (!a.lastSeenAt) return "never";
+    const age = Date.now() - new Date(a.lastSeenAt).getTime();
+    if (age < 120_000) return "live";
+    if (age < 600_000) return "recent";
+    return "idle";
+  }
+
+  const lastAction = (a: AgentInfo) => [...events].reverse().find((e) => e.actor.kind === "agent" && e.actor.id === a.id);
+  const serverURL = desktop?.serverURL ?? (typeof location !== "undefined" ? location.origin : "http://localhost:4000");
+  const mcpCommand = (token: string) =>
+    `claude mcp add nsemble -e WAM_AGENT_TOKEN=${token} -e WAM_URL=${serverURL} -- npx tsx /path/to/WAM/mcp/src/index.ts`;
+
   return (
-    <div className="card p-5">
-      <h2 className="eyebrow">Attached agents</h2>
-      <p className="mt-1 text-sm text-landing-ink2">
-        Each member brings their own assistant over MCP. Nobody shares an account.
-      </p>
-
-      <div className="mt-3 space-y-1">
-        {agents.length === 0 && <p className="text-sm text-landing-ink3">None attached yet.</p>}
-        {agents.map((a) => (
-          <div key={a.id} className="flex items-center justify-between text-sm">
-            <span>
-              <span className="agent-dot" />
-              <span className="font-medium text-landing-ink">{a.name}</span>
-              <span className="ml-2 text-xs text-landing-ink3">{a.scopes.join(", ")}</span>
-            </span>
-            {a.ownerId === meId && (
-              <button
-                className="text-xs text-landing-ink3 hover:text-red-600"
-                onClick={async () => {
-                  await api.revokeAgent(workspaceId, a.id);
-                  onChanged();
-                }}
-              >
-                revoke
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-
-      <form onSubmit={create} className="mt-4 space-y-2">
-        <input
-          className="input"
-          placeholder="Agent name, e.g. Omar's Claude"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <label className="flex items-center gap-2 text-xs text-landing-ink2">
-          <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} />
-          grant direct write (skips the approval gate)
-        </label>
-        <button className="btn-ghost w-full">Attach agent</button>
-      </form>
+    <Panel
+      label={`Agents · ${agents.length}`}
+      className="max-h-[48%] shrink-0"
+      right={<button className="btn-link" onClick={() => setAdding(!adding)}>{adding ? "cancel" : "+ attach"}</button>}
+      bodyClassName="px-3 py-2"
+    >
+      {adding && (
+        <form onSubmit={create} className="mb-2 space-y-2 rounded-lg bg-white/[.04] p-2.5">
+          <input className="field" autoFocus placeholder="Name, e.g. Omar's Claude Code" value={name} onChange={(e) => setName(e.target.value)} />
+          <label className="flex items-center gap-2 text-[12px] text-night-muted">
+            <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} className="accent-[#3f9c6a]" />
+            allow direct writes (skips the gate)
+          </label>
+          <button className="btn-go" disabled={!name.trim()}>Create token</button>
+        </form>
+      )}
 
       {issued && (
-        <div className="mt-3 border border-emerald-500/40 bg-emerald-50 p-3">
-          <p className="text-xs font-medium text-emerald-700">Token, shown once. Point your assistant at it:</p>
-          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-landing-ink2">
-            {`WAM_AGENT_TOKEN=${issued} npx wam-mcp`}
-          </pre>
-          <button className="mt-2 text-xs text-landing-ink3 hover:text-landing-ink" onClick={() => setIssued(null)}>
-            dismiss
-          </button>
+        <div className="mb-2 rounded-lg bg-landing-accent/10 p-2.5 ring-1 ring-landing-accent/30">
+          <p className="label text-landing-accent-light">Token · shown once</p>
+          <code className="mt-1 block break-all font-mono text-[11px] text-night-text">{issued}</code>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(issued)}>Copy token</button>
+            <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(mcpCommand(issued))}>Copy `claude mcp add`</button>
+            <button className="btn-link" onClick={() => setIssued(null)}>dismiss</button>
+          </div>
         </div>
       )}
-    </div>
+
+      {agents.length === 0 && !adding && <p className="px-1 py-1 text-[12.5px] text-night-muted">None attached yet. Each member brings their own assistant over MCP.</p>}
+
+      <ul className="space-y-1.5">
+        {agents.map((a) => {
+          const act = activity(a);
+          const last = lastAction(a);
+          return (
+            <li key={a.id} className="rounded-lg px-1.5 py-1 text-[13px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-landing-accent-light shadow-[0_0_0_3px_rgba(90,168,124,.25)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />
+                  <span className="truncate font-medium">{a.name}</span>
+                  {act === "live" && <span className="pill-live">active</span>}
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="font-mono text-[10px] text-night-faint">{a.scopes.join(",")}</span>
+                  {a.ownerId === meId && (
+                    <button className="btn-link" onClick={async () => { await api.revokeAgent(workspaceId, a.id); onChanged(); }}>revoke</button>
+                  )}
+                </span>
+              </div>
+              <p className="mt-0.5 truncate pl-3.5 font-mono text-[10.5px] text-night-faint">
+                {last ? `${describe(last) || last.type} · ${clock(last.createdAt)}` : a.lastSeenAt ? `last call ${clock(a.lastSeenAt)}` : "token issued, never connected"}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
   );
 }

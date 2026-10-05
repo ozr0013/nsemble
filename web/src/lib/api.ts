@@ -46,9 +46,13 @@ export type WorkspaceDetail = {
 /**
  * Where the API lives. Empty in dev and in the single-process build, where
  * Vite (or Express) serves /api and /ws from the same origin. Set
- * VITE_API_URL when the UI is hosted apart from the server.
+ * VITE_API_URL when the UI is hosted apart from the server. The desktop shell
+ * (or a `wam.apiBase` localStorage entry) can override it at runtime.
  */
-export const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+const runtimeBase =
+  (globalThis as { nsemble?: { apiBase?: string } }).nsemble?.apiBase ??
+  (typeof localStorage !== "undefined" ? localStorage.getItem("wam.apiBase") : null);
+export const API_BASE = (runtimeBase ?? import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
 /** Websocket origin matching API_BASE, or the page's own host. */
 export function wsBase(): string {

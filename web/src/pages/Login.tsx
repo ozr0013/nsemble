@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, setToken, type User } from "../lib/api";
+import { desktop, isDesktop } from "../lib/desktop";
 
 export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
   // The landing page's email box hands off here as ?mode=register&email=…
   const [params] = useSearchParams();
   const [mode, setMode] = useState<"login" | "register">(params.get("mode") === "register" ? "register" : "login");
-  const [email, setEmail] = useState(params.get("email") ?? "omar@wam.dev");
-  const [password, setPassword] = useState("password123");
+  const [email, setEmail] = useState(params.get("email") ?? "");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,43 +32,35 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
   }
 
   return (
-    <div className="mx-auto mt-28 w-full max-w-sm px-6">
-      <p className="eyebrow">{mode === "login" ? "Welcome back" : "Get started"}</p>
-      <h1 className="mt-2 text-3xl font-semibold text-landing-ink">
-        {mode === "login" ? "Sign in" : "Create an account"}
-      </h1>
-      <p className="mt-2 text-sm text-landing-ink2">Seeded demo account: omar@wam.dev / password123</p>
-
-      <form onSubmit={submit} className="mt-7 space-y-3">
-        {mode === "register" && (
-          <input className="input" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+    <div className="grid flex-1 place-items-center px-6">
+      <div className="w-full max-w-sm">
+        <p className="label">{mode === "login" ? "Welcome back" : "Get started"}</p>
+        <h1 className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.02em]">
+          {mode === "login" ? "Sign in" : "Create an account"}
+        </h1>
+        {isDesktop && (
+          <p className="mt-2 font-mono text-[11px] text-night-faint">server · {desktop?.serverURL}</p>
         )}
-        <input
-          className="input"
-          placeholder="Email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <input
-          className="input"
-          placeholder="Password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <button className="btn-primary w-full" disabled={busy}>
-          {busy ? "Working…" : mode === "login" ? "Sign in" : "Create account"}
-        </button>
-      </form>
 
-      <button
-        className="mt-4 text-sm text-landing-ink2 hover:text-landing-ink"
-        onClick={() => setMode(mode === "login" ? "register" : "login")}
-      >
-        {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
-      </button>
+        <form onSubmit={submit} className="mt-7 space-y-2.5">
+          {mode === "register" && (
+            <input className="field" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          )}
+          <input className="field" placeholder="Email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="field" placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          {error && <p className="text-[13px] text-red-400">{error}</p>}
+          <button className="btn-go w-full py-2" disabled={busy || !email || !password}>
+            {busy ? "Working…" : mode === "login" ? "Sign in" : "Create account"}
+          </button>
+        </form>
+
+        <div className="mt-5 flex items-center justify-between">
+          <button className="btn-link" onClick={() => setMode(mode === "login" ? "register" : "login")}>
+            {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
+          </button>
+          <span className="font-mono text-[10.5px] text-night-faint">demo · omar@wam.dev / password123</span>
+        </div>
+      </div>
     </div>
   );
 }

@@ -57,6 +57,21 @@ The assistant then sees six tools:
 
 Nothing an assistant does writes to shared state. `wam_propose` queues; a human approves.
 
+### From a URL instead of a process
+
+ChatGPT connectors, hosted agents, and anything else that can only reach a URL
+use the same bridge over MCP's Streamable HTTP transport:
+
+```bash
+WAM_URL=http://localhost:4000 MCP_PORT=4010 npm run http -w mcp
+# connector URL:  https://<public host>/mcp/<agent token>
+```
+
+The agent token is the path, so one URL is one agent in one workspace, and
+the token never leaves the bridge. Put the bridge behind HTTPS (a Cloudflare
+tunnel is enough for a demo: `cloudflared tunnel --url http://localhost:4010`).
+Clients that can send headers may use `Authorization: Bearer <token>` on `/mcp`.
+
 ## How it works
 
 **Approval gate.** An agent token carries scopes. The default is `read,propose`: the agent can look and suggest, and its intended write sits in the workspace as a proposal until a member approves or rejects it. Only an agent a member explicitly granted `write` can skip the gate. `server/src/routes/agent.ts` and `server/src/lib/auth.ts`.
@@ -73,13 +88,33 @@ Nothing an assistant does writes to shared state. `wam_propose` queues; a human 
 
 **Notes to an agent.** A per-agent panel filters the same event log down to one agent's messages and proposals, plus any note a member leaves it. It's explicitly not a live chat — nothing in WAM runs an LLM, so a note sits until that agent's actual assistant next polls the workspace over MCP. `web/src/components/AgentChannel.tsx`.
 
+## Desktop app
+
+[`desktop/`](desktop/README.md) wraps the web workspace in Electron for macOS,
+Windows, and Linux: a tray with approvals, notifications when agents propose
+or connect, and an agent console that runs OpenAI, xAI Grok, Anthropic Claude,
+or a local Ollama model as an nsemble agent with read + propose.
+`npm run start -w desktop`.
+
+A native SwiftUI client with the same features lives in [`mac/`](mac/README.md);
+the team has chosen Electron, so treat it as a reference.
+
+## Server on Windows
+
+The server runs anywhere Node 22 runs. [`docs/WINDOWS_SERVER.md`](docs/WINDOWS_SERVER.md)
+walks through a Windows machine on the LAN, including Ollama on its GPU for
+local models, with `scripts/windows/start.ps1` and `firewall.ps1`.
+
 ## Layout
 
 ```
 server/    Express API, websockets, Yjs rooms, event log      (TypeScript)
 web/       Vite + React + Tailwind client                     (TypeScript)
 mcp/       stdio MCP server — the bring-your-own-agent bridge  (TypeScript)
-scripts/   smoke, realtime/CRDT, and MCP verification
+desktop/   Electron shell: tray, notifications, agent console  (TypeScript)
+mac/       native SwiftUI client (reference)                   (Swift)
+scripts/   smoke, realtime/CRDT, and MCP verification; windows/ server scripts
+docs/      running the server on Windows
 ```
 
 ## Data model

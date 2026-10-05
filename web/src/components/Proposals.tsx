@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type Proposal } from "../lib/api";
+import Panel, { clock } from "./Panel";
 
 /**
  * The approval gate. An agent's write sits here, visible and attributed,
@@ -9,14 +10,17 @@ export default function Proposals({
   workspaceId,
   proposals,
   onDecided,
+  className = "",
 }: {
   workspaceId: string;
   proposals: Proposal[];
   onDecided: () => void;
+  className?: string;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const pending = proposals.filter((p) => p.status === "pending");
-  const settled = proposals.filter((p) => p.status !== "pending").slice(0, 6);
+  const settled = proposals.filter((p) => p.status !== "pending").slice(0, 8);
 
   async function decide(id: string, decision: "approve" | "reject") {
     setBusy(id);
@@ -30,64 +34,62 @@ export default function Proposals({
   }
 
   return (
-    <div className="card flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-landing-ink/12 px-4 py-2.5">
-        <h2 className="eyebrow">Approval gate</h2>
-        {pending.length > 0 && (
-          <span className="border border-amber-600/40 bg-amber-50 px-2 py-0.5 font-mono text-[11px] uppercase text-amber-700">
-            {pending.length} waiting
-          </span>
-        )}
-      </div>
+    <Panel
+      label="Approval gate"
+      className={className}
+      right={pending.length > 0 ? <span className="pill-amber">{pending.length} waiting</span> : <span className="label">scope: read, propose</span>}
+      bodyClassName="p-3"
+    >
+      {pending.length === 0 && (
+        <p className="px-1 py-2 text-[12.5px] text-night-muted">Nothing waiting. Agent writes queue here before they touch shared state.</p>
+      )}
 
-      <div className="flex-1 space-y-3 overflow-y-auto p-4">
-        {pending.length === 0 && (
-          <p className="text-sm text-landing-ink3">
-            Nothing waiting. Agent writes queue here before they touch shared state.
-          </p>
-        )}
-
+      <div className="space-y-2.5">
         {pending.map((p) => (
-          <div key={p.id} className="border border-amber-500/40 bg-amber-50/60 p-3">
-            <div className="text-sm font-medium text-landing-ink">
-              {p.agent && <span className="agent-dot" />}
-              {p.title}
+          <div key={p.id} className="rounded-xl bg-white/[.04] p-3 ring-1 ring-amber-400/20">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[13.5px] font-medium leading-snug">
+                  {p.agent && <span className="agent-dot-dark" />}
+                  {p.title}
+                </p>
+                <p className="mt-0.5 font-mono text-[10.5px] text-night-faint">
+                  {p.agent ? `${p.agent.name} · attached by ${p.agent.owner.name}` : "unknown agent"} · {clock(p.createdAt)}
+                </p>
+              </div>
+              <span className="pill shrink-0">{p.action.kind.replace("doc.", "")} → {p.action.docKey ?? "notes"}</span>
             </div>
-            <div className="mt-0.5 text-xs text-landing-ink3">
-              {p.agent ? `${p.agent.name} · attached by ${p.agent.owner.name}` : "unknown agent"}
-            </div>
-            {p.rationale && <p className="mt-2 text-sm text-landing-ink2">{p.rationale}</p>}
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap border border-landing-ink/12 bg-white p-2 font-mono text-xs text-landing-ink2">
-              {p.action.kind} → {p.action.docKey ?? "notes"}
-              {"\n\n"}
+            {p.rationale && <p className="mt-2 text-[12.5px] leading-snug text-night-muted">{p.rationale}</p>}
+            <pre
+              onClick={() => setOpen(open === p.id ? null : p.id)}
+              className={`mono-block scroll mt-2 cursor-pointer whitespace-pre-wrap ${open === p.id ? "max-h-72 overflow-auto" : "max-h-20 overflow-hidden"}`}
+              title="Click to expand"
+            >
               {p.action.content}
             </pre>
-            <div className="mt-3 flex gap-2">
-              <button className="btn-primary" disabled={busy === p.id} onClick={() => decide(p.id, "approve")}>
-                Approve
-              </button>
-              <button className="btn-ghost" disabled={busy === p.id} onClick={() => decide(p.id, "reject")}>
-                Reject
-              </button>
+            <div className="mt-2.5 flex gap-2">
+              <button className="btn-go" disabled={busy === p.id} onClick={() => decide(p.id, "approve")}>✓ Approve</button>
+              <button className="btn-quiet" disabled={busy === p.id} onClick={() => decide(p.id, "reject")}>✕ Reject</button>
             </div>
           </div>
         ))}
-
-        {settled.length > 0 && (
-          <div className="pt-2">
-            <div className="eyebrow mb-1">Decided</div>
-            {settled.map((p) => (
-              <div key={p.id} className="flex items-baseline justify-between gap-3 py-1 text-xs">
-                <span className="truncate text-landing-ink2">{p.title}</span>
-                <span className={p.status === "approved" ? "shrink-0 text-emerald-600" : "shrink-0 text-red-600"}>
-                  {p.status}
-                  {p.decidedBy ? ` · ${p.decidedBy.name}` : ""}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
-    </div>
+
+      {settled.length > 0 && (
+        <div className="mt-3 px-1">
+          <div className="label mb-1">Decided</div>
+          <ul className="divide-y divide-white/[.04]">
+            {settled.map((p) => (
+              <li key={p.id} className="flex items-baseline justify-between gap-3 py-1 text-[12px]">
+                <span className="truncate text-night-muted">{p.title}</span>
+                <span className={`shrink-0 font-mono text-[10.5px] ${p.status === "approved" ? "text-landing-accent-light" : "text-red-400"}`}>
+                  {p.status}{p.decidedBy ? ` · ${p.decidedBy.name}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Panel>
   );
 }
