@@ -90,7 +90,22 @@ Connector URL: `https://<random>.trycloudflare.com/mcp/<agent token>`. A quick
 tunnel URL changes every run; for something permanent use a named Cloudflare
 tunnel or Tailscale Funnel.
 
-## 7. Settings
+## 7. The resident coordinator (optional)
+
+A coordinator agent keeps a workspace's people and agents on one plan, from
+this machine, without anyone keeping a terminal open. Attach an agent named
+**Coordinator** in the workspace, then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\coordinator.ps1 -Token wam_...
+```
+
+With no API key set it thinks with Ollama on the GPU (section 4), so it costs
+nothing to leave running. `-Engine claude-code` uses Claude Code on this
+machine instead. Add it to Task Scheduler the same way as the server; it waits
+for the server if it starts first. See [`coordinator/README.md`](../coordinator/README.md).
+
+## 8. Settings
 
 `.env`:
 
@@ -106,7 +121,7 @@ The web UI served from this process needs no `WEB_ORIGIN` entry; it is the same
 origin. Add the Vercel URL only if you want that hosted UI to talk to this
 server, and rebuild it with `VITE_API_URL=http://<windows-ip>:4000`.
 
-## 8. Security
+## 9. Security
 
 This is an MVP. Agent tokens are stored in plaintext, the session token rides
 on the websocket URL, and anyone who knows a workspace id can join it. Keep the

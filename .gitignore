@@ -15,3 +15,4 @@ mac/build/
 mac/nsemble.xcodeproj/xcuserdata/
 desktop/dist/
 desktop/release/
+coordinator/.state/

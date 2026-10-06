@@ -8,24 +8,43 @@ import Landing from "./pages/Landing";
 import Workspace from "./pages/Workspace";
 import { LogoMark } from "./components/Logo";
 
+/**
+ * The app wears the landing page's material: the team photo, blurred far
+ * past recognition, under frosted panels, with the same floating pill nav.
+ */
+function Backdrop() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+      <img src="/hero.jpg" alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-75 blur-3xl saturate-[.9]" />
+      <div className="absolute inset-0 bg-gradient-to-b from-app-bg/45 via-app-bg/30 to-app-bg/70" />
+    </div>
+  );
+}
+
 function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: () => void; children: React.ReactNode }) {
   const navigate = useNavigate();
-  const macDesktop = isDesktop && desktop?.platform === "darwin";
   return (
-    <div className="app flex h-screen flex-col font-display">
-      <header className={`drag flex h-11 shrink-0 items-center justify-between border-b border-white/[.06] pr-3 ${macDesktop ? "pl-20" : "pl-4"}`}>
-        <button onClick={() => navigate("/")} className="no-drag flex items-center gap-2 text-left">
-          <LogoMark className="h-5 w-5 text-landing-accent-light" />
-          <span className="text-[15px] font-semibold leading-none tracking-tight">nsemble</span>
-          <span className="label ml-2 hidden md:inline">one workspace · many people · many agents</span>
-        </button>
-        {user && (
-          <div className="no-drag flex items-center gap-2 text-[13px]">
-            <span className="text-night-muted">{user.name}</span>
-            {isDesktop && <span className="pill">desktop</span>}
-            <button className="btn-link" onClick={onSignOut}>Sign out</button>
-          </div>
-        )}
+    <div className="app relative isolate flex h-screen flex-col font-display">
+      <Backdrop />
+      {/* The strip drags the window in the desktop app; the pill floats in it. */}
+      <header className="drag flex h-14 shrink-0 items-center justify-center px-3">
+        <nav className="glass no-drag flex items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5">
+          <button onClick={() => navigate("/")} className="flex items-center gap-2 pr-2 text-left">
+            <LogoMark className="h-[18px] w-[18px] text-app-accent" />
+            <span className="text-[15px] font-semibold leading-none tracking-tight">nsemble</span>
+          </button>
+          {user ? (
+            <>
+              <button onClick={() => navigate("/")} className="rounded-full px-3 py-1.5 text-[13px] text-app-muted transition hover:text-app-text">
+                Workspaces
+              </button>
+              <span className="px-2 text-[13px] text-app-muted">{user.name}</span>
+              <button className="rounded-full bg-white/[.08] px-3.5 py-1.5 text-[13px] text-app-text transition hover:bg-white/[.14]" onClick={onSignOut}>
+                Sign out
+              </button>
+            </>
+          ) : null}
+        </nav>
       </header>
       <main className="flex min-h-0 flex-1 flex-col">{children}</main>
     </div>
@@ -59,7 +78,8 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="app grid h-screen place-items-center font-mono text-[12px] uppercase tracking-wide text-night-faint">
+      <div className="app relative isolate grid h-screen place-items-center font-mono text-[12px] uppercase tracking-wide text-app-faint">
+        <Backdrop />
         Loading nsemble…
       </div>
     );

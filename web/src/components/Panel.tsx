@@ -1,4 +1,10 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+
+/**
+ * Inside a tab, a panel drops its own frame and becomes a section of the tab,
+ * so the screen never shows boxes inside boxes.
+ */
+export const FlatPanels = createContext(false);
 
 /** A frosted panel with a mono label, the unit every screen is built from. */
 export default function Panel({
@@ -7,19 +13,25 @@ export default function Panel({
   children,
   className = "",
   bodyClassName = "",
+  flatHeader = true,
 }: {
   label: ReactNode;
   right?: ReactNode;
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  /** Keep the header when flat. Off for a panel that is the whole tab, whose name the tab already shows. */
+  flatHeader?: boolean;
 }) {
+  const flat = useContext(FlatPanels);
   return (
-    <section className={`panel ${className}`}>
-      <div className="panel-head">
-        <span className="label truncate">{label}</span>
-        {right && <span className="flex shrink-0 items-center gap-2">{right}</span>}
-      </div>
+    <section className={`${flat ? "flex min-h-0 flex-col" : "panel"} ${className}`}>
+      {(!flat || flatHeader) && (
+        <div className={flat ? "flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-3" : "panel-head"}>
+          <span className="label truncate">{label}</span>
+          {right && <span className="flex shrink-0 items-center gap-2">{right}</span>}
+        </div>
+      )}
       <div className={`scroll min-h-0 flex-1 overflow-y-auto ${bodyClassName}`}>{children}</div>
     </section>
   );
@@ -28,8 +40,8 @@ export default function Panel({
 export function LiveDot({ on = true }: { on?: boolean }) {
   return (
     <span className="relative inline-flex h-2 w-2">
-      {on && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-landing-accent-light opacity-60" />}
-      <span className={`relative inline-flex h-2 w-2 rounded-full ${on ? "bg-landing-accent-light" : "bg-white/20"}`} />
+      {on && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-app-accent opacity-60" />}
+      <span className={`relative inline-flex h-2 w-2 rounded-full ${on ? "bg-app-accent" : "bg-white/20"}`} />
     </span>
   );
 }

@@ -64,8 +64,8 @@ export default function Agents({
       {adding && (
         <form onSubmit={create} className="mb-2 space-y-2 rounded-lg bg-white/[.04] p-2.5">
           <input className="field" autoFocus placeholder="Name, e.g. Omar's Claude Code" value={name} onChange={(e) => setName(e.target.value)} />
-          <label className="flex items-center gap-2 text-[12px] text-night-muted">
-            <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} className="accent-[#3f9c6a]" />
+          <label className="flex items-center gap-2 text-[12px] text-app-muted">
+            <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} className="accent-[#8b93ff]" />
             allow direct writes (skips the gate)
           </label>
           <button className="btn-go" disabled={!name.trim()}>Create token</button>
@@ -73,9 +73,9 @@ export default function Agents({
       )}
 
       {issued && (
-        <div className="mb-2 rounded-lg bg-landing-accent/10 p-2.5 ring-1 ring-landing-accent/30">
-          <p className="label text-landing-accent-light">Token · shown once</p>
-          <code className="mt-1 block break-all font-mono text-[11px] text-night-text">{issued}</code>
+        <div className="mb-2 rounded-lg bg-app-accent/10 p-2.5 ring-1 ring-app-accent/30">
+          <p className="label text-app-accent">Token · shown once</p>
+          <code className="mt-1 block break-all font-mono text-[11px] text-app-text">{issued}</code>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(issued)}>Copy token</button>
             <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(mcpCommand(issued))}>Copy `claude mcp add`</button>
@@ -84,28 +84,28 @@ export default function Agents({
         </div>
       )}
 
-      {agents.length === 0 && !adding && <p className="px-1 py-1 text-[12.5px] text-night-muted">None attached yet. Each member brings their own assistant over MCP.</p>}
+      {agents.length === 0 && !adding && <p className="px-1 py-1 text-[12.5px] text-app-muted">None attached yet. Each member brings their own assistant over MCP.</p>}
 
       <ul className="space-y-1.5">
         {agents.map((a) => {
           const act = activity(a);
           const last = lastAction(a);
           return (
-            <li key={a.id} className="rounded-lg px-1.5 py-1 text-[13px]">
+            <li key={a.id} className="group rounded-lg px-1.5 py-1 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-landing-accent-light shadow-[0_0_0_3px_rgba(90,168,124,.25)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-app-accent shadow-[0_0_0_3px_rgba(139,147,255,.22)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />
                   <span className="truncate font-medium">{a.name}</span>
                   {act === "live" && <span className="pill-live">active</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
-                  <span className="font-mono text-[10px] text-night-faint">{a.scopes.join(",")}</span>
+                  {a.scopes.includes("write") && <span className="pill-amber">can write</span>}
                   {a.ownerId === meId && (
-                    <button className="btn-link" onClick={async () => { await api.revokeAgent(workspaceId, a.id); onChanged(); }}>revoke</button>
+                    <button className="btn-link opacity-0 transition group-hover:opacity-100 focus:opacity-100" onClick={async () => { await api.revokeAgent(workspaceId, a.id); onChanged(); }}>revoke</button>
                   )}
                 </span>
               </div>
-              <p className="mt-0.5 truncate pl-3.5 font-mono text-[10.5px] text-night-faint">
+              <p className="mt-0.5 truncate pl-3.5 font-mono text-[10.5px] text-app-faint">
                 {last ? `${describe(last) || last.type} · ${clock(last.createdAt)}` : a.lastSeenAt ? `last call ${clock(a.lastSeenAt)}` : "token issued, never connected"}
               </p>
             </li>

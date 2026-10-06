@@ -10,7 +10,7 @@ import {
   type WorkspaceDetail,
 } from "../lib/api";
 import { desktop, isDesktop } from "../lib/desktop";
-import { LiveDot } from "../components/Panel";
+import { FlatPanels } from "../components/Panel";
 import SharedDoc from "../components/SharedDoc";
 import Timeline from "../components/Timeline";
 import Proposals from "../components/Proposals";
@@ -22,11 +22,14 @@ import Members from "../components/Members";
 
 type Presence = { kind: string; id: string; name: string };
 
+type SideTab = "activity" | "team" | "console";
+
 /**
- * One workspace on one screen. Left: the plan, who is here, and the agents.
- * Center: the shared document and the live timeline. Right: the approval
- * gate and a place to run or talk to an agent. Nothing on the page scrolls;
- * every panel scrolls inside itself.
+ * One workspace on one screen, kept to two things: the shared document, and
+ * a side column. The column shows the review card only while something waits
+ * for a human, above one tabbed panel: activity, the team and plan, and the
+ * agent console. Nothing on the page scrolls; every panel scrolls inside
+ * itself.
  */
 export default function Workspace({ me }: { me: User }) {
   const { id = "" } = useParams();
@@ -35,8 +38,9 @@ export default function Workspace({ me }: { me: User }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [presence, setPresence] = useState<Presence[]>([]);
   const [goalDraft, setGoalDraft] = useState("");
-  const [rightTab, setRightTab] = useState<"console" | "notes">(isDesktop ? "console" : "notes");
-  const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<SideTab>("activity");
+  const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop ? "console" : "notes");
+  const [copied, setCopied] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
   const loadDetail = useCallback(async () => {
@@ -83,24 +87,30 @@ export default function Workspace({ me }: { me: User }) {
     await api.postMessage(id, text);
   }
 
-  function copyId() {
-    void navigator.clipboard?.writeText(id);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
+  // Clipboard access can be refused (an unfocused window, a locked-down
+  // browser); then show the id itself so it can be copied by hand.
+  async function copyId() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(id);
+      ok = true;
+    } catch { /* refused */ }
+    setCopied(ok ? "Copied" : id);
+    setTimeout(() => setCopied(null), ok ? 1200 : 8000);
   }
 
   if (!detail) {
-    return <div className="grid flex-1 place-items-center font-mono text-[12px] uppercase tracking-wide text-night-faint">Loading workspace…</div>;
+    return <div className="grid flex-1 place-items-center font-mono text-[12px] uppercase tracking-wide text-app-faint">Loading workspace…</div>;
   }
 
   const pending = proposals.filter((p) => p.status === "pending").length;
-  const online = presence.filter((p) => p.kind === "user").map((p) => p.name);
+  const isOnline = (userId: string) => presence.some((p) => p.kind === "user" && p.id === userId);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-4 pt-1">
       {/* title row */}
-      <div className="flex shrink-0 items-center gap-3 px-1">
-        <h1 className="shrink-0 text-[17px] font-semibold leading-none tracking-[-0.02em]">{detail.name}</h1>
+      <div className="flex shrink-0 items-center gap-4 px-2">
+        <h1 className="shrink-0 text-[26px] font-semibold leading-none tracking-[-0.03em]">{detail.name}</h1>
         <form
           className="flex min-w-0 flex-1 items-center gap-2"
           onSubmit={async (e) => {
@@ -109,51 +119,71 @@ export default function Workspace({ me }: { me: User }) {
           }}
         >
           <input
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-night-muted outline-none placeholder:text-night-faint focus:text-night-text"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-app-muted outline-none placeholder:text-app-faint focus:text-app-text"
             value={goalDraft}
-            placeholder="State the goal for this session…"
+            placeholder="What is this session for?"
             onChange={(e) => setGoalDraft(e.target.value)}
           />
           {goalDraft !== detail.goal && <button className="btn-quiet py-1">Save goal</button>}
         </form>
-        <span className="hidden items-center gap-2 font-mono text-[10.5px] uppercase tracking-wide text-night-faint lg:flex">
-          <LiveDot on={online.length > 0} />
-          {online.length > 0 ? `${online.join(", ")} online` : "nobody else online"}
-        </span>
-        {pending > 0 && <span className="pill-amber">{pending} awaiting approval</span>}
-        <button className="pill no-drag" onClick={copyId} title="Copy the workspace id for a teammate">
-          {copied ? "copied" : `id · ${id.slice(0, 8)}`}
+        <button className="no-drag flex shrink-0 items-center gap-2" onClick={() => setTab("team")} title="People and agents in this workspace">
+          <span className="flex -space-x-1.5">
+            {detail.members.slice(0, 4).map((m) => (
+              <span
+                key={m.id}
+                className={`grid h-6 w-6 place-items-center rounded-full bg-app-raised text-[10.5px] font-medium ring-2 ${isOnline(m.id) ? "ring-app-accent/70" : "ring-app-bg"}`}
+              >
+                {m.name.slice(0, 1).toUpperCase()}
+              </span>
+            ))}
+          </span>
+          <span className="text-[12px] text-app-muted">
+            {detail.agents.length} agent{detail.agents.length === 1 ? "" : "s"}
+          </span>
+        </button>
+        <button className="btn-quiet no-drag select-all py-1" onClick={() => void copyId()} title="Copy the workspace id for a teammate">
+          {copied ?? "Invite"}
         </button>
       </div>
 
       {/* the board */}
-      <div className="grid min-h-0 flex-1 gap-3 grid-cols-[16rem_minmax(0,1fr)_21rem] xl:grid-cols-[18rem_minmax(0,1fr)_24rem]">
-        <div className="flex min-h-0 flex-col gap-3">
-          <MasterAgent workspaceId={id} plan={detail.plan} proposals={proposals} agents={detail.agents} onPlanSaved={loadDetail} />
-          <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} />
-          <Members members={detail.members} online={presence} />
-        </div>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem] gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <SharedDoc workspaceId={id} me={me.name} />
 
-        <div className="flex min-h-0 flex-col gap-3">
-          <SharedDoc workspaceId={id} me={me.name} className="flex-[3]" />
-          <Timeline events={events} onSend={send} className="flex-[2]" />
-        </div>
-
-        <div className="flex min-h-0 flex-col gap-3">
-          <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} className="flex-[2]" />
-          <section className="panel flex-[3]">
+        <div className="flex min-h-0 flex-col gap-4">
+          {pending > 0 && (
+            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} className="max-h-[55%] shrink-0" />
+          )}
+          <section className="panel flex-1">
             <div className="panel-head">
               <div className="flex items-center gap-1">
-                <TabButton active={rightTab === "console"} onClick={() => setRightTab("console")}>Agent console</TabButton>
-                <TabButton active={rightTab === "notes"} onClick={() => setRightTab("notes")}>Notes to an agent</TabButton>
+                <TabButton active={tab === "activity"} onClick={() => setTab("activity")}>Activity</TabButton>
+                <TabButton active={tab === "team"} onClick={() => setTab("team")}>Team &amp; plan</TabButton>
+                <TabButton active={tab === "console"} onClick={() => setTab("console")}>Console</TabButton>
               </div>
-              {rightTab === "console" && !isDesktop && <span className="pill">desktop app</span>}
+              {tab === "console" && (
+                <div className="flex items-center gap-1">
+                  <TabButton active={consoleTab === "console"} onClick={() => setConsoleTab("console")}>Run</TabButton>
+                  <TabButton active={consoleTab === "notes"} onClick={() => setConsoleTab("notes")}>Notes</TabButton>
+                </div>
+              )}
             </div>
-            {rightTab === "console" ? (
-              <AgentConsole workspaceId={id} meName={me.name} agents={detail.agents} onChanged={loadDetail} />
-            ) : (
-              <AgentChannel workspaceId={id} agents={detail.agents} events={events} />
-            )}
+            <FlatPanels.Provider value={true}>
+              {tab === "activity" && <Timeline events={events} onSend={send} className="flex-1" />}
+              {tab === "team" && (
+                <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+                  <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
+                  <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} />
+                  <Members members={detail.members} online={presence} />
+                </div>
+              )}
+              {tab === "console" &&
+                (consoleTab === "console" ? (
+                  <AgentConsole workspaceId={id} meName={me.name} agents={detail.agents} onChanged={loadDetail} />
+                ) : (
+                  <AgentChannel workspaceId={id} agents={detail.agents} events={events} />
+                ))}
+            </FlatPanels.Provider>
           </section>
         </div>
       </div>
@@ -165,7 +195,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   return (
     <button
       onClick={onClick}
-      className={`label rounded-full px-2 py-0.5 transition ${active ? "bg-white/[.08] text-night-text" : "hover:text-night-muted"}`}
+      className={`label rounded-full px-2 py-0.5 transition ${active ? "bg-white/[.08] text-app-text" : "hover:text-app-muted"}`}
     >
       {children}
     </button>

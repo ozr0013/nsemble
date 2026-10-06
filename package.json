@@ -10,7 +10,8 @@
     "server",
     "web",
     "mcp",
-    "desktop"
+    "desktop",
+    "coordinator"
   ],
   "scripts": {
     "setup": "npm install && npm run seed",
@@ -19,7 +20,8 @@
     "build": "npm run build -w web && npm run build -w mcp",
     "start": "npm run start -w server",
     "smoke": "node scripts/smoke.mjs",
-    "desktop": "npm run dev -w desktop"
+    "desktop": "npm run dev -w desktop",
+    "coordinator": "npm run start -w coordinator"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

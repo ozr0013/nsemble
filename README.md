@@ -86,7 +86,7 @@ Clients that can send headers may use `Authorization: Bearer <token>` on `/mcp`.
 
 **Conflict detection.** When two different agents each have a pending proposal touching the same doc key, the dashboard flags it: approving one could silently invalidate the intent behind the other. Detection is a pure function over the same proposal data the approval gate already shows, so it stays correct as proposals resolve. `web/src/lib/conflicts.ts`. The Slack notice shown alongside it is a UI mock, not wired to a real webhook.
 
-**Notes to an agent.** A per-agent panel filters the same event log down to one agent's messages and proposals, plus any note a member leaves it. It's explicitly not a live chat — nothing in WAM runs an LLM, so a note sits until that agent's actual assistant next polls the workspace over MCP. `web/src/components/AgentChannel.tsx`.
+**Notes to an agent.** A per-agent panel filters the same event log down to one agent's messages and proposals, plus any note a member leaves it. It's explicitly not a live chat: a note sits until that agent's actual assistant next polls the workspace over MCP. (The resident coordinator is the exception that proves the rule: it is just another agent that polls continuously.) `web/src/components/AgentChannel.tsx`.
 
 ## Desktop app
 
@@ -98,6 +98,16 @@ or a local Ollama model as an nsemble agent with read + propose.
 
 A native SwiftUI client with the same features lives in [`mac/`](mac/README.md);
 the team has chosen Electron, so treat it as a reference.
+
+## Resident coordinator
+
+[`coordinator/`](coordinator/README.md) is a master agent that lives on the
+server instead of in someone's terminal. It joins a workspace as an ordinary
+agent (its own token, read + propose), wakes when anyone else acts, welcomes
+agents as they connect, flags colliding proposals, and proposes the next step
+when a phase is approved. Like every agent, it can only propose. It runs on a
+model API, on Ollama on the server's GPU, or on Claude Code itself.
+`WAM_AGENT_TOKEN=wam_... npm run coordinator`.
 
 ## Server on Windows
 
@@ -112,6 +122,7 @@ server/    Express API, websockets, Yjs rooms, event log      (TypeScript)
 web/       Vite + React + Tailwind client                     (TypeScript)
 mcp/       stdio MCP server — the bring-your-own-agent bridge  (TypeScript)
 desktop/   Electron shell: tray, notifications, agent console  (TypeScript)
+coordinator/ resident master agent that keeps a workspace on one plan (TypeScript)
 mac/       native SwiftUI client (reference)                   (Swift)
 scripts/   smoke, realtime/CRDT, and MCP verification; windows/ server scripts
 docs/      running the server on Windows

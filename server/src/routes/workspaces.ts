@@ -350,7 +350,7 @@ workspacesRouter.get("/:workspaceId/proposals", requireMember, async (req, res) 
 async function decide(
   proposalId: string,
   workspaceId: string,
-  userId: string,
+  decider: { id: string; name: string },
   decision: "approved" | "rejected"
 ): Promise<{ ok: true } | { error: string; code: number }> {
   const rows = await db.select().from(proposals).where(eq(proposals.id, proposalId)).limit(1);
@@ -360,7 +360,7 @@ async function decide(
 
   await db
     .update(proposals)
-    .set({ status: decision, decidedById: userId, decidedAt: now() })
+    .set({ status: decision, decidedById: decider.id, decidedAt: now() })
     .where(eq(proposals.id, proposalId));
 
   if (decision === "approved") {
@@ -369,21 +369,21 @@ async function decide(
     await appendEvent(
       workspaceId,
       "proposal.approved",
-      { proposalId, title: proposal.title },
-      { userId, agentId: proposal.agentId }
+      { proposalId, title: proposal.title, decidedBy: decider.name },
+      { userId: decider.id, agentId: proposal.agentId }
     );
     await appendEvent(
       workspaceId,
       "doc.updated",
       { docKey: action.docKey || "notes", via: "proposal", proposalId },
-      { userId, agentId: proposal.agentId }
+      { userId: decider.id, agentId: proposal.agentId }
     );
   } else {
     await appendEvent(
       workspaceId,
       "proposal.rejected",
-      { proposalId, title: proposal.title },
-      { userId, agentId: proposal.agentId }
+      { proposalId, title: proposal.title, decidedBy: decider.name },
+      { userId: decider.id, agentId: proposal.agentId }
     );
   }
 
@@ -392,13 +392,13 @@ async function decide(
 }
 
 workspacesRouter.post("/:workspaceId/proposals/:id/approve", requireMember, async (req, res) => {
-  const result = await decide(req.params.id, req.params.workspaceId, req.user!.id, "approved");
+  const result = await decide(req.params.id, req.params.workspaceId, req.user!, "approved");
   if ("error" in result) return res.status(result.code).json({ error: result.error });
   res.json({ ok: true, doc: await readDoc(req.params.workspaceId, "notes") });
 });
 
 workspacesRouter.post("/:workspaceId/proposals/:id/reject", requireMember, async (req, res) => {
-  const result = await decide(req.params.id, req.params.workspaceId, req.user!.id, "rejected");
+  const result = await decide(req.params.id, req.params.workspaceId, req.user!, "rejected");
   if ("error" in result) return res.status(result.code).json({ error: result.error });
   res.json({ ok: true });
 });

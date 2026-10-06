@@ -79,11 +79,11 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
 
   return (
     <Panel
-      label="Shared doc · notes"
+      label="Shared doc"
       className={className}
       bodyClassName="flex"
       right={
-        <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-night-faint">
+        <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-app-faint">
           <LiveDot on={status === "connected"} />
           {status}
           {peers > 1 && ` · ${peers} here`}
@@ -94,7 +94,9 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
         ref={ref}
         spellCheck={false}
         placeholder="Everyone in this workspace edits this together. Approved agent writes land here too."
-        className="scroll min-h-0 flex-1 resize-none bg-transparent px-4 py-3 font-mono text-[12.5px] leading-relaxed text-night-text outline-none placeholder:text-night-faint"
+        // A readable measure in the middle of a wide panel; the padding (not a
+        // max-width) centers it, so the scrollbar stays at the panel's edge.
+        className="scroll min-h-0 flex-1 resize-none bg-transparent px-[max(1.5rem,calc((100%-44rem)/2))] py-6 font-sans text-[14.5px] leading-7 text-app-text/95 outline-none placeholder:text-app-faint"
       />
     </Panel>
   );

@@ -1,26 +1,32 @@
 import { useState } from "react";
 import { api, type Proposal } from "../lib/api";
+import { detectConflicts } from "../lib/conflicts";
 import Panel, { clock } from "./Panel";
 
 /**
  * The approval gate. An agent's write sits here, visible and attributed,
- * until a human member approves or rejects it.
+ * until a human member approves or rejects it. Proposals from different
+ * agents that touch the same doc are flagged, since the order matters.
  */
 export default function Proposals({
   workspaceId,
   proposals,
   onDecided,
   className = "",
+  history = true,
 }: {
   workspaceId: string;
   proposals: Proposal[];
   onDecided: () => void;
   className?: string;
+  /** Show recently decided proposals under the pending ones. */
+  history?: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const pending = proposals.filter((p) => p.status === "pending");
-  const settled = proposals.filter((p) => p.status !== "pending").slice(0, 8);
+  const settled = history ? proposals.filter((p) => p.status !== "pending").slice(0, 8) : [];
+  const conflicts = detectConflicts(proposals);
 
   async function decide(id: string, decision: "approve" | "reject") {
     setBusy(id);
@@ -35,13 +41,20 @@ export default function Proposals({
 
   return (
     <Panel
-      label="Approval gate"
+      label="Needs your review"
       className={className}
-      right={pending.length > 0 ? <span className="pill-amber">{pending.length} waiting</span> : <span className="label">scope: read, propose</span>}
+      right={pending.length > 0 ? <span className="pill-amber">{pending.length} waiting</span> : undefined}
       bodyClassName="p-3"
     >
+      {conflicts.map((c) => (
+        <p key={c.docKey} className="mb-2.5 rounded-lg bg-red-500/10 p-2.5 text-[12px] leading-snug text-red-300 ring-1 ring-red-500/30">
+          <span className="font-medium">{[...new Set(c.proposals.map((p) => p.agent!.name))].join(" and ")}</span> both want to change{" "}
+          <code className="font-mono">{c.docKey}</code>. Approving one may undo the other.
+        </p>
+      ))}
+
       {pending.length === 0 && (
-        <p className="px-1 py-2 text-[12.5px] text-night-muted">Nothing waiting. Agent writes queue here before they touch shared state.</p>
+        <p className="px-1 py-2 text-[12.5px] text-app-muted">Nothing waiting. Agent writes queue here before they touch shared state.</p>
       )}
 
       <div className="space-y-2.5">
@@ -53,13 +66,13 @@ export default function Proposals({
                   {p.agent && <span className="agent-dot-dark" />}
                   {p.title}
                 </p>
-                <p className="mt-0.5 font-mono text-[10.5px] text-night-faint">
-                  {p.agent ? `${p.agent.name} · attached by ${p.agent.owner.name}` : "unknown agent"} · {clock(p.createdAt)}
+                <p className="mt-0.5 font-mono text-[10.5px] text-app-faint">
+                  {p.agent ? p.agent.name : "unknown agent"} · {clock(p.createdAt)}
                 </p>
               </div>
-              <span className="pill shrink-0">{p.action.kind.replace("doc.", "")} → {p.action.docKey ?? "notes"}</span>
+              <span className="pill shrink-0">{p.action.kind === "doc.replace" ? "rewrites" : "adds to"} {p.action.docKey ?? "notes"}</span>
             </div>
-            {p.rationale && <p className="mt-2 text-[12.5px] leading-snug text-night-muted">{p.rationale}</p>}
+            {p.rationale && <p className="mt-2 text-[12.5px] leading-snug text-app-muted">{p.rationale}</p>}
             <pre
               onClick={() => setOpen(open === p.id ? null : p.id)}
               className={`mono-block scroll mt-2 cursor-pointer whitespace-pre-wrap ${open === p.id ? "max-h-72 overflow-auto" : "max-h-20 overflow-hidden"}`}
@@ -81,8 +94,8 @@ export default function Proposals({
           <ul className="divide-y divide-white/[.04]">
             {settled.map((p) => (
               <li key={p.id} className="flex items-baseline justify-between gap-3 py-1 text-[12px]">
-                <span className="truncate text-night-muted">{p.title}</span>
-                <span className={`shrink-0 font-mono text-[10.5px] ${p.status === "approved" ? "text-landing-accent-light" : "text-red-400"}`}>
+                <span className="truncate text-app-muted">{p.title}</span>
+                <span className={`shrink-0 font-mono text-[10.5px] ${p.status === "approved" ? "text-app-accent" : "text-red-400"}`}>
                   {p.status}{p.decidedBy ? ` · ${p.decidedBy.name}` : ""}
                 </span>
               </li>

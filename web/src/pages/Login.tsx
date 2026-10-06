@@ -32,14 +32,14 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
   }
 
   return (
-    <div className="grid flex-1 place-items-center px-6">
-      <div className="w-full max-w-sm">
-        <p className="label">{mode === "login" ? "Welcome back" : "Get started"}</p>
-        <h1 className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.02em]">
+    <div className="grid flex-1 place-items-center px-6 pb-14">
+      <div className="panel w-full max-w-sm p-8">
+        <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-app-muted">{mode === "login" ? "Welcome back" : "Get started"}</p>
+        <h1 className="mt-3 text-[34px] font-semibold leading-none tracking-[-0.03em]">
           {mode === "login" ? "Sign in" : "Create an account"}
         </h1>
         {isDesktop && (
-          <p className="mt-2 font-mono text-[11px] text-night-faint">server · {desktop?.serverURL}</p>
+          <p className="mt-2 font-mono text-[11px] text-app-faint">server · {desktop?.serverURL}</p>
         )}
 
         <form onSubmit={submit} className="mt-7 space-y-2.5">
@@ -54,11 +54,11 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
           </button>
         </form>
 
-        <div className="mt-5 flex items-center justify-between">
+        <div className="mt-5 flex flex-col items-start gap-2">
           <button className="btn-link" onClick={() => setMode(mode === "login" ? "register" : "login")}>
             {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
           </button>
-          <span className="font-mono text-[10.5px] text-night-faint">demo · omar@wam.dev / password123</span>
+          <span className="font-mono text-[10.5px] text-app-faint">demo · omar@wam.dev / password123</span>
         </div>
       </div>
     </div>
