@@ -57,7 +57,7 @@ export default function AgentConsole({
 
   if (!isDesktop) {
     return (
-      <div className="p-4 text-[12.5px] leading-relaxed text-night-muted">
+      <div className="p-4 text-[12.5px] leading-relaxed text-app-muted">
         Run OpenAI, Grok, Claude, or a local Ollama model as an agent in this workspace from the nsemble desktop app.
         In the browser, attach your assistant over MCP from the Agents panel instead.
       </div>
@@ -143,18 +143,18 @@ export default function AgentConsole({
           </div>
           <div className="flex items-center justify-between gap-2 text-[12px]">
             {attached ? (
-              <span className="text-night-muted"><span className="agent-dot-dark" />attached as {agentName} · <button className="btn-link" onClick={detach}>detach</button></span>
+              <span className="text-app-muted"><span className="agent-dot-dark" />attached as {agentName} · <button className="btn-link" onClick={detach}>detach</button></span>
             ) : (
               <button className="btn-quiet py-1" onClick={attach}>Attach this console as an agent</button>
             )}
-            {status && <span className="truncate font-mono text-[10.5px] text-night-faint">{status}</span>}
+            {status && <span className="truncate font-mono text-[10.5px] text-app-faint">{status}</span>}
           </div>
         </div>
       )}
 
       <div className="scroll min-h-0 flex-1 overflow-y-auto px-3 py-2 text-[12.5px]">
         {items.length === 0 && (
-          <p className="text-night-muted">
+          <p className="text-app-muted">
             Give the agent a task. It orients itself with wam_context, says what it is about to do in the timeline, and queues any change as a proposal for the team to approve.
           </p>
         )}
@@ -201,19 +201,19 @@ function Item({ item }: { item: ConsoleItem }) {
     case "toolCall":
       return (
         <div className="mb-1 truncate pl-2 font-mono text-[11px] text-amber-300">
-          → {item.title} {item.body !== "{}" && <span className="text-night-faint">{item.body.slice(0, 160)}</span>}
+          → {item.title} {item.body !== "{}" && <span className="text-app-faint">{item.body.slice(0, 160)}</span>}
         </div>
       );
     case "toolResult":
       return (
-        <div className="mb-1.5 pl-2 font-mono text-[11px] text-night-faint">
+        <div className="mb-1.5 pl-2 font-mono text-[11px] text-app-faint">
           <button onClick={() => setOpen(!open)}>← {item.title} · {item.body.length} chars {open ? "▾" : "▸"}</button>
-          {open && <pre className="mono-block scroll mt-1 max-h-56 overflow-auto whitespace-pre-wrap text-night-muted">{item.body}</pre>}
+          {open && <pre className="mono-block scroll mt-1 max-h-56 overflow-auto whitespace-pre-wrap text-app-muted">{item.body}</pre>}
         </div>
       );
     case "error":
       return <div className="mb-2 text-red-400">{item.body}</div>;
     case "done":
-      return <div className="mb-2 font-mono text-[11px] text-landing-accent-light">✓ {item.body}</div>;
+      return <div className="mb-2 font-mono text-[11px] text-app-accent">✓ {item.body}</div>;
   }
 }

@@ -145,7 +145,7 @@ async function openMain() {
     title: "nsemble",
     titleBarStyle: isMac ? "hiddenInset" : "default",
     trafficLightPosition: { x: 14, y: 16 },
-    backgroundColor: "#f3f1ea",
+    backgroundColor: "#0d0d0f",
     icon: isMac ? undefined : nativeImage.createFromPath(path.join(assetsDir, "icon.png")),
     webPreferences: webPreferences(),
   });
@@ -179,7 +179,7 @@ function openConnect() {
     height: 400,
     resizable: false,
     title: "Connect to nsemble",
-    backgroundColor: "#0b0909",
+    backgroundColor: "#0d0d0f",
     webPreferences: webPreferences(),
   });
   connectWindow.setMenuBarVisibility(false);

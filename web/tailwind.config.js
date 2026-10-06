@@ -23,6 +23,19 @@ export default {
           "accent-light": "#5aa87c",
           dark: "#111108",
         },
+        // The app (workspace, home, sign-in, desktop shell): the landing page's
+        // cream type and frosted panels on a neutral ground, with one cool
+        // accent for "live" and "approved". Pending stays amber, rejected red.
+        app: {
+          bg: "#0e0e10",
+          surface: "#161618",
+          raised: "#202023",
+          text: "#f3f1ea",
+          muted: "#a9a69e",
+          faint: "#75726b",
+          accent: "#8b93ff",
+          "accent-strong": "#6b74f5",
+        },
         // Dark palette for the landing page: warm near-black, cream type.
         night: {
           bg: "#121412",

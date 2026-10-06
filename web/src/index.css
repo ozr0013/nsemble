@@ -149,51 +149,61 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   The app (dark). Same system as the landing page: near-black ground, cream
-   type, mono labels, green accent, frosted panels. Every panel scrolls inside
+   The app (dark). Neutral graphite ground, white type, mono labels, white
+   primary buttons, one indigo accent for live and approved. Every panel scrolls inside
    itself so a workspace fits one screen.
    ------------------------------------------------------------------------- */
 @layer components {
 
 .app {
-  @apply bg-night-bg text-night-text;
+  @apply bg-app-bg text-app-text;
   color-scheme: dark;
 }
 
+/* The landing page's glass-panel, tuned for long reading: a faint sheen on
+   the top edge, the backdrop blurred through, a soft shadow beneath. */
 .panel {
-  @apply flex min-h-0 flex-col overflow-hidden rounded-2xl bg-night-surface ring-1 ring-white/[.06];
+  @apply flex min-h-0 flex-col overflow-hidden rounded-[22px];
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 120px),
+    rgba(18, 18, 20, 0.7);
+  -webkit-backdrop-filter: blur(24px) saturate(125%);
+  backdrop-filter: blur(24px) saturate(125%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 24px 60px rgba(0, 0, 0, 0.35);
 }
 
 .panel-head {
-  @apply flex shrink-0 items-center justify-between gap-3 border-b border-white/[.06] px-4 py-2;
+  @apply flex shrink-0 items-center justify-between gap-3 border-b border-white/[.06] px-5 py-3;
 }
 
 .label {
-  @apply font-mono text-[10.5px] uppercase tracking-wide text-night-faint;
+  @apply font-mono text-[10.5px] uppercase tracking-[0.14em] text-app-faint;
 }
 
 .field {
-  @apply w-full rounded-lg bg-white/[.05] px-3 py-1.5 text-[13px] text-night-text outline-none ring-1 ring-white/[.08]
-    transition placeholder:text-night-faint focus:ring-white/25 disabled:opacity-50;
+  @apply w-full rounded-xl bg-white/[.06] px-3.5 py-2 text-[13px] text-app-text outline-none ring-1 ring-white/[.08]
+    transition placeholder:text-app-faint focus:ring-white/25 disabled:opacity-50;
 }
 
 .btn-go {
-  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-landing-accent px-3.5 py-1.5 text-[12px] font-medium
-    text-white shadow-[0_4px_16px_rgba(63,156,106,.3)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40
-    disabled:shadow-none;
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-app-text px-4 py-1.5 text-[12.5px] font-medium
+    text-app-bg transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-30;
 }
 
 .btn-quiet {
-  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-white/[.06] px-3.5 py-1.5 text-[12px] text-night-muted
-    ring-1 ring-white/[.08] transition hover:bg-white/[.1] hover:text-night-text disabled:cursor-not-allowed disabled:opacity-40;
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-white/[.07] px-4 py-1.5 text-[12.5px] text-app-muted
+    ring-1 ring-white/[.08] transition hover:bg-white/[.1] hover:text-app-text disabled:cursor-not-allowed disabled:opacity-40;
 }
 
 .btn-link {
-  @apply text-[12px] text-night-faint transition hover:text-night-text;
+  @apply text-[12px] text-app-faint transition hover:text-app-text;
 }
 
 .pill {
-  @apply inline-flex items-center rounded-full bg-white/[.06] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-night-muted;
+  @apply inline-flex items-center rounded-full bg-white/[.06] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-app-muted;
 }
 
 .pill-amber {
@@ -201,15 +211,15 @@ body {
 }
 
 .pill-live {
-  @apply inline-flex items-center gap-1.5 rounded-full bg-landing-accent/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-landing-accent-light;
+  @apply inline-flex items-center gap-1.5 rounded-full bg-app-accent/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-app-accent;
 }
 
 .seq {
-  @apply w-7 shrink-0 font-mono text-[11px] text-night-faint;
+  @apply w-7 shrink-0 font-mono text-[11px] text-app-faint;
 }
 
 .mono-block {
-  @apply rounded-lg bg-black/30 p-2.5 font-mono text-[11.5px] leading-snug text-night-text/90;
+  @apply rounded-lg bg-black/30 p-2.5 font-mono text-[11.5px] leading-snug text-app-text/90;
 }
 
 .scroll {
@@ -225,10 +235,15 @@ body {
 
 .app select.field {
   @apply appearance-none bg-no-repeat pr-7;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a79f' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a9a69e' stroke-width='1.5'/%3E%3C/svg%3E");
   background-position: right 10px center;
 }
-.app select.field option { background: #1a1d1a; color: #f3f1ea; }
+.app select.field option { background: #161618; color: #f3f1ea; }
 
 .app textarea.field { @apply resize-none leading-relaxed; }
+
+.app .agent-dot-dark {
+  @apply bg-app-accent;
+  outline-color: rgba(255, 255, 255, 0.15);
+}
 }

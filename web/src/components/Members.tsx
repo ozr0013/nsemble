@@ -9,10 +9,10 @@ export default function Members({ members, online }: { members: Member[]; online
         {members.map((m) => (
           <li key={m.id} className="flex items-center justify-between gap-3">
             <span className="flex items-center gap-2 truncate">
-              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isOn(m.id) ? "bg-landing-accent-light" : "bg-white/15"}`} />
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${isOn(m.id) ? "bg-app-accent" : "bg-white/15"}`} />
               <span className="truncate">{m.name}</span>
             </span>
-            <span className="font-mono text-[10px] text-night-faint">{m.role}</span>
+            <span className="font-mono text-[10px] text-app-faint">{m.role}</span>
           </li>
         ))}
       </ul>

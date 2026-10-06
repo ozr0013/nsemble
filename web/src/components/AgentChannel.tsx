@@ -55,7 +55,7 @@ export default function AgentChannel({ workspaceId, agents, events }: { workspac
   }
 
   if (agents.length === 0) {
-    return <p className="p-4 text-[12.5px] text-night-muted">Attach an agent to start leaving it notes. It sees them next time it polls.</p>;
+    return <p className="p-4 text-[12.5px] text-app-muted">Attach an agent to start leaving it notes. It sees them next time it polls.</p>;
   }
 
   return (
@@ -65,7 +65,7 @@ export default function AgentChannel({ workspaceId, agents, events }: { workspac
           <button
             key={a.id}
             onClick={() => setSelected(a.id)}
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] transition ${a.id === selected ? "bg-landing-accent text-white" : "bg-white/[.06] text-night-muted hover:text-night-text"}`}
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] transition ${a.id === selected ? "bg-app-text text-app-bg" : "bg-white/[.06] text-app-muted hover:text-app-text"}`}
           >
             {a.name}
           </button>
@@ -73,7 +73,7 @@ export default function AgentChannel({ workspaceId, agents, events }: { workspac
       </div>
 
       <ul className="scroll min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-2 text-[12.5px]">
-        {thread.length === 0 && <li className="text-night-muted">Nothing yet with {agent?.name}. Its messages, proposals, and your notes show up here.</li>}
+        {thread.length === 0 && <li className="text-app-muted">Nothing yet with {agent?.name}. Its messages, proposals, and your notes show up here.</li>}
         {thread.map((e) => {
           const isAgent = e.actor.kind === "agent";
           return (
@@ -83,9 +83,9 @@ export default function AgentChannel({ workspaceId, agents, events }: { workspac
                 {isAgent ? (
                   <span className="font-medium"><span className="agent-dot-dark" />{e.actor.name}</span>
                 ) : (
-                  <span className="font-medium">{e.actor.name} <span className="text-night-faint">→ note</span></span>
+                  <span className="font-medium">{e.actor.name} <span className="text-app-faint">→ note</span></span>
                 )}
-                <span className="text-night-muted"> {line(e)}</span>
+                <span className="text-app-muted"> {line(e)}</span>
               </span>
             </li>
           );
