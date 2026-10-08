@@ -65,7 +65,7 @@ export default function Agents({
         <form onSubmit={create} className="mb-2 space-y-2 rounded-lg bg-white/[.04] p-2.5">
           <input className="field" autoFocus placeholder="Name, e.g. Omar's Claude Code" value={name} onChange={(e) => setName(e.target.value)} />
           <label className="flex items-center gap-2 text-[12px] text-app-muted">
-            <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} className="accent-[#8b93ff]" />
+            <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} className="accent-[#ff6b47]" />
             allow direct writes (skips the gate)
           </label>
           <button className="btn-go" disabled={!name.trim()}>Create token</button>
@@ -94,7 +94,7 @@ export default function Agents({
             <li key={a.id} className="group rounded-lg px-1.5 py-1 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-app-accent shadow-[0_0_0_3px_rgba(139,147,255,.22)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-app-accent shadow-[0_0_0_3px_rgba(255,107,71,.22)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />
                   <span className="truncate font-medium">{a.name}</span>
                   {act === "live" && <span className="pill-live">active</span>}
                 </span>

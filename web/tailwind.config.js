@@ -17,15 +17,15 @@ export default {
           ink2: "#57544a",
           ink3: "#8d8a7c",
           line: "#17170f",
-          accent: "#1f5a38",
-          "accent-deep": "#163f28",
-          "accent-soft": "#e6efe8",
-          "accent-light": "#5aa87c",
+          accent: "#f84623",
+          "accent-deep": "#c7341a",
+          "accent-soft": "#fde5dd",
+          "accent-light": "#ff6b47",
           dark: "#111108",
         },
         // The app (workspace, home, sign-in, desktop shell): the landing page's
-        // cream type and frosted panels on a neutral ground, with one cool
-        // accent for "live" and "approved". Pending stays amber, rejected red.
+        // cream type and frosted panels on a neutral ground, with the logo's orange
+        // as the one accent for "live" and "approved". Pending stays amber.
         app: {
           bg: "#0e0e10",
           surface: "#161618",
@@ -33,8 +33,8 @@ export default {
           text: "#f3f1ea",
           muted: "#a9a69e",
           faint: "#75726b",
-          accent: "#8b93ff",
-          "accent-strong": "#6b74f5",
+          accent: "#ff6b47",
+          "accent-strong": "#f84623",
         },
         // Dark palette for the landing page: warm near-black, cream type.
         night: {

@@ -286,6 +286,8 @@ function installMenu() {
 /* ---------------------------------- lifecycle ------------------------------- */
 
 app.whenReady().then(async () => {
+  // A packaged build gets its Dock icon from icon.icns; `electron .` needs telling.
+  if (isMac && !app.isPackaged) app.dock?.setIcon(path.join(assetsDir, "app-icon.png"));
   installMenu();
   tray = new TrayController(assetsDir, focusMain, openConnect);
   tray.install();

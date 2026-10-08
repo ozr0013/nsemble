@@ -28,8 +28,8 @@
     "directories": { "output": "release" },
     "files": ["dist/**", "assets/**", "package.json"],
     "extraResources": [{ "from": "../web/dist", "to": "web", "filter": ["**/*"] }],
-    "mac": { "category": "public.app-category.developer-tools", "target": ["dmg", "zip"] },
-    "win": { "target": ["nsis", "portable"] },
-    "linux": { "target": ["AppImage"] }
+    "mac": { "icon": "assets/icon.icns", "category": "public.app-category.developer-tools", "target": ["dmg", "zip"] },
+    "win": { "icon": "assets/icon@2x.png", "target": ["nsis", "portable"] },
+    "linux": { "icon": "assets/icon@2x.png", "target": ["AppImage"] }
   }
 }
