@@ -164,7 +164,7 @@ export default function ConceptMap() {
             fill="#ff6b47"
             d="M0 352V115A115 115 0 0 1 115 0C155 0 175 15 193 35L225 80C173 90 115 132 115 217V237A115 115 0 0 1 0 352ZM225 80C323 99 392 147 392 237V383C293 377 225 317 225 247Z"
           />
-          <text x="600" y="256" fontSize="44" fontWeight="600" letterSpacing="-1.5" fill="currentColor">
+          <text x="600" y="256" fontFamily="Outfit, Inter, sans-serif" fontSize="46" fontWeight="700" letterSpacing="-1" fill="currentColor">
             nsemble
           </text>
         </svg>

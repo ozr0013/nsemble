@@ -31,7 +31,7 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
         <nav className="glass no-drag flex items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5">
           <button onClick={() => navigate("/")} className="flex items-center gap-2 pr-2 text-left">
             <LogoMark className="h-[18px] w-[18px] text-app-accent" />
-            <span className="text-[15px] font-semibold leading-none tracking-tight">nsemble</span>
+            <span className="font-brand text-[16px] font-bold leading-none tracking-[-0.02em]">nsemble</span>
           </button>
           {user ? (
             <>

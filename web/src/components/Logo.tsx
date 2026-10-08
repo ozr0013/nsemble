@@ -14,7 +14,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
   return (
     <span className={`inline-flex items-center gap-2 text-landing-ink ${className}`}>
       <LogoMark className="h-7 w-7 text-landing-accent" />
-      <span className="font-sans text-[19px] font-bold leading-none tracking-tight">nsemble</span>
+      <span className="font-brand text-[20px] font-bold leading-none tracking-[-0.02em]">nsemble</span>
     </span>
   );
 }
