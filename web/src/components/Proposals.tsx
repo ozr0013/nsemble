@@ -95,7 +95,7 @@ export default function Proposals({
             {settled.map((p) => (
               <li key={p.id} className="flex items-baseline justify-between gap-3 py-1 text-[12px]">
                 <span className="truncate text-app-muted">{p.title}</span>
-                <span className={`shrink-0 font-mono text-[10.5px] ${p.status === "approved" ? "text-app-accent" : "text-red-400"}`}>
+                <span className={`shrink-0 font-mono text-[10.5px] ${p.status === "approved" ? "text-app-accent" : "text-app-faint"}`}>
                   {p.status}{p.decidedBy ? ` · ${p.decidedBy.name}` : ""}
                 </span>
               </li>

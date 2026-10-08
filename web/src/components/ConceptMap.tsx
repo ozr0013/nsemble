@@ -159,12 +159,11 @@ export default function ConceptMap() {
 
           {/* centre node */}
           <rect x="440" y="180" width="440" height="120" rx="22" fill="rgba(18,20,18,.88)" stroke="rgba(255,255,255,.22)" />
-          <g transform="translate(528 214) scale(0.096)" fill="none" stroke="#5aa87c" strokeWidth="108" strokeLinecap="round">
-            <path d="M95 190v225" />
-            <path d="M445 150v200" />
-            <path d="M240 95l80 190" />
-            <path d="M250 300l90 160" />
-          </g>
+          <path
+            transform="translate(530 215) scale(0.13)"
+            fill="#ff6b47"
+            d="M0 352V115A115 115 0 0 1 115 0C155 0 175 15 193 35L225 80C173 90 115 132 115 217V237A115 115 0 0 1 0 352ZM225 80C323 99 392 147 392 237V383C293 377 225 317 225 247Z"
+          />
           <text x="600" y="256" fontSize="44" fontWeight="600" letterSpacing="-1.5" fill="currentColor">
             nsemble
           </text>

@@ -405,7 +405,7 @@ function ApproveCard() {
             <b className="font-medium">Omar</b> reviews the diff
           </p>
           <div className="mt-3 flex gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-landing-accent px-3.5 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_16px_rgba(63,156,106,.3)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-landing-accent px-3.5 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_16px_rgba(248,70,35,.3)]">
               <IconCheck className="h-3.5 w-3.5" /> Approve
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[.06] px-3.5 py-1.5 text-[12px] text-night-muted ring-1 ring-white/[.08]">
