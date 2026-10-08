@@ -8,6 +8,8 @@ export default {
         mono: ["'IBM Plex Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
         // Landing-page display face: tight, geometric, set large.
         display: ["Inter", "'IBM Plex Sans'", "ui-sans-serif", "system-ui", "sans-serif"],
+        // The wordmark: Outfit Bold is the closest match to the logo's lettering.
+        brand: ["Outfit", "Inter", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       colors: {
         landing: {

@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8" />
 <title>Connect to nsemble</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@700&display=swap" />
 <style>
   :root { color-scheme: dark; }
   html, body { margin: 0; height: 100%; background: #0d0d0f; color: #ececee; font: 14px/1.5 "IBM Plex Sans", -apple-system, system-ui, sans-serif; }
   main { padding: 36px 32px; -webkit-app-region: drag; }
-  h1 { font: 600 22px/1.2 "IBM Plex Mono", ui-monospace, monospace; margin: 0 0 6px; letter-spacing: -0.01em; }
-  h1 span { color: #ff6b47; }
+  h1 { display: flex; align-items: center; gap: 9px; font: 700 24px/1 "Outfit", -apple-system, system-ui, sans-serif; margin: 0 0 10px; letter-spacing: -0.02em; }
+  h1 svg { width: 22px; height: 22px; color: #ff6b47; }
   p { margin: 0 0 18px; color: #a1a1a9; }
   label { display: block; font-family: ui-monospace, monospace; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #6c6c75; margin-bottom: 6px; }
   input, button { -webkit-app-region: no-drag; font: inherit; }
@@ -25,7 +26,7 @@
 </head>
 <body>
 <main>
-  <h1><span>*</span> nsemble</h1>
+  <h1><svg viewBox="0 -4.5 392 392" aria-hidden="true"><path fill="currentColor" d="M0 352V115A115 115 0 0 1 115 0C155 0 175 15 193 35L225 80C173 90 115 132 115 217V237A115 115 0 0 1 0 352ZM225 80C323 99 392 147 392 237V383C293 377 225 317 225 247Z"/></svg>nsemble</h1>
   <p>Where does your team's server run?</p>
   <label for="url">Server URL</label>
   <input id="url" placeholder="http://192.168.1.20:4000" autofocus spellcheck="false" />

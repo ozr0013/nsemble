@@ -179,7 +179,7 @@ function Nav() {
       <nav className="glass pointer-events-auto flex items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5">
         <a href="#top" className="mr-2 flex items-center gap-2" onClick={() => setOpen(false)}>
           <LogoMark className="h-[22px] w-[22px] text-landing-accent-light" />
-          <span className="text-[17px] font-semibold tracking-tight text-night-text">nsemble</span>
+          <span className="font-brand text-[18px] font-bold leading-none tracking-[-0.02em] text-night-text">nsemble</span>
         </a>
         <div className="hidden items-center md:flex">
           {NAV.map((l) => (
