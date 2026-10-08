@@ -1,0 +1,216 @@
+\documentclass[11pt,letterpaper]{article}
+
+% ---------- Page and fonts ----------
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathpazo}            % Palatino body text
+\usepackage[scaled=0.92]{helvet} % Helvetica for headings
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parskip}{0.55em}
+\setlength{\parindent}{0pt}
+\linespread{1.08}
+
+% ---------- Brand ----------
+\definecolor{accent}{HTML}{F84925}
+\definecolor{ink}{HTML}{111111}
+\definecolor{muted}{HTML}{6B6B6B}
+\definecolor{rule}{HTML}{DDDDDD}
+\newcommand{\product}{nsemble}
+
+% ---------- Headings ----------
+\titleformat{\section}
+  {\sffamily\bfseries\Large\color{ink}}
+  {\color{accent}\thesection}{0.7em}{}
+\titleformat{\subsection}
+  {\sffamily\bfseries\large\color{ink}}
+  {\color{accent}\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}
+  {\sffamily\bfseries\normalsize\color{ink}}{}{0em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.9em}
+\titlespacing*{\subsection}{0pt}{1.2em}{0.4em}
+\titlespacing*{\subsubsection}{0pt}{0.9em}{0.2em}
+
+\newcommand{\term}[1]{\textsf{\textbf{#1.}}\ }
+
+% ---------- Header and footer ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[L]{\sffamily\small\color{muted}\product{} \textbar{} Design Document}
+\fancyhead[R]{\sffamily\small\color{muted}CS 4000 \textbar{} Version 1.0}
+\fancyfoot[C]{\sffamily\small\color{muted}\thepage}
+
+\setlist[itemize]{leftmargin=1.4em, itemsep=0.25em, topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.6em, itemsep=0.25em, topsep=0.3em}
+
+\begin{document}
+
+% =====================================================
+% Cover page
+% =====================================================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \vspace*{1.2in}
+  \begin{center}
+    \includegraphics[width=0.62\textwidth]{logo.png}\\[0.9in]
+    {\sffamily\bfseries\fontsize{30}{36}\selectfont\color{ink} Design Document\par}
+    \vspace{0.6em}
+    {\sffamily\Large\color{muted} Abstract, Executive Summary, and Background\par}
+    \vspace{0.35in}
+    {\color{accent}\rule{0.18\textwidth}{2pt}}\\[0.45in]
+    {\sffamily\large\color{ink}
+      \begin{tabular}{r@{\hspace{1.2em}}l}
+        \textcolor{muted}{Project} & \product{} \\[0.35em]
+        \textcolor{muted}{Team} & Archer Fox, Omar Rizwan, \\
+                                 & Luke Skinner, Mason Buchanan \\[0.35em]
+        \textcolor{muted}{Course} & CS 4000, Senior Project, Fall 2026 \\[0.35em]
+        \textcolor{muted}{Date} & October 7, 2026 \\[0.35em]
+        \textcolor{muted}{Version} & 1.0 \\
+      \end{tabular}\par}
+    \vfill
+    {\sffamily\small\color{muted} Kahlert School of Computing, University of Utah\par}
+  \end{center}
+\end{titlepage}
+
+% =====================================================
+% Abstract
+% =====================================================
+\setcounter{page}{2}
+\section*{Abstract}
+\addcontentsline{toc}{section}{Abstract}
+
+Every developer now has an AI agent. No team has a way to work with all of them at once. Tools like Claude Code and Gemini CLI can take on real programming tasks, but they were built for a single user in a single terminal. Put four developers and four agents on the same codebase and things break down fast: duplicated work, colliding changes, and nobody is sure which agent did what. \product{} is the multiplayer layer for AI-assisted development. Each developer plugs in the agent they already use, and the whole team gets one live view of every agent in play: what it's working on, how far along it is, and who it answers to. Teams split work across agents without stepping on each other, and every change is traced back to the agent and the person behind it. \product{} is built for small, fast-moving software teams, from student project groups and hackathon crews to early-stage startups. What makes it different is that it's vendor neutral, so teams keep the tools they love, and it turns agent activity from a private chat into shared team context.
+
+\vspace{1.5em}
+\tableofcontents
+
+\newpage
+% =====================================================
+% 6 Executive Summary
+% =====================================================
+\setcounter{section}{5}
+\section{Executive Summary}
+
+AI coding agents are rapidly changing how software developers write, debug, and maintain code. Tools such as Claude Code, Gemini CLI, and other AI-powered development assistants allow developers to delegate complex programming tasks to AI agents. However, these tools are primarily designed for individual use, creating challenges when multiple developers and their agents work on the same project. While traditional collaboration tools like Git and GitHub help teams manage code changes, they provide limited visibility into what AI agents are actively working on. This can result in duplicated effort, conflicting changes, unnecessary merge conflicts, and reduced team productivity.
+
+\product{} aims to address this problem by introducing a collaborative environment where developers and their AI coding agents can work together within a shared workspace. Rather than treating each AI agent as an isolated assistant, \product{} seeks to make agent activity visible to the entire development team, allowing members to coordinate tasks, monitor progress, and understand what other agents are doing.
+
+The primary goal of \product{} is to bring the collaborative experience of traditional software development into AI-assisted programming. The platform is intended to support small and medium-sized engineering teams where developers may use different AI coding agents while contributing to the same codebase.
+
+The proposed system will focus on several key capabilities:
+
+\begin{itemize}
+  \item \term{Shared Agent Visibility} Allow team members to see which AI agents are active, what tasks they are working on, and their current progress.
+  \item \term{Collaborative Task Coordination} Help developers organize and distribute tasks among multiple agents to reduce duplicated work and conflicting changes.
+  \item \term{Multi-Agent Support} Provide a collaborative environment that accommodates developers using different AI coding tools rather than requiring everyone to adopt a single provider.
+  \item \term{Shared Development Context} Enable developers to better understand the decisions, activities, and progress of other team members' AI agents.
+  \item \term{Improved Team Awareness} Provide a centralized view of ongoing AI-assisted development activities, making it easier for team members to coordinate their work.
+\end{itemize}
+
+What distinguishes \product{} from existing AI coding tools is its focus on collaboration between developers who use AI agents, rather than simply improving the capabilities of an individual agent. Current development workflows often require developers to manually communicate what their agents are doing through messages, meetings, or shared transcripts. \product{} aims to reduce this communication overhead by providing a shared environment where agent activity and task progress can be understood without constantly switching between tools.
+
+The project also recognizes that developers have different preferences regarding AI coding assistants. Instead of attempting to replace existing agents, \product{} is intended to complement them by providing a collaboration layer that connects their workflows. This approach would allow teams to continue using familiar tools while gaining greater visibility into their collective development process.
+
+Our team plans to develop and evaluate a working prototype that demonstrates how multiple developers and AI coding agents can coordinate their activities within a shared software project. An important part of development will involve investigating how existing coding agents expose their activity, determining how that information can be shared, and designing an interface that presents it clearly to other team members.
+
+Ultimately, \product{} aims to make AI-assisted software development more collaborative, organized, and efficient. As coding agents become increasingly capable of completing larger development tasks independently, the need for coordination between those agents will become more important. \product{} seeks to address this emerging challenge by helping software teams move from isolated AI-assisted workflows toward a shared, collaborative development experience.
+
+\newpage
+% =====================================================
+% 7 Background
+% =====================================================
+\section{Background}
+
+\subsection{Problem and Solution Space}
+
+Software teams now routinely delegate work to AI coding agents; however, the interaction model is still single player. A developer prompts an agent in their terminal, IDE, or chat window, and teammates only see the output code. In conversations with developers and other students, we have heard similar comments: agents are a powerful new tool for team development, but they remain something people use almost entirely alone, and collaborating with agents today means sharing read-only transcripts that others cannot act on. On a small team this can lead to duplicated effort and frequent merge conflicts when two developers' agents unknowingly try to finish the same task. The problem only grows as agents improve and take on more and more complex tasks.
+
+\product{}'s target environment is small to mid-sized engineering teams working within a shared codebase, where each member uses their own preferred agent, such as Claude, Gemini, or Grok.
+
+\subsubsection{Existing Approaches}
+
+\begin{itemize}
+  \item \term{Agent dashboards} The most popular dashboard is GitHub's Agent HQ, which lets developers work with their own agents from one consolidated dashboard, automatically assigning issues to agents that submit pull requests for user review. This addresses vendor choice, but the extent of the collaboration is still one agent per task, ending in a single pull request. Teammates supervise agents rather than working within one session.
+  \item \term{Single-vendor agents} Claude Code's agent teams coordinate multiple concurrent sessions through a shared task list and inter-agent conversations. This is similar to our project's master agent, but every worker is limited to a Claude session, and because the teammates are not isolated in worktrees, users must partition the work manually so each agent owns different files. It is also focused on a single user, not a shared workspace for a team.
+  \item \term{Multiplayer agent workspaces} Several startups target this category. One example is Superconductor, which runs Claude, Codex, and other agents in the cloud and makes any session joinable by anyone on the team. However, it runs its own agent harness rather than using the agents users already pay for.
+  \item \term{Collaborative editors with agents} Zed is currently our closest competitor. It allows users to run Claude, Codex, and multiple other agents inside the editor in parallel, and its versioning system records every operation between individual commits, allowing multiple people and agents to edit the same files. This was released as a project called Delta, a multiplayer workspace where developers and agents share live threads, with code changes linked to the natural language prompts that produced them.
+\end{itemize}
+
+\begin{table}[h]
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabularx}{\textwidth}{@{}>{\sffamily\bfseries}p{0.2\textwidth}X X@{}}
+    \toprule
+    \textsf{\textbf{Approach}} & \textsf{\textbf{What it solves}} & \textsf{\textbf{What remains open}} \\
+    \midrule
+    GitHub Agent HQ & Vendor choice in one dashboard & One agent per task; teammates supervise rather than share a session \\
+    Claude Code agent teams & Coordination of several concurrent agents & Single vendor, single user; work must be partitioned by hand \\
+    Superconductor & Shareable, joinable cross-vendor sessions & Runs its own harness instead of agents users already pay for \\
+    Zed (Delta) & Concurrent editing and operation-level history & No single live session where several people and vendors pursue one goal \\
+    \midrule
+    \color{accent}\product{} & \multicolumn{2}{p{0.74\textwidth}}{Several people and several multi-vendor agents pursuing one goal in a single live session} \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Summary of existing approaches and the gap \product{} targets.}
+\end{table}
+
+\subsubsection{How \product{} Differs}
+Agent HQ and Cursor both solve vendor choice but keep agents in separate lanes. Claude Code agent teams coordinate multiple agents, but all within the same vendor for a single developer. Zed solves concurrent editing and operation-level history, and Superconductor makes cross-vendor sessions shareable. However, none of them target several people and several multi-vendor agents pursuing one goal in a single live session. We plan to do this through four mechanisms:
+
+\begin{enumerate}
+  \item a \textbf{master agent} that arbitrates turn taking for the agents;
+  \item a \textbf{single ordered event log} that spans across vendors;
+  \item \textbf{interruption logic} that lets any member pause and redirect agents without restarting them; and
+  \item a \textbf{shadow workspace} where agent changes are staged before reaching the live workspace teammates depend on.
+\end{enumerate}
+
+\subsection{Users and Stakeholders}
+
+\product{}'s primary users are developers on small engineering teams who already have a preferred AI coding agent. They are highly technical, comfortable using Git and agent CLIs, and each pay for their own agent. They need to both see and build on teammates' work. Team leads additionally need visibility across all agents and the ability to resolve conflicts between them. Agent vendors such as Anthropic, OpenAI, and Google are key stakeholders, since \product{} depends on their APIs and on what control over running agents they expose. Our project's first users will be our own four-person team.
+
+\subsection{Technologies and Technical Dependencies}
+
+\product{} is a desktop application built with Electron, using TypeScript and React for the interface. We will use a FastAPI backend communicating over WebSockets for live updates. Electron allows us to launch agents such as Claude Code or Codex locally on each member's machine, while sharing a session through the backend. Concurrent edits from humans and agents are merged using Yjs, a CRDT library that resolves simultaneous changes without locking. Every proposal, edit, and tool call will be appended to an ordered event log in PostgreSQL, allowing anyone to see how the workspace reached its current state.
+
+Agents will attach through custom Model Context Protocol (MCP) servers. Because all of the major providers support MCP, we will have a single set of tools for reading the workspace, checking for instructions, and proposing edits. The master agent will run on Claude Opus.
+
+\subsection{Data, APIs, Services, and External Resources}
+
+\term{Agent vendors} \product{} does not provide coding agents; members instead attach their own Claude, Codex, or Gemini agents through our MCP servers. The main risk is that vendors control how their agents behave and may change their CLIs or MCP behavior without notice.
+
+\term{Master agent} Unlike members' agents, the master agent runs on a hosted Claude model through Anthropic's API, so its usage is paid by the project rather than by individual members. The main constraints are API cost and rate limits, which we will keep predictable by capping how often the master agent runs.
+
+\subsection{Software, Hardware, and Deployment Requirements}
+
+\product{} is a pure software project and needs no specialized hardware. Every part of the system is written in TypeScript on Node.js, including the server, web client, desktop app, and agent bridge. A single laptop can develop, run, and demo the whole system.
+
+\term{Development} Team members need Node.js 22 or newer, npm, and Git, on macOS, Windows, or Linux. One install command sets up the full project, and automated test scripts verify the core features.
+
+\term{Deployment} The backend runs as a single process with a built-in SQLite database, so demos need no separate database server. For demos we host it on Render's free tier. It can also run on any machine on a local network. For production use beyond the capstone, we plan to move to PostgreSQL, and the database layer was designed to make that switch easy.
+
+\term{End users} Team members use \product{} through a web browser or the desktop app for macOS, Windows, and Linux. To connect an agent, each user needs an assistant that supports the Model Context Protocol, such as Claude Code, Cursor, or Codex, along with their own account for it. Because members bring their own agents, the project has no AI costs for member agents.
+
+\term{Hardware} No custom hardware is needed. Optionally, a computer with a GPU can run free open-source models locally through Ollama. A team member already owns a suitable machine.
+
+\term{Known gap} Desktop builds are not yet code-signed, so operating systems show a security warning when users install them. This is fine for class demos but would need to be fixed before a public release.
+
+\subsection{Conclusions and Initial Decisions}
+
+We have each run experiments on multiplayer AI and what is possible. We are able to have one user plug in Claude Code and a separate user plug in Codex, and we achieved communication between the two agents. Open questions remain around file overwrites and avoiding merge conflicts. Our biggest question is whether we can find a consistent way to control this.
+
+Our master agent will be a low to medium effort model such as Haiku or Sonnet. This master agent will facilitate user agents, mitigate conflicts, and manage usage and other metrics. As for architecture, we will host our MVP on Electron with a Python Flask backend. We can later migrate to a Rust desktop framework if desired for performance and latency improvements. We will use DynamoDB to store logs and the user information we need.
+
+\end{document}
