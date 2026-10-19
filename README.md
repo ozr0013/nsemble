@@ -185,9 +185,9 @@ These are deliberate MVP shortcuts, not the intended design:
 
 | Name | Role |
 | --- | --- |
-| Omar Rizwan | TBD |
-| Luke Skinner | TBD |
-| Mason Buchanon | TBD |
-| Archer Fox | TBD |
+| Omar Rizwan | Cofounder |
+| Luke Skinner | Cofounder |
+| Mason Buchanon | Cofounder |
+| Archer Fox | Cofounder |
 
 Course staff: Prof. David Bean, Prof. Wang, and the CS 4000 TAs.
