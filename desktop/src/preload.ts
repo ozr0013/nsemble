@@ -31,6 +31,25 @@ contextBridge.exposeInMainWorld("nsemble", {
     models: (provider: string) => ipcRenderer.invoke("llm:models", provider) as Promise<string[]>,
     complete: (req: unknown) => ipcRenderer.invoke("llm:complete", req),
   },
+  codex: {
+    status: () => ipcRenderer.invoke("codex:status"),
+    login: (id?: string) => ipcRenderer.invoke("codex:login", id),
+    cancelLogin: () => ipcRenderer.invoke("codex:cancelLogin"),
+    selectAccount: (id: string) => ipcRenderer.invoke("codex:selectAccount", id),
+    logout: () => ipcRenderer.invoke("codex:logout"),
+    acknowledge: () => ipcRenderer.invoke("codex:acknowledge"),
+    chooseExecutable: () => ipcRenderer.invoke("codex:chooseExecutable"),
+    models: (workspaceId: string) => ipcRenderer.invoke("codex:models", workspaceId),
+    snapshot: (workspaceId: string) => ipcRenderer.invoke("codex:snapshot", workspaceId),
+    run: (workspaceId: string, task: string, model: string) => ipcRenderer.invoke("codex:run", workspaceId, task, model),
+    stop: (workspaceId: string) => ipcRenderer.invoke("codex:stop", workspaceId),
+    newThread: (workspaceId: string) => ipcRenderer.invoke("codex:newThread", workspaceId),
+    onEvent: (callback: (event: unknown) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
+      ipcRenderer.on("codex:event", listener);
+      return () => ipcRenderer.removeListener("codex:event", listener);
+    },
+  },
   connect: {
     test: (url: string) => ipcRenderer.invoke("connect:test", url),
     save: (url: string) => ipcRenderer.invoke("connect:save", url),

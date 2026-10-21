@@ -4,6 +4,8 @@ import http from "node:http";
 import path from "node:path";
 import { TrayController } from "./tray";
 import { complete, listModels, PROVIDERS, type CompleteRequest, type Provider } from "./llm";
+import { ChatGPTAuth } from "./chatgpt-auth";
+import { CodexService, type CodexEvent } from "./codex";
 
 /**
  * nsemble desktop. The renderer is the web app in web/, loaded from the
@@ -123,6 +125,9 @@ let mainWindow: BrowserWindow | null = null;
 let connectWindow: BrowserWindow | null = null;
 let tray: TrayController;
 let serverURL = "";
+let sessionToken: string | null = null;
+let codex: CodexService | undefined;
+let chatgpt: ChatGPTAuth | undefined;
 const state = app as unknown as { quitting?: boolean };
 
 function webPreferences(): Electron.WebPreferences {
@@ -214,6 +219,8 @@ ipcMain.handle("connect:save", async (_e, url: string) => {
   const prev = readConfig();
   writeConfig({ ...(prev ?? {}), serverURL: clean });
   serverURL = clean;
+  sessionToken = null;
+  codex?.close();
   staticServer?.close();
   staticServer = null;
   tray.update({ serverURL, token: null, workspaceId: null, workspaceName: null });
@@ -222,8 +229,90 @@ ipcMain.handle("connect:save", async (_e, url: string) => {
 });
 
 ipcMain.on("session:update", (_e, s: { token?: string | null; workspaceId?: string | null; workspaceName?: string | null }) => {
+  if (s.token !== undefined && s.token !== sessionToken) { codex?.close(); sessionToken = s.token ?? null; }
   tray.update({ serverURL, ...s });
 });
+
+// Codex OAuth credentials have a separate, encrypted store. The general
+// secrets:get bridge cannot read them, and only safe account metadata is sent
+// to the renderer. Fail closed if OS encryption is unavailable.
+function codexPrivate(): { auth?: any; agents?: Record<string, string> } {
+  const file = path.join(app.getPath("userData"), "codex-private.enc");
+  if (!fs.existsSync(file)) return {};
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Unlock your system keychain to connect Codex.");
+  return JSON.parse(safeStorage.decryptString(fs.readFileSync(file)));
+}
+function saveCodexPrivate(value: ReturnType<typeof codexPrivate>) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("System keychain encryption is unavailable. Unlock it and try again.");
+  const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "codex-private.enc");
+  fs.writeFileSync(`${file}.tmp`, safeStorage.encryptString(JSON.stringify(value)), { mode: 0o600 });
+  fs.renameSync(`${file}.tmp`, file);
+}
+function codexExecutable(): string {
+  const name = process.platform === "win32" ? "codex.exe" : "codex";
+  const candidates = [
+    getSetting("codex.executable"), process.env.CODEX_BIN,
+    ...(process.env.PATH ?? "").split(path.delimiter).map((dir) => path.join(dir, name)),
+    path.join(app.getPath("home"), ".local", "bin", name),
+    "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
+  ];
+  for (const file of candidates) if (file) {
+    try { fs.accessSync(file, fs.constants.X_OK); if (fs.statSync(file).isFile()) return file; } catch { /* next */ }
+  }
+  throw new Error("Codex CLI not found. Install it with npm install -g @openai/codex, then restart Ensemble, or choose the Codex executable.");
+}
+function codexEvent(event: CodexEvent) { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("codex:event", event); }
+function codexServices() {
+  if (!chatgpt) {
+    let active = "";
+    chatgpt = new ChatGPTAuth({
+      read: () => codexPrivate().auth ?? null,
+      write: (auth) => saveCodexPrivate({ ...codexPrivate(), auth }),
+      openBrowser: (url) => shell.openExternal(url),
+      changed: (status) => {
+        const next = `${status.activeId ?? ""}:${status.connected}`;
+        if (next !== active) { codex?.close(); active = next; }
+        codexEvent({ type: "auth", status });
+      },
+    });
+    codex = new CodexService({
+      dataDir: path.join(app.getPath("userData"), "codex"),
+      bridgePath: path.join(__dirname, "mcp-bridge.cjs"), nodeExecutable: process.execPath,
+      executable: codexExecutable, auth: chatgpt, context: () => ({ serverURL, token: sessionToken }), event: codexEvent,
+      getSecret: (key) => codexPrivate().agents?.[key] ?? null,
+      setSecret: (key, value) => { const saved = codexPrivate(); saveCodexPrivate({ ...saved, agents: { ...saved.agents, [key]: value } }); },
+    });
+  }
+  return { auth: chatgpt, service: codex! };
+}
+const codexStatus = () => {
+  const { auth } = codexServices();
+  try { codexExecutable(); return { auth: auth.status(), available: true }; }
+  catch (e) { return { auth: auth.status(), available: false, error: (e as Error).message }; }
+};
+function codexIPC(channel: string, handler: (...args: any[]) => unknown) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error("Codex is only available in the workspace window.");
+    return handler(...args);
+  });
+}
+codexIPC("codex:status", codexStatus);
+codexIPC("codex:login", async (id?: string) => { codexExecutable(); await codexServices().auth.login(id); return codexStatus(); });
+codexIPC("codex:cancelLogin", () => { codexServices().auth.cancel(); return codexStatus(); });
+codexIPC("codex:selectAccount", async (id: string) => { await codexServices().auth.select(id); return codexStatus(); });
+codexIPC("codex:logout", async () => { codex?.close(); await codexServices().auth.logout(); return codexStatus(); });
+codexIPC("codex:acknowledge", () => { codexServices().auth.acknowledge(); return codexStatus(); });
+codexIPC("codex:chooseExecutable", async () => {
+  const result = await dialog.showOpenDialog(mainWindow!, { title: "Choose the Codex executable", properties: ["openFile"] });
+  if (!result.canceled && result.filePaths[0]) { codex?.close(); setSetting("codex.executable", result.filePaths[0]); }
+  return codexStatus();
+});
+codexIPC("codex:models", (workspaceId: string) => codexServices().service.models(workspaceId));
+codexIPC("codex:snapshot", (workspaceId: string) => codexServices().service.snapshot(workspaceId));
+codexIPC("codex:run", (workspaceId: string, task: string, model: string) => codexServices().service.run(workspaceId, task, model));
+codexIPC("codex:stop", (workspaceId: string) => codexServices().service.stop(workspaceId));
+codexIPC("codex:newThread", (workspaceId: string) => codexServices().service.newThread(workspaceId));
 
 ipcMain.handle("secrets:get", (_e, key: string) => getSecret(String(key)));
 ipcMain.handle("secrets:set", (_e, key: string, value: string | null) => setSecret(String(key), value));
@@ -300,5 +389,5 @@ app.whenReady().then(async () => {
 });
 
 app.on("activate", () => focusMain());
-app.on("before-quit", () => { state.quitting = true; });
+app.on("before-quit", () => { state.quitting = true; codex?.close(); chatgpt?.cancel(); });
 app.on("window-all-closed", () => { if (!isMac) app.quit(); });

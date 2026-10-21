@@ -37,6 +37,35 @@ npm run dev -w desktop            # loads http://localhost:5173
 
 Set `NSEMBLE_SERVER_URL` to skip the connect window, for example in a script.
 
+## Connect Codex
+
+Open a workspace → **Console → Codex → Continue with ChatGPT**. Finish the
+browser sign-in and allow ChatGPT plan usage, then return to Ensemble, pick
+a model, and send a task. No provider API key or manual MCP configuration is
+needed. The original OpenAI, Grok, Claude, and Ollama controls remain under
+**Console → Model API**.
+
+The Codex CLI must be installed locally (`npm install -g @openai/codex`). If
+Ensemble cannot find it, setup lets you choose its executable. `CODEX_BIN`
+can also specify an absolute executable path before launching the desktop app.
+
+Each conversation is isolated by Ensemble server, user, workspace, and ChatGPT
+registration. Follow-ups retain the Codex thread; **New chat** starts another
+conversation. Codex automatically gets its own workspace agent with read and
+propose scopes and the six bundled Ensemble MCP tools. Document changes still
+wait for human approval. This console does not grant local repository writes.
+
+OAuth tokens and workspace-agent credentials are encrypted with Electron
+safeStorage in a separate local store and are never returned through renderer
+IPC. The app uses OpenAI's documented public-client ChatGPT-plan sign-in flow
+for local/open-source apps. Paid or remotely hosted distribution requires
+OpenAI's corresponding partner access. Usage is subject to the account's plan
+limits; **Manage usage** opens ChatGPT settings.
+
+Validation: `npm test -w desktop` uses mock OAuth and model endpoints. To check
+an installed Codex CLI and the bundled MCP bridge without starting a model
+turn, run `node desktop/tests/real-codex-check.cjs` from the repository root.
+
 ## Package it
 
 ```sh
