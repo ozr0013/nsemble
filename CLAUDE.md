@@ -47,7 +47,7 @@ Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN de
 | `mcp/` | The "bring your own agent" bridge. `tools.ts` defines the six `wam_*` tools; `index.ts` serves them over stdio and `http.ts` over Streamable HTTP (`/mcp/<token>`). |
 | `coordinator/` | Long-running "master agent" that polls the event log and proposes plans. Engines: `api` (in-process MCP + `desktop/src/llm.ts`) or `claude-code` (`claude -p` with the stdio bridge). |
 | `desktop/` | Electron shell around the web app: tray approvals, notifications, agent console. `llm.ts` is the multi-provider model client (OpenAI, xAI, Anthropic, Ollama). |
-| `mcp/mac/` | Native SwiftUI Mac client (xcodegen `project.yml`). Moved from `mac/` and not yet committed. |
+| `mac/` | Native SwiftUI Mac client (xcodegen `project.yml`). Talks to the same human and agent APIs as the web app. |
 | `cli/` | Go + Cobra + Bubble Tea terminal client in the style of Claude Code: connect to a session, set up an agent, send prompts. A UI frontend over a placeholder API for now. See `cli/README.md`. |
 | `scripts/` | Smoke, CRDT, and MCP check scripts; Windows helpers. |
 | `docs/` | Design document (LaTeX) and `WINDOWS_SERVER.md`. |
