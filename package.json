@@ -21,7 +21,9 @@
     "start": "npm run start -w server",
     "smoke": "node scripts/smoke.mjs",
     "desktop": "npm run dev -w desktop",
-    "coordinator": "npm run start -w coordinator"
+    "coordinator": "npm run start -w coordinator",
+    "cli": "cd cli && go run ./cmd/nsemble",
+    "cli:stub": "cd cli && go run ./cmd/nsemble-stub"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

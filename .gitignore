@@ -16,3 +16,7 @@ mac/nsemble.xcodeproj/xcuserdata/
 desktop/dist/
 desktop/release/
 coordinator/.state/
+cli/bin/
+cli/*.exe
+cli/nsemble
+cli/nsemble-stub
