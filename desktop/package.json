@@ -5,7 +5,8 @@
   "description": "nsemble desktop: the web workspace in an Electron shell with tray approvals, notifications, and an agent console.",
   "main": "dist/main.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && esbuild mcp-entry.ts --bundle --platform=node --format=cjs --outfile=dist/mcp-bridge.cjs",
+    "test": "npm run build && node --test tests/*.test.cjs",
     "start": "npm run build && electron .",
     "dev": "npm run build && NSEMBLE_DEV_URL=http://localhost:5173 electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -13,9 +14,12 @@
     "dist:win": "npm run build && electron-builder --win"
   },
   "dependencies": {
+    "jsonwebtoken": "^9.0.2",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.7",
+    "esbuild": "^0.28.2",
     "@types/node": "^22.10.5",
     "@types/ws": "^8.5.13",
     "electron": "^33.0.0",

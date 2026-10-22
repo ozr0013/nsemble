@@ -2,13 +2,29 @@ import { useEffect, useRef, useState } from "react";
 import { api, type AgentInfo } from "../lib/api";
 import { desktop, isDesktop } from "../lib/desktop";
 import { PROVIDERS, runAgent, type ConsoleItem, type Provider } from "../lib/agent";
+import CodexConsole from "./CodexConsole";
+
+export default function AgentConsole(props: { workspaceId: string; meName: string; agents: AgentInfo[]; onChanged: () => void }) {
+  const [engine, setEngine] = useState("codex");
+  useEffect(() => { void desktop?.settings.get("console.engine").then((value) => { if (value === "api") setEngine(value); }); }, []);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-1 border-b border-white/[.06] px-3 py-2" role="tablist" aria-label="Agent connection">
+        {[{ id: "codex", label: "Codex" }, { id: "api", label: "Model API" }].map((option) => (
+          <button key={option.id} role="tab" aria-selected={engine === option.id} className={engine === option.id ? "btn-quiet py-1 text-app-text" : "btn-link px-3 py-1"} onClick={() => { setEngine(option.id); void desktop?.settings.set("console.engine", option.id); }}>{option.label}</button>
+        ))}
+      </div>
+      {engine === "codex" ? <CodexConsole workspaceId={props.workspaceId} onChanged={props.onChanged} /> : <ModelConsole {...props} />}
+    </div>
+  );
+}
 
 /**
  * Run a model as an nsemble agent from the desktop app. It attaches to the
  * workspace as its own agent (read + propose), so every tool call is
  * attributed and every write waits for a human.
  */
-export default function AgentConsole({
+function ModelConsole({
   workspaceId,
   meName,
   agents,
