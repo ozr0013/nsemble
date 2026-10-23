@@ -115,7 +115,7 @@ for the server if it starts first. See [`coordinator/README.md`](../coordinator/
 | `HOST` | all interfaces | set to `127.0.0.1` to keep it local only |
 | `JWT_SECRET` | generated | session signing; change it and everyone signs in again |
 | `WEB_ORIGIN` | `http://localhost:5173` | comma-separated browser origins allowed to call the API, for example `http://192.168.1.20:4000,https://web-ten-rho-95.vercel.app` |
-| `DATABASE_FILE` | `wam.db` in the repo root | move it to a backed-up folder |
+| `DATABASE_URL` | none, required | Postgres connection string, for example the pooled one from Neon |
 
 The web UI served from this process needs no `WEB_ORIGIN` entry; it is the same
 origin. Add the Vercel URL only if you want that hosted UI to talk to this

@@ -10,6 +10,7 @@ import { agentFromToken, isMember, readToken } from "./auth.js";
 import { getRoom, flush, type Room } from "./ydocs.js";
 import { subscribe, publish } from "./bus.js";
 import { recentEvents } from "./events.js";
+import { clientFrom, closeUserSession, openUserSession, type Client } from "./sessions.js";
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -68,8 +69,9 @@ export function attachRealtime(server: Server) {
           void handleDoc(ws, workspaceId, docKey);
         });
       } else if (url.pathname === "/ws/events") {
+        const client = clientFrom(req.headers["user-agent"], url.searchParams.get("client"));
         eventWss.handleUpgrade(req, socket, head, (ws) => {
-          handleEvents(ws, workspaceId, who);
+          handleEvents(ws, workspaceId, who, client);
         });
       } else {
         socket.destroy();
@@ -166,11 +168,17 @@ const presence = new Map<string, Map<string, { kind: string; id: string; name: s
 function handleEvents(
   ws: WebSocket,
   workspaceId: string,
-  who: { kind: "user" | "agent"; id: string; name: string }
+  who: { kind: "user" | "agent"; id: string; name: string },
+  client: Client
 ) {
   const connId = `${who.kind}:${who.id}:${Math.random().toString(36).slice(2, 8)}`;
   if (!presence.has(workspaceId)) presence.set(workspaceId, new Map());
   presence.get(workspaceId)!.set(connId, who);
+
+  // A human's open events socket is their session. Agents are tracked per
+  // HTTP call instead (see touchAgentSession).
+  const sessionId =
+    who.kind === "user" ? openUserSession(who.id, workspaceId, client) : Promise.resolve(null);
 
   const broadcastPresence = () =>
     publish({
@@ -189,10 +197,14 @@ function handleEvents(
     broadcastPresence();
   });
 
+  let closed = false;
   const cleanup = () => {
+    if (closed) return; // "error" is followed by "close"
+    closed = true;
     unsubscribe();
     presence.get(workspaceId)?.delete(connId);
     broadcastPresence();
+    void sessionId.then(closeUserSession);
   };
   ws.on("close", cleanup);
   ws.on("error", cleanup);

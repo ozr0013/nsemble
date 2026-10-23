@@ -21,7 +21,10 @@ export default function Agents({
   const [name, setName] = useState("");
   const [canWrite, setCanWrite] = useState(false);
   const [issued, setIssued] = useState<string | null>(null);
+  // Who the shown token belongs to, and when, so the box can watch for its first call.
+  const [issuedFor, setIssuedFor] = useState<{ name: string; at: number } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [, tick] = useState(0);
 
   // "active now" ages out without a server event.
@@ -34,8 +37,16 @@ export default function Agents({
     e.preventDefault();
     if (!name.trim()) return;
     const scopes = canWrite ? ["read", "propose", "write"] : ["read", "propose"];
-    const { token } = await api.createAgent(workspaceId, name.trim(), scopes);
+    setError(null);
+    let token: string;
+    try {
+      ({ token } = await api.createAgent(workspaceId, name.trim(), scopes));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
     setIssued(token);
+    setIssuedFor({ name: name.trim(), at: Date.now() });
     setName("");
     setAdding(false);
     onChanged();
@@ -52,7 +63,11 @@ export default function Agents({
   const lastAction = (a: AgentInfo) => [...events].reverse().find((e) => e.actor.kind === "agent" && e.actor.id === a.id);
   const serverURL = desktop?.serverURL ?? (typeof location !== "undefined" ? location.origin : "http://localhost:4000");
   const mcpCommand = (token: string) =>
-    `claude mcp add nsemble -e WAM_AGENT_TOKEN=${token} -e WAM_URL=${serverURL} -- npx tsx /path/to/WAM/mcp/src/index.ts`;
+    `claude mcp add nsemble -e WAM_AGENT_TOKEN=${token} -e WAM_URL=${serverURL} -- npx tsx <path-to-nsemble>/mcp/src/index.ts`;
+  // Names aren't unique, so only a call made after this token was issued counts.
+  const connected =
+    issuedFor !== null &&
+    agents.some((a) => a.name === issuedFor.name && a.lastSeenAt !== null && new Date(a.lastSeenAt).getTime() >= issuedFor.at - 5_000);
 
   return (
     <Panel
@@ -69,6 +84,7 @@ export default function Agents({
             allow direct writes (skips the gate)
           </label>
           <button className="btn-go" disabled={!name.trim()}>Create token</button>
+          {error && <p className="text-[12px] text-red-300">Couldn't create the token: {error}</p>}
         </form>
       )}
 
@@ -76,11 +92,16 @@ export default function Agents({
         <div className="mb-2 rounded-lg bg-app-accent/10 p-2.5 ring-1 ring-app-accent/30">
           <p className="label text-app-accent">Token · shown once</p>
           <code className="mt-1 block break-all font-mono text-[11px] text-app-text">{issued}</code>
+          <p className="label mt-2 text-app-muted">Command · replace &lt;path-to-nsemble&gt; with your clone</p>
+          <code className="mt-1 block break-all font-mono text-[10.5px] text-app-faint">{mcpCommand(issued)}</code>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(issued)}>Copy token</button>
             <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(mcpCommand(issued))}>Copy `claude mcp add`</button>
-            <button className="btn-link" onClick={() => setIssued(null)}>dismiss</button>
+            <button className="btn-link" onClick={() => { setIssued(null); setIssuedFor(null); }}>dismiss</button>
           </div>
+          <p className={`mt-2 text-[12px] ${connected ? "text-app-accent" : "text-app-muted"}`}>
+            {connected ? "Connected ✓" : "Waiting for first connection…"}
+          </p>
         </div>
       )}
 

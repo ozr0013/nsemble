@@ -1,15 +1,17 @@
 # One-click deploy: https://render.com/deploy?repo=https://github.com/ozr0013/WAM
-# Free tier: the SQLite file lives on ephemeral disk, so the demo data is
-# re-seeded whenever the service starts fresh.
+# Data lives in Postgres (Neon), so it survives restarts. Set DATABASE_URL in
+# the Render dashboard; seed the demo data once with `npm run seed`.
 services:
   - type: web
     name: nsemble
     runtime: node
     plan: free
     buildCommand: npm install && npm run build
-    startCommand: "[ -f wam.db ] || npm run seed; npm start"
+    startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      - key: DATABASE_URL
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: NODE_VERSION
