@@ -111,6 +111,38 @@ The workspace acts as the MCP server and each assistant is a client.
 
 > `WAM` is the internal codename for the codebase, so tool names and environment variables keep the `wam_` prefix.
 
+### OpenCode
+
+OpenCode connects to the same bridge with its own config format. In the
+workspace's **Agents → + attach** panel, create an agent token and expand
+**Connect OpenCode**. Build the bridge with `npm run build -w mcp`, enter the
+absolute path to `mcp/dist/index.js` on the computer running OpenCode, and copy
+the generated config. Merge it into your project's `opencode.json`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "nsemble": {
+      "type": "local",
+      "command": ["node", "/absolute/path/to/ensemble/mcp/dist/index.js"],
+      "enabled": true,
+      "environment": {
+        "WAM_AGENT_TOKEN": "wam_...",
+        "WAM_URL": "http://localhost:4000"
+      }
+    }
+  }
+}
+```
+
+Use the Ensemble server URL reachable from OpenCode. Node.js 22.13+ must be
+available on its PATH. Keep the token-bearing config out of version control.
+Restart OpenCode and ask it to **use nsemble to read the workspace context**.
+The agent shows as active in Ensemble after its first tool call. By default,
+document changes become proposals for human approval. See the
+[OpenCode MCP documentation](https://docs.opencode.ai/docs/mcp-servers/).
+
 ## Architecture
 
 ```

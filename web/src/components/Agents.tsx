@@ -3,6 +3,7 @@ import { api, type AgentInfo, type WamEvent } from "../lib/api";
 import { desktop } from "../lib/desktop";
 import Panel, { clock } from "./Panel";
 import { detail as describe } from "./Timeline";
+import OpenCodeSetup from "./OpenCodeSetup";
 
 /** Attach your own assistant. The token is shown once, at creation. */
 export default function Agents({
@@ -81,6 +82,7 @@ export default function Agents({
             <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(mcpCommand(issued))}>Copy `claude mcp add`</button>
             <button className="btn-link" onClick={() => setIssued(null)}>dismiss</button>
           </div>
+          <OpenCodeSetup key={issued} token={issued} serverURL={serverURL} />
         </div>
       )}
 

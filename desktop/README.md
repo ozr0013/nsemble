@@ -66,6 +66,19 @@ Validation: `npm test -w desktop` uses mock OAuth and model endpoints. To check
 an installed Codex CLI and the bundled MCP bridge without starting a model
 turn, run `node desktop/tests/real-codex-check.cjs` from the repository root.
 
+## Connect OpenCode
+
+Open a workspace → **Console → OpenCode → Connect OpenCode**. The panel
+creates a workspace agent with read + propose permissions and provides the
+OpenCode MCP config. Build the bridge, enter its absolute path, and merge the
+config into your project's `opencode.json`. Restart OpenCode and ask it to
+read the workspace context; the panel confirms when its first tool call arrives.
+
+The desktop app remembers the connection for this server, user, and workspace
+using its local secret store. **Disconnect** revokes the agent token. Tasks
+and model selection happen in OpenCode; shared activity and proposals appear
+in Ensemble.
+
 ## Package it
 
 ```sh

@@ -3,18 +3,19 @@ import { api, type AgentInfo } from "../lib/api";
 import { desktop, isDesktop } from "../lib/desktop";
 import { PROVIDERS, runAgent, type ConsoleItem, type Provider } from "../lib/agent";
 import CodexConsole from "./CodexConsole";
+import OpenCodeConsole from "./OpenCodeConsole";
 
-export default function AgentConsole(props: { workspaceId: string; meName: string; agents: AgentInfo[]; onChanged: () => void }) {
+export default function AgentConsole(props: { workspaceId: string; meId: string; meName: string; agents: AgentInfo[]; onChanged: () => void }) {
   const [engine, setEngine] = useState("codex");
-  useEffect(() => { void desktop?.settings.get("console.engine").then((value) => { if (value === "api") setEngine(value); }); }, []);
+  useEffect(() => { void desktop?.settings.get("console.engine").then((value) => { if (value === "api" || value === "opencode") setEngine(value); }); }, []);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-white/[.06] px-3 py-2" role="tablist" aria-label="Agent connection">
-        {[{ id: "codex", label: "Codex" }, { id: "api", label: "Model API" }].map((option) => (
+        {[{ id: "codex", label: "Codex" }, { id: "opencode", label: "OpenCode" }, { id: "api", label: "Model API" }].map((option) => (
           <button key={option.id} role="tab" aria-selected={engine === option.id} className={engine === option.id ? "btn-quiet py-1 text-app-text" : "btn-link px-3 py-1"} onClick={() => { setEngine(option.id); void desktop?.settings.set("console.engine", option.id); }}>{option.label}</button>
         ))}
       </div>
-      {engine === "codex" ? <CodexConsole workspaceId={props.workspaceId} onChanged={props.onChanged} /> : <ModelConsole {...props} />}
+      {engine === "codex" ? <CodexConsole workspaceId={props.workspaceId} onChanged={props.onChanged} /> : engine === "opencode" ? <OpenCodeConsole key={`${props.workspaceId}:${props.meId}`} {...props} /> : <ModelConsole {...props} />}
     </div>
   );
 }
