@@ -129,7 +129,7 @@ export default function Agents({
                 </span>
               </div>
               <p className="mt-0.5 truncate pl-3.5 font-mono text-[10.5px] text-app-faint">
-                {last ? `${describe(last) || last.type} · ${clock(last.createdAt)}` : a.lastSeenAt ? `last call ${clock(a.lastSeenAt)}` : "token issued, never connected"}
+                {a.tokenPrefix && `${a.tokenPrefix}… · `}{last ? `${describe(last) || last.type} · ${clock(last.createdAt)}` : a.lastSeenAt ? `last call ${clock(a.lastSeenAt)}` : "token issued, never connected"}
               </p>
             </li>
           );

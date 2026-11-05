@@ -1,5 +1,4 @@
 import "./env.js";
-import { randomBytes } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 
 import {
@@ -14,7 +13,7 @@ import {
   users,
   workspaces,
 } from "./db/index.js";
-import { hashPassword } from "./lib/auth.js";
+import { hashPassword, issueAgentToken } from "./lib/auth.js";
 import { appendEvent } from "./lib/events.js";
 
 /**
@@ -61,10 +60,11 @@ async function main() {
     updatedAt: now(),
   });
 
+  const { token, ...stored } = issueAgentToken();
   const agent = {
     id: newId(),
     name: "Omar's Claude",
-    token: `wam_${randomBytes(24).toString("hex")}`,
+    ...stored,
     ownerId: omar.id,
     workspaceId: workspace.id,
     scopes: "read,propose",
@@ -88,8 +88,8 @@ async function main() {
   console.log("  sign in     omar@wam.dev / password123");
   console.log("              hernan@wam.dev / password123");
   console.log(`  workspace   ${workspace.id}`);
-  console.log(`  agent token ${agent.token}\n`);
-  console.log(`  Attach that agent:  WAM_AGENT_TOKEN=${agent.token} npm run start -w mcp\n`);
+  console.log(`  agent token ${token}\n`);
+  console.log(`  Attach that agent:  WAM_AGENT_TOKEN=${token} npm run start -w mcp\n`);
 }
 
 main().catch((e) => {

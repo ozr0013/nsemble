@@ -15,6 +15,10 @@
  *   npm start          # in one shell
  *   npm run smoke      # in another
  */
+import dotenv from "dotenv";
+import pg from "pg";
+
+dotenv.config();
 const BASE = process.env.WAM_URL ?? "http://localhost:4000";
 
 let failures = 0;
@@ -91,6 +95,29 @@ const agentToken = agentRes.json.token;
 
 const badAgent = await call("/api/agent/context", { agentToken: "wam_not_a_real_token" });
 check("bogus agent token is rejected", badAgent.status === 401);
+
+const listed = await call(`/api/workspaces/${wsId}`, { token: omarToken });
+check(
+  "the token is never returned again, only its prefix",
+  !JSON.stringify(listed.json).includes(agentToken) &&
+    listed.json.workspace?.agents?.[0]?.tokenPrefix === agentToken.slice(0, 8)
+);
+
+// Reads the database directly, so it needs the same DATABASE_URL as the server.
+if (process.env.DATABASE_URL) {
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  const { rows } = await client.query(
+    "SELECT count(*)::int AS n FROM agents WHERE agents::text LIKE '%' || $1 || '%'",
+    [agentToken]
+  );
+  const stored = await client.query("SELECT token_hash FROM agents WHERE token_prefix = $1", [agentToken.slice(0, 8)]);
+  await client.end();
+  check("the raw token appears nowhere in the agents table", rows[0].n === 0);
+  check("the agents table holds a SHA-256 hash of it", /^[0-9a-f]{64}$/.test(stored.rows[0]?.token_hash ?? ""));
+} else {
+  console.log("  skip  raw token check: set DATABASE_URL to run it");
+}
 
 /* 4. the agent orients itself */
 const ctx = await call("/api/agent/context", { agentToken });

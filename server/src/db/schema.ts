@@ -39,13 +39,16 @@ export const memberships = pgTable(
 );
 
 /**
- * An outside assistant a member attached over MCP. `token` is what the MCP
- * server presents; `scopes` bounds what it may do (read | propose | write).
+ * An outside assistant a member attached over MCP. The MCP server presents a
+ * token; only its SHA-256 hash is stored, so a database leak hands out no live
+ * credentials. `tokenPrefix` is the first few characters, to tell tokens apart
+ * in the UI. `scopes` bounds what it may do (read | propose | write).
  */
 export const agents = pgTable("agents", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  token: text("token").notNull().unique(),
+  tokenHash: text("token_hash").notNull().unique(),
+  tokenPrefix: text("token_prefix").notNull().default(""),
   ownerId: text("owner_id").notNull(),
   workspaceId: text("workspace_id").notNull(),
   scopes: text("scopes").notNull().default("read,propose"),
@@ -181,7 +184,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS memberships_user_workspace ON memberships(user
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  token TEXT NOT NULL UNIQUE,
+  token_hash TEXT NOT NULL UNIQUE,
+  token_prefix TEXT NOT NULL DEFAULT '',
   owner_id TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
   scopes TEXT NOT NULL DEFAULT 'read,propose',
@@ -189,6 +193,24 @@ CREATE TABLE IF NOT EXISTS agents (
   revoked_at TEXT,
   created_at TEXT NOT NULL
 );
+-- Databases from before tokens were hashed: hash what is there, so attached
+-- agents keep working, then drop the plaintext column.
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_hash TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_prefix TEXT NOT NULL DEFAULT '';
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'agents' AND column_name = 'token'
+  ) THEN
+    UPDATE agents
+      SET token_hash = encode(sha256(convert_to(token, 'UTF8')), 'hex'), token_prefix = left(token, 8)
+      WHERE token_hash IS NULL;
+    ALTER TABLE agents DROP COLUMN token;
+  END IF;
+END $$;
+ALTER TABLE agents ALTER COLUMN token_hash SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS agents_token_hash ON agents(token_hash);
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,

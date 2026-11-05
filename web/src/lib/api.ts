@@ -7,6 +7,8 @@ export type AgentInfo = {
   name: string;
   ownerId: string;
   scopes: string[];
+  /** The token's first few characters, e.g. `wam_ab12`. The token itself can't be read back. */
+  tokenPrefix?: string;
   lastSeenAt: string | null;
 };
 export type Actor = { kind: "user" | "agent" | "system"; id: string; name: string };

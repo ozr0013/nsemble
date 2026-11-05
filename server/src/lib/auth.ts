@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { and, eq } from "drizzle-orm";
 import jwt from "jsonwebtoken";
@@ -106,8 +107,21 @@ export async function requireOwner(req: Request, res: Response, next: NextFuncti
   next();
 }
 
+/**
+ * The stored form of an agent token. A plain SHA-256 is enough here: unlike a
+ * password, the token is 192 random bits, so there is nothing to brute-force
+ * or look up, and it has to be checked on every call an agent makes.
+ */
+export const hashAgentToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/** A new agent token, and the columns to store for it. Show `token` once; it can't be recovered. */
+export function issueAgentToken() {
+  const token = `wam_${randomBytes(24).toString("hex")}`;
+  return { token, tokenHash: hashAgentToken(token), tokenPrefix: token.slice(0, 8) };
+}
+
 export async function agentFromToken(token: string): Promise<SessionAgent | null> {
-  const rows = await db.select().from(agents).where(eq(agents.token, token)).limit(1);
+  const rows = await db.select().from(agents).where(eq(agents.tokenHash, hashAgentToken(token))).limit(1);
   const agent = rows[0];
   if (!agent || agent.revokedAt) return null;
   return {

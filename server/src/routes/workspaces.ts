@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
 
 import {
   db,
@@ -15,7 +14,7 @@ import {
   users,
   workspaces,
 } from "../db/index.js";
-import { isMember, requireMember, requireOwner, requireUser } from "../lib/auth.js";
+import { isMember, issueAgentToken, requireMember, requireOwner, requireUser } from "../lib/auth.js";
 import { deleteWorkspace } from "../lib/deletion.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
@@ -138,7 +137,14 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
     .where(eq(memberships.workspaceId, workspaceId));
 
   const agentRows = await db
-    .select()
+    .select({
+      id: agents.id,
+      name: agents.name,
+      ownerId: agents.ownerId,
+      scopes: agents.scopes,
+      tokenPrefix: agents.tokenPrefix,
+      lastSeenAt: agents.lastSeenAt,
+    })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), isNull(agents.revokedAt)));
 
@@ -154,6 +160,7 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
         name: a.name,
         ownerId: a.ownerId,
         scopes: a.scopes.split(","),
+        tokenPrefix: a.tokenPrefix,
         lastSeenAt: a.lastSeenAt,
       })),
     },
@@ -345,10 +352,11 @@ workspacesRouter.post("/:workspaceId/agents", requireMember, async (req, res) =>
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "name is required" });
 
+  const { token, ...stored } = issueAgentToken();
   const agent = {
     id: newId(),
     name: parsed.data.name,
-    token: `wam_${randomBytes(24).toString("hex")}`,
+    ...stored,
     ownerId: req.user!.id,
     workspaceId: req.params.workspaceId,
     scopes: parsed.data.scopes.join(","),
@@ -367,10 +375,16 @@ workspacesRouter.post("/:workspaceId/agents", requireMember, async (req, res) =>
     { userId: req.user!.id }
   );
 
-  // The token is returned exactly once, at creation.
+  // The token is returned exactly once, at creation. Only its hash is kept.
   res.json({
-    agent: { id: agent.id, name: agent.name, ownerId: agent.ownerId, scopes: parsed.data.scopes },
-    token: agent.token,
+    agent: {
+      id: agent.id,
+      name: agent.name,
+      ownerId: agent.ownerId,
+      scopes: parsed.data.scopes,
+      tokenPrefix: agent.tokenPrefix,
+    },
+    token,
   });
 });
 
