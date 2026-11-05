@@ -22,6 +22,12 @@ export type Room = {
 };
 
 const rooms = new Map<string, Room>();
+/**
+ * Rooms still being read from the database. Loading is async, so without this
+ * two clients opening a cold doc at once would each build their own Y.Doc, the
+ * second would replace the first, and the first client's edits would be lost.
+ */
+const loading = new Map<string, Promise<Room>>();
 const roomId = (workspaceId: string, key: string) => `${workspaceId}::${key}`;
 
 async function findDoc(workspaceId: string, key: string) {
@@ -33,11 +39,20 @@ async function findDoc(workspaceId: string, key: string) {
   return rows[0] ?? null;
 }
 
-export async function getRoom(workspaceId: string, key = "notes"): Promise<Room> {
+export function getRoom(workspaceId: string, key = "notes"): Promise<Room> {
   const rid = roomId(workspaceId, key);
   const existing = rooms.get(rid);
-  if (existing) return existing;
+  if (existing) return Promise.resolve(existing);
 
+  let load = loading.get(rid);
+  if (!load) {
+    load = loadRoom(workspaceId, key).finally(() => loading.delete(rid));
+    loading.set(rid, load);
+  }
+  return load;
+}
+
+async function loadRoom(workspaceId: string, key: string): Promise<Room> {
   const doc = new Y.Doc();
   const record = await findDoc(workspaceId, key);
 
@@ -49,7 +64,7 @@ export async function getRoom(workspaceId: string, key = "notes"): Promise<Room>
   }
 
   const room: Room = { key, doc, conns: new Set() };
-  rooms.set(rid, room);
+  rooms.set(roomId(workspaceId, key), room);
   doc.on("update", () => scheduleFlush(workspaceId, room));
   return room;
 }
