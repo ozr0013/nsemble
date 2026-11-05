@@ -37,6 +37,8 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | **Live collaborative editing** | Humans and agents edit one Yjs CRDT document without clobbering each other |
 | **Attributed event log** | A gapless, replayable history of who (or which agent) did what |
 | **Master agent panel** | A human edited plan plus a live rollup of pending proposals |
+| **Secret warnings** | Reviewers are warned when a proposal looks like it contains a credential |
+| **Provenance** | Agents can see who wrote each passage, and unreviewed text stays out of what they read by default |
 | **Conflict detection** | Flags when two agents have pending proposals touching the same document |
 | **Mentions and notes** | @mention a teammate or an agent in chat, or leave an agent a note it picks up on its next poll |
 
@@ -204,6 +206,8 @@ document changes become proposals for human approval. See the
 
 **Limits.** Sign-ins are rate limited per IP and per email, and agents per token, so a runaway loop gets 429s rather than filling the log. Text fields, documents and socket frames have size caps. See `server/src/lib/limits.ts`. Set `TRUST_PROXY` behind a proxy, or every client counts as one IP.
 
+**Untrusted content.** One member's agent can put poisoned text in shared state for another's to read, so everything in a workspace is treated as untrusted input. See the [threat model](docs/threat-model.md).
+
 **Concurrent editing.** Human edits and approved agent writes both flow through the same Yjs document, so concurrent changes merge. The server keeps one live `Y.Doc` per document, relays the sync protocol over `/ws/doc`, and persists CRDT state write behind so reconnecting clients resume where they left off. See `server/src/lib/ydocs.ts` and `server/src/lib/realtime.ts`.
 
 **Event log.** Every meaningful action appends an event with a gapless per workspace `seq`, an actor (a member, or an agent plus the member who attached it), and a JSON payload. Replaying from `seq 0` reconstructs how the workspace reached its current state. Sequence numbers are allocated in a transaction holding a per workspace advisory lock, because agents append fast enough to race. See `server/src/lib/events.ts`.
@@ -238,7 +242,7 @@ desktop/       Electron shell: tray approvals, notifications, agent console
 mac/           Native SwiftUI client
 coordinator/   Resident agent that keeps a workspace on one plan
 scripts/       smoke, CRDT, and MCP checks; desktop preview; Windows helpers
-docs/          Design document and Windows server guide
+docs/          Design document, threat model, and Windows server guide
 ```
 
 **Data model:** `users`, `workspaces`, `memberships`, `invites`, `agents`, `events`, `proposals`, `docs`, `sessions`, `activity`, in Postgres. Schema lives in `server/src/db/schema.ts` and is applied at boot. Deleting a workspace or an account goes through `server/src/lib/deletion.ts`; the privacy policy (`/privacy`) describes what is stored and what deletion removes.
@@ -250,7 +254,6 @@ docs/          Design document and Windows server guide
 - [ ] Session replay UI that scrubs through the event log
 - [ ] Multiple documents and real files per workspace
 - [ ] Redis pub/sub for multi node deployment (`server/src/lib/bus.ts` is the seam), which rate limit counters will need too
-- [ ] Secret scanning and prompt injection defenses on content agents retrieve
 - [ ] Hosted deployment
 
 ## Known limitations

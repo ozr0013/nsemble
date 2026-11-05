@@ -31,7 +31,8 @@ export async function decide(
 
   if (decision === "approved") {
     const action = JSON.parse(proposal.action) as DocAction;
-    await applyAction(workspaceId, action);
+    // The agent wrote it; the person only let it through.
+    await applyAction(workspaceId, action, proposal.agentId ? `agent:${proposal.agentId}` : `user:${decider.id}`);
     await appendEvent(
       workspaceId,
       "proposal.approved",
@@ -57,9 +58,12 @@ export async function decide(
   return { ok: true as const };
 }
 
-/** What each trust level lets through without a person. `gated` lets nothing through. */
-export const canAutoApprove = (trust: string, action: DocAction) =>
-  trust === "auto-append" && action.kind === "doc.append";
+/**
+ * What each trust level lets through without a person. `gated` lets nothing
+ * through, and nothing that looks like a secret skips review at any level.
+ */
+export const canAutoApprove = (trust: string, action: DocAction, secrets: string[]) =>
+  trust === "auto-append" && action.kind === "doc.append" && secrets.length === 0;
 
 /**
  * Applies a proposal under its agent's trust level. It leaves the same audit
@@ -80,7 +84,7 @@ export async function autoApprove(
     .update(proposals)
     .set({ status: "approved", decidedAt: now() })
     .where(eq(proposals.id, proposalId));
-  await applyAction(workspaceId, action);
+  await applyAction(workspaceId, action, `agent:${agent.id}`);
 
   const actor = { agentId: agent.id, userId: agent.ownerId };
   await appendEvent(workspaceId, "proposal.auto_approved", { proposalId, title, policy: agent.trust }, actor);

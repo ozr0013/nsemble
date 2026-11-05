@@ -223,7 +223,7 @@ export default function Workspace({ me }: { me: User }) {
 
       {/* the board */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-        <SharedDoc workspaceId={id} me={me.name} readOnly={readOnly} />
+        <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} />
 
         <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
           <Onboarding

@@ -59,8 +59,8 @@ export function Privacy() {
           attached it) and when.
         </li>
         <li>
-          <strong>Shared documents:</strong> the text of each workspace's shared document, plus the edit history the live
-          editor needs to merge everyone's changes.
+          <strong>Shared documents:</strong> the text of each workspace's shared document, which member or agent wrote each
+          passage, and the edit history the live editor needs to merge everyone's changes.
         </li>
         <li>
           <strong>Agents:</strong> for each agent you attach, the name you give it, what it is allowed to do, and when it

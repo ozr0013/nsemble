@@ -30,6 +30,8 @@ export type Proposal = {
   rationale: string;
   action: { kind: string; docKey?: string; content: string };
   status: "pending" | "approved" | "rejected";
+  /** What kinds of credential it seems to contain. Empty once decided. */
+  secrets?: string[];
   createdAt: string;
   decidedAt: string | null;
   decidedBy: { id: string; name: string } | null;

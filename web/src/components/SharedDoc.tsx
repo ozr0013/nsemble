@@ -13,7 +13,7 @@ import DocumentContent from "./DocumentContent";
  * the same doc at machine speed. Because both go through the CRDT, concurrent
  * edits merge instead of clobbering, which is the whole point.
  */
-export default function SharedDoc({ workspaceId, me, className = "", readOnly = false }: { workspaceId: string; me: string; className?: string; readOnly?: boolean }) {
+export default function SharedDoc({ workspaceId, me, meId, className = "", readOnly = false }: { workspaceId: string; me: string; meId: string; className?: string; readOnly?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState("connecting");
   const [peers, setPeers] = useState(0);
@@ -93,7 +93,8 @@ export default function SharedDoc({ workspaceId, me, className = "", readOnly = 
       }
       doc.transact(() => {
         if (endOld > start) text.delete(start, endOld - start);
-        if (endNew > start) text.insert(start, next.slice(start, endNew));
+        // Marked as ours, or it would inherit the author of the text before it.
+        if (endNew > start) text.insert(start, next.slice(start, endNew), { by: `user:${meId}` });
       });
     };
     el.addEventListener("input", onInput);
@@ -104,7 +105,7 @@ export default function SharedDoc({ workspaceId, me, className = "", readOnly = 
       provider.destroy();
       doc.destroy();
     };
-  }, [workspaceId, me]);
+  }, [workspaceId, me, meId]);
 
   return (
     <Panel

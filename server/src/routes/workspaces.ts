@@ -30,6 +30,7 @@ import { deleteWorkspace } from "../lib/deletion.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { mentionsIn } from "../lib/mentions.js";
+import { findSecrets } from "../lib/secrets.js";
 import { decide } from "../lib/proposals.js";
 import { applyAction, fitsInDoc, readDoc, type DocAction } from "../lib/ydocs.js";
 import { MAX_MESSAGE } from "../lib/limits.js";
@@ -270,7 +271,7 @@ workspacesRouter.post("/:workspaceId/doc", requireEditor, async (req, res) => {
   if (!(await fitsInDoc(workspaceId, parsed.data as DocAction))) {
     return res.status(413).json({ error: "the document would be too large" });
   }
-  const text = await applyAction(workspaceId, parsed.data as DocAction);
+  const text = await applyAction(workspaceId, parsed.data as DocAction, `user:${req.user!.id}`);
   await appendEvent(
     workspaceId,
     "doc.updated",
@@ -631,12 +632,15 @@ async function shapedProposals(workspaceId: string) {
 
   return rows.map((p) => {
     const agent = p.agentId ? agentById.get(p.agentId) : undefined;
+    const action = JSON.parse(p.action) as DocAction;
     return {
       id: p.id,
       title: p.title,
       rationale: p.rationale,
-      action: JSON.parse(p.action),
+      action,
       status: p.status,
+      // Worked out on read, so a pattern added later covers what's already waiting.
+      secrets: p.status === "pending" ? findSecrets(`${p.title}\n${p.rationale}\n${action.content}`) : [],
       createdAt: p.createdAt,
       decidedAt: p.decidedAt,
       decidedBy: p.decidedById ? (personById.get(p.decidedById) ?? { id: p.decidedById, name: DELETED_USER }) : null,

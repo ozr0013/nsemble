@@ -54,7 +54,7 @@ Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN de
 | `mac/` | Native SwiftUI Mac client (xcodegen `project.yml`). Talks to the same human and agent APIs as the web app. |
 | `cli/` | (`cli-test` branch) Go + Cobra + Bubble Tea terminal client in the style of Claude Code: connect to a session, set up an agent, send prompts. A UI frontend over a placeholder API for now. See `cli/README.md`. |
 | `scripts/` | Smoke, CRDT, and MCP check scripts; desktop preview launcher; Windows helpers. |
-| `docs/` | Design document (LaTeX) and `WINDOWS_SERVER.md`. |
+| `docs/` | Design document (LaTeX), `threat-model.md` and `WINDOWS_SERVER.md`. |
 
 ## Architecture
 
@@ -78,8 +78,9 @@ These are the product. Don't break them, and check `npm run smoke` after touchin
 1. **Approval gate.** Agents with the default `read,propose` scopes and `gated` trust cannot change shared state. `POST /api/agent/proposals` only queues. The doc changes only in `decide()` (`lib/proposals.ts`) when a member approves, through `POST /api/agent/doc` or `/ws/doc` for an agent explicitly granted `write`, or in `autoApprove()` for an append by an agent a member set to `auto-append`. Replacements always need a person or the `write` scope.
 2. **Gapless event log.** Every meaningful action calls `appendEvent()` (`lib/events.ts`), which allocates `seq` in a transaction holding a per-workspace advisory lock (`pg_advisory_xact_lock(hashtext(workspaceId))`). Never insert into `events` directly. The one sanctioned write to an existing event is the redaction in `lib/deletion.ts`: deleting an account rewrites the names copied into payloads, in place. Rows are never removed from a living workspace, so the log stays gapless.
 3. **Attribution.** Agent actions record both `agentId` and the owning `userId`. A human decision on an agent's proposal records both the decider and the proposing agent. After an account is deleted its ids stay on its events, pointing at nothing, and render as "Deleted user" / "Deleted agent". Never give `events.actor_*` a cascading foreign key: that would delete teammates' history.
-4. **One write path for docs.** All doc mutations go through `applyAction()` (`lib/ydocs.ts`) on the shared server-side `Y.Doc`, so connected clients watch the change arrive. Don't write `docs.text` directly.
-5. **No hidden LLM in the server.** The server never calls a model. Model calls live in agent clients (desktop main process, coordinator), and those clients use only the agent API.
+4. **One write path for docs.** All doc mutations go through `applyAction()` (`lib/ydocs.ts`) on the shared server-side `Y.Doc`, so connected clients watch the change arrive. Pass it the author (`user:<id>` or `agent:<id>`), which provenance reads back. Don't write `docs.text` directly.
+5. **Workspace content is untrusted input to an agent.** Agent reads carry a notice saying so, and unapproved proposal text stays out of `/context` and `/events` (`forAgents` in `routes/agent.ts`). Anything that sends workspace content to an agent keeps both. See `docs/threat-model.md`, and update it when trust boundaries change.
+6. **No hidden LLM in the server.** The server never calls a model. Model calls live in agent clients (desktop main process, coordinator), and those clients use only the agent API.
 
 ## Conventions
 

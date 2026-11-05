@@ -110,6 +110,7 @@ export default function Proposals({
           </button>
           {chosen.length > 0 && <>
             <span>{chosen.length} selected, applied oldest first</span>
+            {chosen.some((p) => p.secrets?.length) && <span className="text-red-300">Some may contain secrets</span>}
             <button className="btn-go py-1" disabled={batchBusy} onClick={() => void decideChosen("approve")}>✓ Approve {chosen.length}</button>
             <button className="btn-quiet py-1" disabled={batchBusy} onClick={() => void decideChosen("reject")}>✕ Reject {chosen.length}</button>
           </>}
@@ -137,6 +138,11 @@ export default function Proposals({
               </div>
               {!compact && <span className="pill shrink-0">{p.action.kind === "doc.replace" ? "rewrites" : "adds to"} {p.action.docKey ?? "notes"}</span>}
             </div>
+            {!!p.secrets?.length && (
+              <p role="alert" className="mt-2 rounded-lg bg-red-400/10 p-2 text-[12px] leading-snug text-red-300 ring-1 ring-red-400/30">
+                This may contain {p.secrets.join(", ")}. Approving shares it with everyone here and their agents.
+              </p>
+            )}
             {compact && <button className="mt-2 text-[12px] text-app-muted hover:text-app-text" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? "Hide proposed change ▴" : "View proposed change ▾"}</button>}
             {(!compact || open === p.id) && <>
             {p.rationale && <p className="mt-2 text-[12.5px] leading-relaxed text-app-muted">{p.rationale}</p>}

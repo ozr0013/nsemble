@@ -129,11 +129,18 @@ export async function fitsInDoc(workspaceId: string, action: DocAction) {
 }
 
 /**
+ * Who wrote a passage: `user:<id>` or `agent:<id>`. Kept on the text itself as
+ * a Yjs attribute, so it follows the passage through later edits around it. It
+ * is an id, not a name, so deleting an account leaves nothing to scrub here.
+ */
+export type Author = `user:${string}` | `agent:${string}`;
+
+/**
  * Applies an approved write to the shared doc. It goes through the same Y.Doc
  * every client is subscribed to, so connected humans watch the change land
  * rather than discovering it on refresh.
  */
-export async function applyAction(workspaceId: string, action: DocAction) {
+export async function applyAction(workspaceId: string, action: DocAction, by: Author) {
   const key = action.docKey || "notes";
   const room = await getRoom(workspaceId, key);
   const text = room.doc.getText("content");
@@ -141,14 +148,31 @@ export async function applyAction(workspaceId: string, action: DocAction) {
   room.doc.transact(() => {
     if (action.kind === "doc.replace") {
       text.delete(0, text.length);
-      text.insert(0, action.content);
+      text.insert(0, action.content, { by });
     } else {
-      text.insert(text.length, (text.length > 0 ? "\n" : "") + action.content);
+      text.insert(text.length, (text.length > 0 ? "\n" : "") + action.content, { by });
     }
   }, "server");
 
   await flush(workspaceId, room);
   return text.toString();
+}
+
+/** The doc as runs of text by author, in order. `by` is null for text that predates tracking. */
+export async function readPassages(workspaceId: string, key = "notes") {
+  const room = await getRoom(workspaceId, key);
+  const delta = room.doc.getText("content").toDelta() as { insert: string; attributes?: { by?: string } }[];
+
+  const passages: { start: number; end: number; by: string | null }[] = [];
+  let at = 0;
+  for (const { insert, attributes } of delta) {
+    const by = attributes?.by ?? null;
+    const last = passages[passages.length - 1];
+    if (last && last.by === by) last.end = at + insert.length;
+    else passages.push({ start: at, end: at + insert.length, by });
+    at += insert.length;
+  }
+  return passages;
 }
 
 export async function readDoc(workspaceId: string, key = "notes") {
