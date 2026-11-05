@@ -48,6 +48,8 @@ function ModelConsole({
   const [status, setStatus] = useState("");
   const [showSetup, setShowSetup] = useState(true);
   const cancelled = useRef(false);
+  // Skip saving the initial "openai" before the saved provider has been read.
+  const providerLoaded = useRef(false);
   const nextId = useRef(1);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -57,7 +59,12 @@ function ModelConsole({
 
   useEffect(() => {
     if (!desktop) return;
-    void desktop.settings.get("console.provider").then((p) => { if (p && p in PROVIDERS) setProvider(p as Provider); });
+    // A saved provider always wins. With none saved and no key, start on local Ollama (no key needed).
+    void desktop.settings.get("console.provider").then(async (p) => {
+      if (p && p in PROVIDERS) setProvider(p as Provider);
+      else if (!(await desktop!.secrets.get("provider.openai.key"))) setProvider("ollama");
+      providerLoaded.current = true;
+    });
     void desktop.settings.get("ollama.host").then((h) => setOllamaHost(h ?? ""));
     void desktop.secrets.get(tokenKey).then(setAgentToken);
   }, [tokenKey]);
@@ -67,7 +74,7 @@ function ModelConsole({
     setModel(PROVIDERS[provider].defaultModel);
     setModels([]);
     void desktop.secrets.get(`provider.${provider}.key`).then((k) => setApiKey(k ?? ""));
-    void desktop.settings.set("console.provider", provider);
+    if (providerLoaded.current) void desktop.settings.set("console.provider", provider);
   }, [provider]);
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [items.length]);
@@ -158,6 +165,9 @@ function ModelConsole({
             )}
             <button className="btn-quiet py-1" onClick={loadModels}>Load models</button>
           </div>
+          <p className="text-[11px] leading-snug text-app-faint">
+            This runs an agent inside nsemble. To connect Claude Code or Codex instead, use Team & plan → Agents → + attach.
+          </p>
           <div className="flex items-center justify-between gap-2 text-[12px]">
             {attached ? (
               <span className="text-app-muted"><span className="agent-dot-dark" />attached as {agentName} · <button className="btn-link" onClick={detach}>detach</button></span>

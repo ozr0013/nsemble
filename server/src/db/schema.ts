@@ -1,14 +1,15 @@
-import { blob, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { customType, index, integer, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 
 /**
  * WAM data model.
  *
- * SQLite in development. The tables are deliberately plain (text ids, ISO
- * timestamps, no SQLite-only types) so the same Drizzle definitions port to
- * Postgres by swapping the dialect import.
+ * Postgres (Neon in production). Timestamps stay ISO-8601 text so the API keeps
+ * returning the exact strings the web, desktop, and Mac clients already parse.
  */
 
-export const users = sqliteTable("users", {
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+export const users = pgTable("users", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
@@ -16,7 +17,7 @@ export const users = sqliteTable("users", {
   createdAt: text("created_at").notNull(),
 });
 
-export const workspaces = sqliteTable("workspaces", {
+export const workspaces = pgTable("workspaces", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   goal: text("goal").notNull().default(""),
@@ -25,7 +26,7 @@ export const workspaces = sqliteTable("workspaces", {
   createdAt: text("created_at").notNull(),
 });
 
-export const memberships = sqliteTable(
+export const memberships = pgTable(
   "memberships",
   {
     id: text("id").primaryKey(),
@@ -41,7 +42,7 @@ export const memberships = sqliteTable(
  * An outside assistant a member attached over MCP. `token` is what the MCP
  * server presents; `scopes` bounds what it may do (read | propose | write).
  */
-export const agents = sqliteTable("agents", {
+export const agents = pgTable("agents", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   token: text("token").notNull().unique(),
@@ -57,7 +58,7 @@ export const agents = sqliteTable("agents", {
  * Append-only, ordered, attributed log. `seq` is gapless per workspace, so any
  * participant can replay how the workspace reached its current state.
  */
-export const events = sqliteTable(
+export const events = pgTable(
   "events",
   {
     id: text("id").primaryKey(),
@@ -76,7 +77,7 @@ export const events = sqliteTable(
 );
 
 /** The approval gate: an agent's intended write, held until a human decides. */
-export const proposals = sqliteTable(
+export const proposals = pgTable(
   "proposals",
   {
     id: text("id").primaryKey(),
@@ -98,17 +99,60 @@ export const proposals = sqliteTable(
  * Shared document. `text` is the readable projection; `ystate` is the encoded
  * CRDT state so a reconnecting client resumes rather than restarts.
  */
-export const docs = sqliteTable(
+export const docs = pgTable(
   "docs",
   {
     id: text("id").primaryKey(),
     workspaceId: text("workspace_id").notNull(),
     key: text("key").notNull().default("notes"),
     text: text("text").notNull().default(""),
-    ystate: blob("ystate", { mode: "buffer" }),
+    ystate: bytea("ystate"),
     updatedAt: text("updated_at").notNull(),
   },
   (t) => ({ uniq: uniqueIndex("docs_workspace_key").on(t.workspaceId, t.key) })
+);
+
+/**
+ * One row per stretch of time someone was present. A human session is one
+ * live events socket; an agent session runs from its first call after a quiet
+ * gap until it goes quiet again. `endedAt` stays null while it is open.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(), // user | agent
+    userId: text("user_id"),
+    agentId: text("agent_id"),
+    workspaceId: text("workspace_id"),
+    client: text("client").notNull().default("unknown"), // web | desktop | mac | mcp | unknown
+    startedAt: text("started_at").notNull(),
+    lastSeenAt: text("last_seen_at").notNull(),
+    endedAt: text("ended_at"),
+  },
+  (t) => ({
+    open: index("sessions_open").on(t.endedAt),
+    byUser: index("sessions_user").on(t.userId),
+  })
+);
+
+/**
+ * Account-level audit trail that does not belong to any one workspace:
+ * sign-ups, sign-ins (including failed ones), and sign-outs.
+ */
+export const activity = pgTable(
+  "activity",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(), // user.registered | user.login | user.login_failed | user.logout
+    userId: text("user_id"),
+    email: text("email"),
+    client: text("client").notNull().default("unknown"),
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => ({ byCreated: index("activity_created").on(t.createdAt) })
 );
 
 export const DDL = `
@@ -175,8 +219,32 @@ CREATE TABLE IF NOT EXISTS docs (
   workspace_id TEXT NOT NULL,
   key TEXT NOT NULL DEFAULT 'notes',
   text TEXT NOT NULL DEFAULT '',
-  ystate BLOB,
+  ystate BYTEA,
   updated_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS docs_workspace_key ON docs(workspace_id, key);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  user_id TEXT,
+  agent_id TEXT,
+  workspace_id TEXT,
+  client TEXT NOT NULL DEFAULT 'unknown',
+  started_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE INDEX IF NOT EXISTS sessions_open ON sessions(ended_at);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS activity (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  user_id TEXT,
+  email TEXT,
+  client TEXT NOT NULL DEFAULT 'unknown',
+  ip TEXT,
+  user_agent TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS activity_created ON activity(created_at);
 `;

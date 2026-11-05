@@ -47,13 +47,13 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | Backend | Node.js, Express, WebSockets |
 | Realtime sync | Yjs (CRDT) |
 | Agent integration | Model Context Protocol (stdio server) |
-| Database | SQLite via `node:sqlite` with Drizzle ORM (Postgres ready) |
+| Database | Postgres (Neon) with Drizzle ORM |
 | Platforms | Web |
 | Hosting | TBD |
 
 ## Getting started
 
-**Requirements:** Node.js 22.5 or newer (for the built in `node:sqlite` module).
+**Requirements:** Node.js 22.13 or newer, and a Postgres database. A free [Neon](https://neon.tech) project works; put its pooled connection string in `.env` as `DATABASE_URL`.
 
 ```bash
 git clone <this repo>

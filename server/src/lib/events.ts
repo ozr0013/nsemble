@@ -1,5 +1,5 @@
-import { and, desc, eq, gt, inArray } from "drizzle-orm";
-import { db, sqlite, transactSync, id as newId, now, agents, events, users } from "../db/index.js";
+import { and, desc, eq, gt, inArray, max, sql } from "drizzle-orm";
+import { db, id as newId, now, agents, events, users } from "../db/index.js";
 import { publish } from "./bus.js";
 
 export type EventType =
@@ -31,7 +31,8 @@ export type ShapedEvent = {
  *
  * `seq` must be gapless and monotonic per workspace for replay to work, and
  * agents append at machine speed, so the read of the last seq and the insert
- * happen together inside an IMMEDIATE transaction rather than as two steps.
+ * happen in one transaction that holds a per-workspace advisory lock. Other
+ * workspaces append in parallel.
  */
 export async function appendEvent(
   workspaceId: string,
@@ -39,10 +40,12 @@ export async function appendEvent(
   payload: Record<string, unknown> = {},
   actor: Actor = {}
 ): Promise<ShapedEvent> {
-  const row = transactSync(() => {
-    const last = sqlite
-      .prepare("SELECT MAX(seq) AS maxSeq FROM events WHERE workspace_id = ?")
-      .get(workspaceId) as { maxSeq: number | null };
+  const row = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+    const [last] = await tx
+      .select({ maxSeq: max(events.seq) })
+      .from(events)
+      .where(eq(events.workspaceId, workspaceId));
     const seq = (last?.maxSeq ?? -1) + 1;
     const record = {
       id: newId(),
@@ -54,21 +57,7 @@ export async function appendEvent(
       actorAgentId: actor.agentId ?? null,
       createdAt: now(),
     };
-    sqlite
-      .prepare(
-        `INSERT INTO events (id, workspace_id, seq, type, payload, actor_user_id, actor_agent_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        record.id,
-        record.workspaceId,
-        record.seq,
-        record.type,
-        record.payload,
-        record.actorUserId,
-        record.actorAgentId,
-        record.createdAt
-      );
+    await tx.insert(events).values(record);
     return record;
   });
 

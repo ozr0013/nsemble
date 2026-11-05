@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import { db, now, agents, memberships } from "../db/index.js";
 import { appendEvent } from "./events.js";
 import { publish } from "./bus.js";
+import { AGENT_IDLE_MS, touchAgentSession } from "./sessions.js";
 
 const SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
 export const COOKIE = "wam_session";
@@ -109,17 +110,11 @@ export async function requireAgent(req: Request, res: Response, next: NextFuncti
 }
 
 /**
- * How long an agent can be quiet before its next call counts as a new
- * connection. Keeps "connected" to one event per working session, not one per
- * tool call.
- */
-const CONNECT_GAP_MS = 10 * 60 * 1000;
-
-/**
  * Records that an agent is active right now so clients can show it as live,
  * and writes an `agent.connected` event the first time it shows up after a
- * gap. The assistant never announces itself; the server does, from the fact
- * that it called.
+ * gap of `AGENT_IDLE_MS`. That keeps "connected" to one event per working
+ * session, not one per tool call. The assistant never announces itself; the
+ * server does, from the fact that it called.
  */
 async function noteAgentSeen(agent: SessionAgent) {
   const rows = await db
@@ -131,7 +126,10 @@ async function noteAgentSeen(agent: SessionAgent) {
   const stamp = now();
   await db.update(agents).set({ lastSeenAt: stamp }).where(eq(agents.id, agent.id));
 
-  if (Number.isNaN(last) || Date.now() - last > CONNECT_GAP_MS) {
+  const isNewConnection = Number.isNaN(last) || Date.now() - last > AGENT_IDLE_MS;
+  await touchAgentSession(agent, isNewConnection);
+
+  if (isNewConnection) {
     await appendEvent(
       agent.workspaceId,
       "agent.connected",

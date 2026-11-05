@@ -19,6 +19,7 @@ import AgentConsole from "../components/AgentConsole";
 import MasterAgent from "../components/MasterAgent";
 import AgentChannel from "../components/AgentChannel";
 import Members from "../components/Members";
+import Onboarding from "../components/Onboarding";
 
 type Presence = { kind: string; id: string; name: string };
 
@@ -42,6 +43,12 @@ export default function Workspace({ me }: { me: User }) {
   const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop ? "console" : "notes");
   const [copied, setCopied] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  // Re-render every 15s so the "agents active" pill ages out without new events.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(t);
+  }, []);
 
   const loadDetail = useCallback(async () => {
     const { workspace } = await api.workspace(id);
@@ -104,6 +111,9 @@ export default function Workspace({ me }: { me: User }) {
   }
 
   const pending = proposals.filter((p) => p.status === "pending").length;
+  const activeAgents = detail.agents.filter(
+    (a) => a.lastSeenAt !== null && Date.now() - new Date(a.lastSeenAt).getTime() < 2 * 60_000,
+  ).length;
   const isOnline = (userId: string) => presence.some((p) => p.kind === "user" && p.id === userId);
 
   return (
@@ -111,6 +121,11 @@ export default function Workspace({ me }: { me: User }) {
       {/* title row */}
       <div className="flex shrink-0 items-center gap-4 px-2">
         <h1 className="shrink-0 text-[26px] font-semibold leading-none tracking-[-0.03em]">{detail.name}</h1>
+        {activeAgents > 0 && (
+          <span className="pill-live shrink-0">
+            {activeAgents} {activeAgents === 1 ? "agent" : "agents"} active
+          </span>
+        )}
         <form
           className="flex min-w-0 flex-1 items-center gap-2"
           onSubmit={async (e) => {
@@ -151,6 +166,12 @@ export default function Workspace({ me }: { me: User }) {
         <SharedDoc workspaceId={id} me={me.name} />
 
         <div className="flex min-h-0 flex-col gap-4">
+          <Onboarding
+            hasPlan={detail.plan.trim().length > 0}
+            hasAgent={detail.agents.length > 0}
+            hasTeammate={detail.members.length > 1}
+            onOpenTeam={() => setTab("team")}
+          />
           {pending > 0 && (
             <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} className="max-h-[55%] shrink-0" />
           )}
@@ -174,7 +195,7 @@ export default function Workspace({ me }: { me: User }) {
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
                   <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} />
-                  <Members members={detail.members} online={presence} />
+                  <Members members={detail.members} online={presence} agents={detail.agents} />
                 </div>
               )}
               {tab === "console" &&

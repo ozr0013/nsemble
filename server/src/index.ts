@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./env.js";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import { authRouter } from "./routes/auth.js";
 import { workspacesRouter } from "./routes/workspaces.js";
 import { agentRouter } from "./routes/agent.js";
 import { attachRealtime } from "./lib/realtime.js";
+import { startSessionUpkeep } from "./lib/sessions.js";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
@@ -46,6 +47,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 
 const server = http.createServer(app);
 attachRealtime(server);
+await startSessionUpkeep();
 
 // Node binds every interface (dual-stack) by default, so a LAN client reaches
 // the server at http://<this machine's ip>:PORT. Set HOST to narrow that.

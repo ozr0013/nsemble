@@ -24,7 +24,7 @@ if (-not (Test-Path ".env")) {
 }
 
 if (-not (Test-Path "node_modules")) { npm install }
-if ($Seed -or -not (Test-Path "wam.db")) { npm run seed }
+if ($Seed) { npm run seed }
 if ($Build -or -not (Test-Path "web\dist")) { npm run build }
 
 $ip = Get-NetIPAddress -AddressFamily IPv4 |

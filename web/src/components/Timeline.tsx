@@ -42,10 +42,15 @@ export function detail(e: WamEvent) {
  */
 const shown = (e: WamEvent) => !(e.type === "doc.updated" && (e.payload as { via?: string }).via === "proposal");
 
+/** People and Agents narrow by who acted; system events show only under All. */
+type Filter = "all" | "user" | "agent";
+const FILTERS: [Filter, string][] = [["all", "All"], ["user", "People"], ["agent", "Agents"]];
+
 export default function Timeline({ events, onSend, className = "" }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string }) {
   const bottom = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
@@ -71,8 +76,20 @@ export default function Timeline({ events, onSend, className = "" }: { events: W
       className={className}
       bodyClassName="flex flex-col"
     >
+      <div className="flex shrink-0 gap-1 px-3 pb-1 pt-2">
+        {FILTERS.map(([key, name]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setFilter(key)}
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] transition ${filter === key ? "bg-app-accent/15 text-app-accent" : "text-app-faint hover:text-app-muted"}`}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
       <ul className="scroll min-h-0 flex-1 overflow-y-auto px-2 py-1">
-        {events.filter(shown).map((e) => {
+        {events.filter((e) => shown(e) && (filter === "all" || e.actor.kind === filter)).map((e) => {
           const isAgent = e.actor.kind === "agent";
           const d = detail(e);
           const said = e.type === "message.posted";
