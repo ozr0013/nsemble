@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import { and, eq, sql } from "drizzle-orm";
 import { db, docs, id as newId, now } from "../db/index.js";
+import { MAX_DOC } from "./limits.js";
 
 /**
  * One live Y.Doc per (workspace, docKey), shared by every websocket client in
@@ -119,6 +120,13 @@ export function dropRooms(workspaceId: string) {
 export type DocAction =
   | { kind: "doc.append"; docKey?: string; content: string }
   | { kind: "doc.replace"; docKey?: string; content: string };
+
+/** Whether applying `action` would leave the doc within `MAX_DOC`. Check before committing to it. */
+export async function fitsInDoc(workspaceId: string, action: DocAction) {
+  if (action.kind === "doc.replace") return action.content.length <= MAX_DOC;
+  const room = await getRoom(workspaceId, action.docKey || "notes");
+  return room.doc.getText("content").length + action.content.length + 1 <= MAX_DOC;
+}
 
 /**
  * Applies an approved write to the shared doc. It goes through the same Y.Doc

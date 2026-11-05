@@ -15,7 +15,7 @@
  *   npm start          # in one shell
  *   npm run smoke      # in another
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import dotenv from "dotenv";
 import pg from "pg";
 import WS from "ws";
@@ -579,7 +579,99 @@ check(
   lateGone.status === 200 && !JSON.stringify(rolesLog.json.events).includes(late.name)
 );
 
-/* 16. a server with no signing secret must not start */
+/* 16. size limits */
+const huge = "x".repeat(200_001);
+const proposeRaw = (agent, content) =>
+  call("/api/agent/proposals", {
+    agentToken: agent,
+    method: "POST",
+    body: { title: "Size", action: { kind: "doc.append", content } },
+  });
+check("an oversized proposal is refused", (await proposeRaw(writer.json.token, huge)).status === 400);
+const hugeMessage = await call(`/api/workspaces/${rolesId}/messages`, {
+  token: hernanToken,
+  method: "POST",
+  body: { text: "x".repeat(10_001) },
+});
+check("an oversized message is refused", hugeMessage.status === 400);
+const hugeBody = await call(`/api/workspaces/${rolesId}/messages`, {
+  token: hernanToken,
+  method: "POST",
+  body: { text: "x".repeat(1_100_000) },
+});
+check("an oversized request body gets a 413, not a 500", hugeBody.status === 413, String(hugeBody.status));
+
+const fill = { kind: "doc.replace", content: "x".repeat(199_000) };
+for (let i = 0; i < 5; i++) {
+  await call(`/api/workspaces/${rolesId}/doc`, { token: hernanToken, method: "POST", body: { ...fill, kind: i ? "doc.append" : "doc.replace" } });
+}
+const overflow = await call(`/api/workspaces/${rolesId}/doc`, { token: hernanToken, method: "POST", body: { kind: "doc.append", content: "x".repeat(10_000) } });
+check("a write that would overflow the doc is refused", overflow.status === 413, String(overflow.status));
+const stuck = await proposeRaw(writer.json.token, "x".repeat(10_000));
+const stuckDecision = await call(`/api/workspaces/${rolesId}/proposals/${stuck.json.proposal?.id}/approve`, { token: hernanToken, method: "POST" });
+const stuckState = (await call(`/api/workspaces/${rolesId}/proposals`, { token: hernanToken })).json.proposals.find((p) => p.id === stuck.json.proposal?.id);
+check("a proposal that can't fit stays pending", stuckDecision.status === 413 && stuckState?.status === "pending");
+
+/* 17. rate limits */
+const statuses = async (n, send) => {
+  const seen = [];
+  for (let i = 0; i < n; i++) seen.push(await send());
+  return seen;
+};
+const victim = `victim+${unique}@wam.test`;
+await call("/api/auth/register", { method: "POST", body: { email: victim, password: "password123", name: "Victim" } });
+const guesses = await statuses(11, () => call("/api/auth/login", { method: "POST", body: { email: victim, password: "wrongpassword" } }));
+const lastGuess = guesses[guesses.length - 1];
+check(
+  "repeated failed sign-ins get a 429 with Retry-After",
+  guesses.slice(0, 10).every((r) => r.status === 401) && lastGuess.status === 429 && Number(lastGuess.headers.get("retry-after")) > 0,
+  guesses.map((r) => r.status).join(",")
+);
+const otherAccount = await call("/api/auth/login", { method: "POST", body: { email: hernan.email, password: hernan.password } });
+check("that doesn't affect other accounts", otherAccount.status === 200);
+
+const flooder = await call(`/api/workspaces/${rolesId}/agents`, { token: hernanToken, method: "POST", body: { name: "Runaway agent" } });
+const logLength = async () => (await call(`/api/workspaces/${rolesId}/events`, { token: hernanToken })).json.events.length;
+const loop = await statuses(70, () => call("/api/agent/messages", { agentToken: flooder.json.token, method: "POST", body: { text: "again" } }));
+const logged = await logLength();
+const more = await statuses(10, () => call("/api/agent/messages", { agentToken: flooder.json.token, method: "POST", body: { text: "again" } }));
+check(
+  "a runaway agent gets 429s",
+  loop.slice(0, 60).every((r) => r.status === 200) && loop.slice(60).every((r) => r.status === 429) && more.every((r) => r.status === 429),
+  loop.map((r) => r.status).join(",")
+);
+check("and stops filling the event log", (await logLength()) === logged);
+const calmAgent = await call("/api/agent/messages", { agentToken: writer.json.token, method: "POST", body: { text: "Unaffected." } });
+check("other agents keep working", calmAgent.status === 200);
+const stillReads = await call("/api/agent/context", { agentToken: flooder.json.token });
+check("a throttled agent can still read", stillReads.status === 200);
+
+// Its own server with a low limit, so that this doesn't exhaust the limit for
+// whatever runs after it from this same address.
+if (process.env.DATABASE_URL) {
+  const port = 4300 + (unique % 500);
+  const second = spawn("npx", ["tsx", "server/src/index.ts"], {
+    env: { ...process.env, PORT: String(port), RATE_LIMIT_AUTH_IP: "3" },
+    stdio: "ignore",
+    detached: true,
+  });
+  const url = `http://localhost:${port}`;
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(`${url}/api/health`).then((r) => r.ok, () => false)) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const attempt = () =>
+    fetch(`${url}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: `nobody+${Math.random()}@wam.test`, password: "password123" }),
+    }).then((r) => r.status);
+  const fromOneIp = await statuses(4, attempt);
+  process.kill(-second.pid);
+  check("too many sign-ins from one IP get a 429", fromOneIp.join() === "401,401,401,429", fromOneIp.join());
+}
+
+/* 18. a server with no signing secret must not start */
 if (process.env.DATABASE_URL) {
   const boot = (env) =>
     spawnSync("npx", ["tsx", "server/src/index.ts"], {

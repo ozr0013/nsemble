@@ -10,6 +10,7 @@ import { agentFromToken, canEdit, isMember, readToken } from "./auth.js";
 import { getRoom, flush, type Room } from "./ydocs.js";
 import { subscribe, publish, type BusMessage } from "./bus.js";
 import { recentEvents } from "./events.js";
+import { MAX_WS_FRAME } from "./limits.js";
 import { clientFrom, closeUserSession, openUserSession, type Client } from "./sessions.js";
 
 const MSG_SYNC = 0;
@@ -93,8 +94,9 @@ async function authenticate(token: string | null, workspaceId: string) {
 }
 
 export function attachRealtime(server: Server) {
-  const docWss = new WebSocketServer({ noServer: true, handleProtocols });
-  const eventWss = new WebSocketServer({ noServer: true, handleProtocols });
+  const docWss = new WebSocketServer({ noServer: true, handleProtocols, maxPayload: MAX_WS_FRAME });
+  // Nothing is read from the events socket, so it needs no room for frames.
+  const eventWss = new WebSocketServer({ noServer: true, handleProtocols, maxPayload: 4096 });
 
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");

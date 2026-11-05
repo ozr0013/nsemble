@@ -6,7 +6,16 @@ import { db, id as newId, now, agents, memberships, proposals, users, workspaces
 import { requireAgent, requireScope } from "../lib/auth.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
-import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
+import { applyAction, fitsInDoc, readDoc, type DocAction } from "../lib/ydocs.js";
+import {
+  agentCalls,
+  agentWrites,
+  MAX_MESSAGE,
+  MAX_PROPOSAL_CONTENT,
+  MAX_RATIONALE,
+  MAX_TITLE,
+  rateLimit,
+} from "../lib/limits.js";
 
 /**
  * The surface an outside assistant sees, authenticated by agent token. The MCP
@@ -15,6 +24,8 @@ import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
  */
 export const agentRouter = Router();
 agentRouter.use(requireAgent);
+agentRouter.use(rateLimit(agentCalls, (req) => req.agent!.id));
+const limitWrites = rateLimit(agentWrites, (req) => req.agent!.id);
 
 /** Compact orientation payload — deliberately small to stay context-cheap. */
 agentRouter.get("/context", requireScope("read"), async (req, res) => {
@@ -65,9 +76,9 @@ agentRouter.get("/events", requireScope("read"), async (req, res) => {
   res.json({ events });
 });
 
-agentRouter.post("/messages", requireScope("read"), async (req, res) => {
-  const parsed = z.object({ text: z.string().min(1) }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "text is required" });
+agentRouter.post("/messages", requireScope("read"), limitWrites, async (req, res) => {
+  const parsed = z.object({ text: z.string().min(1).max(MAX_MESSAGE) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: `text is required, up to ${MAX_MESSAGE} characters` });
 
   const event = await appendEvent(
     req.agent!.workspaceId,
@@ -79,13 +90,17 @@ agentRouter.post("/messages", requireScope("read"), async (req, res) => {
 });
 
 const actionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("doc.append"), docKey: z.string().default("notes"), content: z.string() }),
-  z.object({ kind: z.literal("doc.replace"), docKey: z.string().default("notes"), content: z.string() }),
+  z.object({ kind: z.literal("doc.append"), docKey: z.string().default("notes"), content: z.string().max(MAX_PROPOSAL_CONTENT, "content is too long") }),
+  z.object({ kind: z.literal("doc.replace"), docKey: z.string().default("notes"), content: z.string().max(MAX_PROPOSAL_CONTENT, "content is too long") }),
 ]);
 
-agentRouter.post("/proposals", requireScope("propose"), async (req, res) => {
+agentRouter.post("/proposals", requireScope("propose"), limitWrites, async (req, res) => {
   const parsed = z
-    .object({ title: z.string().min(1), rationale: z.string().default(""), action: actionSchema })
+    .object({
+      title: z.string().min(1).max(MAX_TITLE, "title is too long"),
+      rationale: z.string().max(MAX_RATIONALE, "rationale is too long").default(""),
+      action: actionSchema,
+    })
     .safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join("; ") });
@@ -154,9 +169,12 @@ agentRouter.get("/proposals", requireScope("read"), async (req, res) => {
 });
 
 /** Direct write, only for an agent a member explicitly granted the write scope. */
-agentRouter.post("/doc", requireScope("write"), async (req, res) => {
+agentRouter.post("/doc", requireScope("write"), limitWrites, async (req, res) => {
   const parsed = actionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "invalid action" });
+  if (!(await fitsInDoc(req.agent!.workspaceId, parsed.data as DocAction))) {
+    return res.status(413).json({ error: "the document would be too large" });
+  }
 
   const text = await applyAction(req.agent!.workspaceId, parsed.data as DocAction);
   await appendEvent(

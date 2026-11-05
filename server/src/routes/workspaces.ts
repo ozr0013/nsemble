@@ -27,7 +27,8 @@ import {
 import { deleteWorkspace } from "../lib/deletion.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
-import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
+import { applyAction, fitsInDoc, readDoc, type DocAction } from "../lib/ydocs.js";
+import { MAX_MESSAGE } from "../lib/limits.js";
 
 export const workspacesRouter = Router();
 workspacesRouter.use(requireUser);
@@ -255,6 +256,9 @@ workspacesRouter.post("/:workspaceId/doc", requireEditor, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "kind and content are required" });
 
   const { workspaceId } = req.params;
+  if (!(await fitsInDoc(workspaceId, parsed.data as DocAction))) {
+    return res.status(413).json({ error: "the document would be too large" });
+  }
   const text = await applyAction(workspaceId, parsed.data as DocAction);
   await appendEvent(
     workspaceId,
@@ -273,9 +277,9 @@ workspacesRouter.get("/:workspaceId/events", requireMember, async (req, res) => 
 
 workspacesRouter.post("/:workspaceId/messages", requireEditor, async (req, res) => {
   const parsed = z
-    .object({ text: z.string().min(1), toAgentId: z.string().optional() })
+    .object({ text: z.string().min(1).max(MAX_MESSAGE), toAgentId: z.string().optional() })
     .safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "text is required" });
+  if (!parsed.success) return res.status(400).json({ error: `text is required, up to ${MAX_MESSAGE} characters` });
 
   const { workspaceId } = req.params;
   const payload: Record<string, unknown> = { text: parsed.data.text };
@@ -612,6 +616,10 @@ async function decide(
   const proposal = rows[0];
   if (!proposal || proposal.workspaceId !== workspaceId) return { error: "no such proposal", code: 404 };
   if (proposal.status !== "pending") return { error: `already ${proposal.status}`, code: 409 };
+  // Before the status changes, so a write that can't land stays pending.
+  if (decision === "approved" && !(await fitsInDoc(workspaceId, JSON.parse(proposal.action) as DocAction))) {
+    return { error: "the document would be too large", code: 413 };
+  }
 
   await db
     .update(proposals)
