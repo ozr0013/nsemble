@@ -226,12 +226,14 @@ export default function Workspace({ me }: { me: User }) {
         <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} />
 
         <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
-          <Onboarding
-            hasPlan={detail.plan.trim().length > 0}
-            hasAgent={detail.agents.length > 0}
-            hasTeammate={detail.members.length > 1}
-            onOpenTeam={() => setTab("team")}
-          />
+          {!readOnly && (
+            <Onboarding
+              hasPlan={detail.plan.trim().length > 0}
+              hasAgent={detail.agents.length > 0}
+              hasTeammate={detail.members.length > 1}
+              onOpenTeam={() => setTab("team")}
+            />
+          )}
           {pending > 0 && (
             <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact readOnly={readOnly} className="max-h-[35%] min-h-[12.5rem] shrink-0" />
           )}

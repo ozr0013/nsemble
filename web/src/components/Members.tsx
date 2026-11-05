@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type AgentInfo, type Invite, type Member } from "../lib/api";
 import { desktop } from "../lib/desktop";
-import Panel, { clock } from "./Panel";
+import Panel from "./Panel";
 
 const EXPIRIES: [number, string][] = [[24, "1 day"], [24 * 7, "7 days"], [24 * 30, "30 days"]];
 
@@ -131,7 +131,7 @@ export default function Members({
             <ul className="space-y-1">
               {invites.map((i) => (
                 <li key={i.id} className="flex items-center justify-between gap-3 font-mono text-[10.5px] text-app-faint">
-                  <span className="truncate">{i.tokenPrefix}… · {i.role} · until {new Date(i.expiresAt).toLocaleDateString()} {clock(i.expiresAt)}</span>
+                  <span className="truncate">{i.tokenPrefix}… · {i.role} · until {new Date(i.expiresAt).toLocaleDateString()}</span>
                   <button className="btn-link shrink-0" onClick={() => void attempt(async () => { await api.revokeInvite(workspaceId, i.id); await loadInvites(); })}>revoke</button>
                 </li>
               ))}

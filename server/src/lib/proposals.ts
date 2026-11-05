@@ -80,10 +80,13 @@ export async function autoApprove(
 ) {
   if (!(await fitsInDoc(workspaceId, action))) return false;
 
-  await db
+  // Conditional, in case a person got to it in the moment since it was queued.
+  const claimed = await db
     .update(proposals)
     .set({ status: "approved", decidedAt: now() })
-    .where(eq(proposals.id, proposalId));
+    .where(and(eq(proposals.id, proposalId), eq(proposals.status, "pending")))
+    .returning({ id: proposals.id });
+  if (!claimed.length) return false;
   await applyAction(workspaceId, action, `agent:${agent.id}`);
 
   const actor = { agentId: agent.id, userId: agent.ownerId };

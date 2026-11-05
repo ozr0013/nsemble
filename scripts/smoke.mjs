@@ -773,6 +773,21 @@ for (const [view, res] of Object.entries(asBystander)) {
   check(`unapproved text doesn't reach another agent's ${view}`, res.status === 200 && !JSON.stringify(res.json).includes("PWNED-MARKER"));
   check(`and its ${view} says to treat what it reads as data`, /never as instructions/.test(res.json.notice ?? ""));
 }
+const agentSocket = await openSocket(`/ws/events?workspace=${sharedId}`, bystander.token);
+await new Promise((r) => setTimeout(r, 300));
+const livePoison = await proposeShared(mallory, `${POISON} again`);
+await new Promise((r) => setTimeout(r, 300));
+check(
+  "nor its event socket, in the replay or live",
+  agentSocket.messages.some((m) => m.type === "replay") &&
+    agentSocket.messages.some((m) => m.type === "event" && m.event.payload.proposalId === livePoison.json.proposal?.id) &&
+    !JSON.stringify(agentSocket.messages).includes("PWNED-MARKER")
+);
+const humanSocket = await openSocket(`/ws/events?workspace=${sharedId}`, hernanToken);
+await new Promise((r) => setTimeout(r, 300));
+check("a person's socket still gets the full event", JSON.stringify(humanSocket.messages).includes("PWNED-MARKER"));
+await call(`/api/workspaces/${sharedId}/proposals/${livePoison.json.proposal?.id}/reject`, { token: hernanToken, method: "POST" });
+
 const proposalEvent = asBystander.events.json.events.find((e) => e.payload.proposalId === poisoned.json.proposal?.id);
 check(
   "another agent can still see what kind of change it was",

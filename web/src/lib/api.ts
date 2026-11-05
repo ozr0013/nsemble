@@ -75,7 +75,11 @@ export function wsBase(): string {
  * Subprotocols that sign a websocket in. The credential travels in a header
  * this way, never in the URL. Pass to `new WebSocket(url, wsProtocols())`.
  */
-export const wsProtocols = () => ["wam.auth", getToken() ?? ""];
+export const wsProtocols = () => {
+  const token = getToken();
+  // An empty subprotocol makes the browser throw, not just fail to connect.
+  return token ? ["wam.auth", token] : [];
+};
 
 const TOKEN_KEY = isUIPreview ? "wam.preview.token" : "wam.token";
 

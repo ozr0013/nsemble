@@ -41,6 +41,19 @@ export type ShapedEvent = {
 };
 
 /**
+ * An event as agents see it, on every path they can read the log. A proposal's
+ * text is left out: until a person approves it, it's one agent's unreviewed
+ * words, and every other agent reads the log. wam_list_proposals still shows it
+ * to anyone who asks to review it.
+ */
+export function forAgents(event: ShapedEvent): ShapedEvent {
+  const action = event.payload.action as { content?: string } | undefined;
+  if (event.type !== "proposal.created" || !action) return event;
+  const { content, ...rest } = action;
+  return { ...event, payload: { ...event.payload, action: { ...rest, contentLength: content?.length ?? 0 } } };
+}
+
+/**
  * Appends one event to a workspace's log.
  *
  * `seq` must be gapless and monotonic per workspace for replay to work, and

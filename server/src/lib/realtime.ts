@@ -9,7 +9,7 @@ import * as decoding from "lib0/decoding";
 import { agentFromToken, canEdit, isMember, readToken } from "./auth.js";
 import { getRoom, flush, type Room } from "./ydocs.js";
 import { subscribe, publish, type BusMessage } from "./bus.js";
-import { recentEvents } from "./events.js";
+import { forAgents, recentEvents, type ShapedEvent } from "./events.js";
 import { MAX_WS_FRAME } from "./limits.js";
 import { clientFrom, closeUserSession, openUserSession, type Client } from "./sessions.js";
 
@@ -250,14 +250,15 @@ function handleEvents(ws: WebSocket, workspaceId: string, who: Who, client: Clie
       return; // server-side only; it names people, so it never goes out
     }
     if (msg.type === "role.changed") return; // server-side only, for the doc sockets
-    sendJson(ws, msg);
+    const forThem = msg.type === "event" && who.kind === "agent" ? { ...msg, event: forAgents(msg.event as ShapedEvent) } : msg;
+    sendJson(ws, forThem);
     // The message just sent tells the client why; then hang up.
     if (msg.type === "workspace.deleted") ws.close(CLOSE_WORKSPACE_DELETED, "workspace deleted");
   });
 
   // Replay the tail of the log so a joining client has immediate context.
   void recentEvents(workspaceId, 100).then((events) => {
-    sendJson(ws, { type: "replay", workspaceId, events });
+    sendJson(ws, { type: "replay", workspaceId, events: who.kind === "agent" ? events.map(forAgents) : events });
     broadcastPresence();
   });
 

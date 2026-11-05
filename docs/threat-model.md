@@ -38,7 +38,7 @@ Nobody did anything careless, and the attacker never touched nsemble. B's agent 
 | --- | --- | --- | --- |
 | An agent changes shared state without review | Approval gate: agents propose and people decide | `routes/agent.ts`, `lib/proposals.ts` | In place |
 | An agent writes over the doc socket instead | Updates from read-only agents and viewers are dropped by the server | `lib/realtime.ts` | In place |
-| Unreviewed text reaches other agents | Proposal text is left out of `wam_context` and `wam_read_events`. An agent sees it only by asking to review it with `wam_list_proposals`, labeled by author | `routes/agent.ts` | In place |
+| Unreviewed text reaches other agents | Proposal text is left out of every path agents read the log by: `wam_context`, `wam_read_events` and the events socket. An agent sees it only by asking to review it with `wam_list_proposals`, labeled by author | `forAgents` in `lib/events.ts` | In place |
 | An agent can't tell who wrote what | Each passage records its author, which `wam_read_doc` returns. Approved text stays the agent's, not the approver's | `lib/ydocs.ts` | In place, see limits |
 | An agent follows instructions it read | Every read carries a notice to treat content as data, and the agent prompts we control say the same | `routes/agent.ts`, `web/src/lib/agent.ts`, `coordinator/src/prompt.ts`, `AgentRunner.swift` | Partial, see limits |
 | A secret lands in shared state | Proposals are scanned, reviewers are warned, and a flagged proposal never auto-approves | `lib/secrets.ts` | Partial, see limits |
@@ -70,7 +70,7 @@ These are not solved, and it's better that we say so.
 
 `npm run smoke` runs the checks behind this document, against a throwaway database:
 
-- A poisoned proposal doesn't reach another agent's context, doc or events.
+- A poisoned proposal doesn't reach another agent's context, doc, events or event socket.
 - An agent reviewing it sees it labeled by author, with the notice.
 - Once approved, it stays attributed to the agent that proposed it.
 - Viewers and read-only agents can't write over the doc socket.
