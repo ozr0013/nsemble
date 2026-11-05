@@ -200,7 +200,7 @@ export default function Workspace({ me }: { me: User }) {
               )}
               {tab === "console" &&
                 (consoleTab === "console" ? (
-                  <AgentConsole workspaceId={id} meName={me.name} agents={detail.agents} onChanged={loadDetail} />
+                  <AgentConsole workspaceId={id} meId={me.id} meName={me.name} agents={detail.agents} onChanged={loadDetail} />
                 ) : (
                   <AgentChannel workspaceId={id} agents={detail.agents} events={events} />
                 ))}

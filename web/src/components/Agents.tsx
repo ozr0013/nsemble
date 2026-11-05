@@ -3,6 +3,7 @@ import { api, type AgentInfo, type WamEvent } from "../lib/api";
 import { desktop } from "../lib/desktop";
 import Panel, { clock } from "./Panel";
 import { detail as describe } from "./Timeline";
+import OpenCodeSetup from "./OpenCodeSetup";
 
 /** Attach your own assistant. The token is shown once, at creation. */
 export default function Agents({
@@ -102,6 +103,7 @@ export default function Agents({
           <p className={`mt-2 text-[12px] ${connected ? "text-app-accent" : "text-app-muted"}`}>
             {connected ? "Connected ✓" : "Waiting for first connection…"}
           </p>
+          <OpenCodeSetup key={issued} token={issued} serverURL={serverURL} />
         </div>
       )}
 
