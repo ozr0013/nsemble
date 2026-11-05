@@ -21,6 +21,8 @@
     "build": "npm run build -w web && npm run build -w mcp",
     "start": "npm run start -w server",
     "smoke": "node scripts/smoke.mjs",
+    "check:realtime": "node scripts/realtime-checks.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "desktop": "npm run dev -w desktop",
     "desktop:preview": "node scripts/preview-desktop.mjs",
     "coordinator": "npm run start -w coordinator"

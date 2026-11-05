@@ -1,0 +1,61 @@
+# Runs on every merge request and on main. To reproduce the integration job
+# locally: start the server against a scratch Postgres, then
+# `npm run smoke && npm run check:realtime`.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+default:
+  image: node:22
+  interruptible: true
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+
+variables:
+  # The tests never launch Electron, so skip its large download.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+stages:
+  - verify
+
+typecheck:
+  stage: verify
+  script:
+    - npm run typecheck
+    - npm run build
+
+desktop-tests:
+  stage: verify
+  script:
+    - npm test -w desktop
+
+integration:
+  stage: verify
+  services:
+    - name: postgres:16
+      alias: postgres
+  variables:
+    POSTGRES_DB: wam_test
+    POSTGRES_HOST_AUTH_METHOD: trust
+    DATABASE_URL: postgresql://postgres@postgres:5432/wam_test
+    PORT: "4000"
+    WAM_URL: http://localhost:4000
+  script:
+    - export JWT_SECRET="$(node -e 'console.log(require("node:crypto").randomBytes(32).toString("hex"))')"
+    - npm start > server.log 2>&1 &
+    - node scripts/wait-for-server.mjs
+    - npm run smoke
+    - npm run check:realtime
+  after_script:
+    - tail -n 50 server.log || true
+  artifacts:
+    when: on_failure
+    paths:
+      - server.log
