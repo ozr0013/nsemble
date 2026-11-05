@@ -102,6 +102,12 @@ export const api = {
       body: JSON.stringify({ email, password, name }),
     }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
+  /** Needs the password again. Signs the account out everywhere. */
+  deleteAccount: (password: string) =>
+    request<{ ok: true; deletedWorkspaces: number; leftWorkspaces: number }>("/api/auth/me", {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
+    }),
 
   workspaces: () => request<{ workspaces: WorkspaceSummary[] }>("/api/workspaces"),
   createWorkspace: (name: string, goal: string) =>
@@ -117,6 +123,10 @@ export const api = {
     request<{ ok: true }>(`/api/workspaces/${id}`, { method: "PATCH", body: JSON.stringify({ goal }) }),
   setPlan: (id: string, plan: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}`, { method: "PATCH", body: JSON.stringify({ plan }) }),
+  /** Everything in the workspace as one object. The server logs that you took a copy. */
+  exportWorkspace: (id: string) => request<Record<string, unknown>>(`/api/workspaces/${id}/export`),
+  /** Owner only. Removes the workspace for every member. */
+  deleteWorkspace: (id: string) => request<{ ok: true }>(`/api/workspaces/${id}`, { method: "DELETE" }),
 
   events: (id: string) => request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events`),
   postMessage: (id: string, text: string, toAgentId?: string) =>

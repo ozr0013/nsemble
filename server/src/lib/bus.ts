@@ -12,7 +12,15 @@ export type BusMessage =
   | { type: "event"; workspaceId: string; event: unknown }
   | { type: "proposals"; workspaceId: string }
   | { type: "agents"; workspaceId: string }
-  | { type: "presence"; workspaceId: string; participants: unknown[] };
+  | { type: "presence"; workspaceId: string; participants: unknown[] }
+  /** The last message a workspace's sockets get; the server hangs up after it. */
+  | { type: "workspace.deleted"; workspaceId: string }
+  /**
+   * Server-side only, never sent to clients: hang up the sockets of a person
+   * (and their agents) who no longer has access. A socket is authenticated
+   * once, when it opens, so losing access has to reach it this way.
+   */
+  | { type: "access.revoked"; workspaceId: string; userId: string; agentIds: string[] };
 
 export function publish(msg: BusMessage) {
   bus.emit(`ws:${msg.workspaceId}`, msg);

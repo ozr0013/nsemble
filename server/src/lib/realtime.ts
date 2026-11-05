@@ -8,12 +8,27 @@ import * as decoding from "lib0/decoding";
 
 import { agentFromToken, isMember, readToken } from "./auth.js";
 import { getRoom, flush, type Room } from "./ydocs.js";
-import { subscribe, publish } from "./bus.js";
+import { subscribe, publish, type BusMessage } from "./bus.js";
 import { recentEvents } from "./events.js";
 import { clientFrom, closeUserSession, openUserSession, type Client } from "./sessions.js";
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
+
+/**
+ * Close code for "this workspace no longer exists". 4000-4999 are left to
+ * applications by the websocket spec; 4404 reads as not-found. Clients can
+ * stop reconnecting when they see it.
+ */
+export const CLOSE_WORKSPACE_DELETED = 4404;
+/** Close code for "you no longer have access", e.g. the account was deleted. */
+export const CLOSE_ACCESS_REVOKED = 4403;
+
+type Who = { kind: "user" | "agent"; id: string; name: string };
+
+const revokes = (msg: BusMessage, who: Who) =>
+  msg.type === "access.revoked" &&
+  ((who.kind === "user" && who.id === msg.userId) || (who.kind === "agent" && msg.agentIds.includes(who.id)));
 
 const awarenessByRoom = new WeakMap<Room, awarenessProtocol.Awareness>();
 
@@ -66,7 +81,7 @@ export function attachRealtime(server: Server) {
       if (url.pathname === "/ws/doc") {
         const docKey = url.searchParams.get("doc") || "notes";
         docWss.handleUpgrade(req, socket, head, (ws) => {
-          void handleDoc(ws, workspaceId, docKey);
+          void handleDoc(ws, workspaceId, docKey, who);
         });
       } else if (url.pathname === "/ws/events") {
         const client = clientFrom(req.headers["user-agent"], url.searchParams.get("client"));
@@ -82,10 +97,18 @@ export function attachRealtime(server: Server) {
 
 /* ------------------------------- doc channel ------------------------------ */
 
-async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string) {
+async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string, who: Who) {
   const room = await getRoom(workspaceId, docKey);
+
+  // Someone who loses access mid-session is hung up, not left editing.
+  const unsubscribe = subscribe(workspaceId, (msg) => {
+    if (revokes(msg, who)) ws.close(CLOSE_ACCESS_REVOKED, "access revoked");
+  });
   const awareness = awarenessFor(room);
-  const conn = { send: (data: Uint8Array) => safeSend(ws, data) };
+  const conn = {
+    send: (data: Uint8Array) => safeSend(ws, data),
+    close: () => ws.close(CLOSE_WORKSPACE_DELETED, "workspace deleted"),
+  };
   room.conns.add(conn);
 
   // Step 1 of the Yjs sync protocol: tell the client our state vector.
@@ -151,6 +174,7 @@ async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string) {
   });
 
   const cleanup = () => {
+    unsubscribe();
     room.doc.off("update", onDocUpdate);
     awareness.off("update", onAwareness);
     room.conns.delete(conn);
@@ -165,12 +189,7 @@ async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string) {
 
 const presence = new Map<string, Map<string, { kind: string; id: string; name: string }>>();
 
-function handleEvents(
-  ws: WebSocket,
-  workspaceId: string,
-  who: { kind: "user" | "agent"; id: string; name: string },
-  client: Client
-) {
+function handleEvents(ws: WebSocket, workspaceId: string, who: Who, client: Client) {
   const connId = `${who.kind}:${who.id}:${Math.random().toString(36).slice(2, 8)}`;
   if (!presence.has(workspaceId)) presence.set(workspaceId, new Map());
   presence.get(workspaceId)!.set(connId, who);
@@ -188,7 +207,13 @@ function handleEvents(
     });
 
   const unsubscribe = subscribe(workspaceId, (msg) => {
+    if (msg.type === "access.revoked") {
+      if (revokes(msg, who)) ws.close(CLOSE_ACCESS_REVOKED, "access revoked");
+      return; // server-side only; it names people, so it never goes out
+    }
     sendJson(ws, msg);
+    // The message just sent tells the client why; then hang up.
+    if (msg.type === "workspace.deleted") ws.close(CLOSE_WORKSPACE_DELETED, "workspace deleted");
   });
 
   // Replay the tail of the log so a joining client has immediate context.

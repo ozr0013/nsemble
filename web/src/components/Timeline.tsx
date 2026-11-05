@@ -5,6 +5,7 @@ import Panel, { clock } from "./Panel";
 const LABELS: Record<string, string> = {
   "session.created": "opened the workspace",
   "member.joined": "joined",
+  "member.left": "left",
   "agent.attached": "attached an agent",
   "agent.connected": "connected",
   "goal.set": "set the goal",
@@ -14,6 +15,7 @@ const LABELS: Record<string, string> = {
   "proposal.approved": "approved",
   "proposal.rejected": "rejected",
   "doc.updated": "wrote to the doc",
+  "workspace.exported": "downloaded a copy of the workspace",
 };
 
 const TONE: Record<string, string> = {
@@ -33,6 +35,7 @@ export function detail(e: WamEvent) {
   if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.rejected") return p.title;
   if (e.type === "doc.updated") return p.docKey ?? "notes";
   if (e.type === "session.created") return p.name;
+  if (e.type === "member.left") return p.newOwnerName ? `${p.newOwnerName} now owns the workspace` : "";
   return "";
 }
 

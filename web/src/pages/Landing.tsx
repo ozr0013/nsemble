@@ -623,6 +623,12 @@ export default function Landing() {
           <a href={REPO_URL} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 hover:text-night-text">
             <IconGithub className="h-3.5 w-3.5" /> GitHub
           </a>
+          <Link to="/privacy" className="hover:text-night-text">
+            Privacy
+          </Link>
+          <Link to="/terms" className="hover:text-night-text">
+            Terms
+          </Link>
           <a href="#top" className="hover:text-night-text">
             Back to top ↑
           </a>

@@ -227,6 +227,31 @@ body {
   @apply text-[12px] text-app-faint transition hover:text-app-text;
 }
 
+/* The confirm button of a destructive dialog. Red, not the orange accent,
+   which means live and approved. */
+.btn-danger {
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-red-500/85 px-4 py-1.5 text-[12.5px] font-medium
+    text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
+/* Long-form reading: the privacy policy and the terms. */
+.legal > :first-child { margin-top: 0; }
+.legal h2 {
+  @apply mt-9 text-[17px] font-semibold tracking-[-0.01em] text-app-text;
+}
+.legal p {
+  @apply mt-3 text-[14px] leading-relaxed text-app-muted;
+}
+.legal ul {
+  @apply mt-3 list-disc space-y-1.5 pl-5 text-[14px] leading-relaxed text-app-muted marker:text-app-faint;
+}
+.legal strong {
+  @apply font-medium text-app-text;
+}
+.legal a {
+  @apply text-app-text underline decoration-white/30 underline-offset-2 transition hover:decoration-app-accent;
+}
+
 .pill {
   @apply inline-flex items-center rounded-full bg-white/[.06] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-app-muted;
 }

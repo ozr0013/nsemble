@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { db, id as newId, now, agents, memberships, proposals, users, workspaces } from "../db/index.js";
 import { requireAgent, requireScope } from "../lib/auth.js";
-import { appendEvent, listEvents, recentEvents } from "../lib/events.js";
+import { appendEvent, DELETED_AGENT, DELETED_USER, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
 
@@ -145,8 +145,8 @@ agentRouter.get("/proposals", requireScope("read"), async (req, res) => {
       action: JSON.parse(p.action),
       status: p.status,
       mine: p.agentId === req.agent!.id,
-      agent: p.agentId ? (agentName.get(p.agentId) ?? "unknown") : null,
-      decidedBy: p.decidedById ? (userName.get(p.decidedById) ?? null) : null,
+      agent: p.agentId ? (agentName.get(p.agentId) ?? DELETED_AGENT) : null,
+      decidedBy: p.decidedById ? (userName.get(p.decidedById) ?? DELETED_USER) : null,
       createdAt: p.createdAt,
       decidedAt: p.decidedAt,
     })),

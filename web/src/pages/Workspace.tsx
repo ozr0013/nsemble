@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   api,
   getToken,
@@ -22,6 +22,8 @@ import Members from "../components/Members";
 import Onboarding from "../components/Onboarding";
 import { isUIPreview } from "../lib/preview-mode";
 import { WorkspaceLocation, workspaceSection, workspaceSections, type WorkspaceSection } from "../lib/workspace-navigation";
+import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
+import { downloadJson, slug } from "../lib/download";
 
 type Presence = { kind: string; id: string; name: string };
 
@@ -45,6 +47,9 @@ export default function Workspace({ me }: { me: User }) {
   const setWorkspaceLocation = useContext(WorkspaceLocation);
   const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop || isUIPreview ? "console" : "notes");
   const [copied, setCopied] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
   // Re-render every 15s so the "agents active" pill ages out without new events.
   const [, tick] = useState(0);
@@ -52,6 +57,14 @@ export default function Workspace({ me }: { me: User }) {
     const t = setInterval(() => tick((n) => n + 1), 15_000);
     return () => clearInterval(t);
   }, []);
+  const navigate = useNavigate();
+
+  // The workspace is gone, deleted here or by its owner elsewhere. Release the
+  // tray's socket too, or it keeps reconnecting to a workspace that 401s.
+  const leaveDeleted = useCallback(() => {
+    desktop?.session({ workspaceId: null, workspaceName: null });
+    navigate("/", { replace: true, state: { notice: "That workspace was deleted." } });
+  }, [navigate]);
 
   const loadDetail = useCallback(async () => {
     const { workspace } = await api.workspace(id);
@@ -97,14 +110,20 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "event") {
         setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
         const t = msg.event.type as string;
-        if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "plan.set" || t === "goal.set") void loadDetail();
+        if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "member.left" || t === "plan.set" || t === "goal.set") void loadDetail();
       } else if (msg.type === "proposals") void loadProposals();
       else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
       else if (msg.type === "presence") setPresence(msg.participants);
+      else if (msg.type === "workspace.deleted") leaveDeleted();
+    };
+    // 4403: this account lost access (deleted in another tab or device). A full
+    // reload re-checks the session and lands on sign-in.
+    ws.onclose = (e) => {
+      if (e.code === 4403) window.location.assign("/");
     };
 
     return () => ws.close();
-  }, [id, loadProposals, loadDetail]);
+  }, [id, loadProposals, loadDetail, leaveDeleted]);
 
   useEffect(() => {
     if (detail) desktop?.session({ token: getToken(), workspaceId: id, workspaceName: detail.name });
@@ -127,6 +146,20 @@ export default function Workspace({ me }: { me: User }) {
     setTimeout(() => setCopied(null), ok ? 1200 : 8000);
   }
 
+  async function exportData() {
+    if (!detail) return;
+    setExporting(true);
+    setExportError("");
+    try {
+      const bundle = await api.exportWorkspace(id);
+      downloadJson(bundle, `nsemble-${slug(detail.name)}-${new Date().toISOString().slice(0, 10)}.json`);
+    } catch (err) {
+      setExportError((err as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
+
   if (!detail) {
     return <div className="grid flex-1 place-items-center font-mono text-[12px] uppercase tracking-wide text-app-faint">Loading workspace…</div>;
   }
@@ -136,6 +169,7 @@ export default function Workspace({ me }: { me: User }) {
     (a) => a.lastSeenAt !== null && Date.now() - new Date(a.lastSeenAt).getTime() < 2 * 60_000,
   ).length;
   const isOnline = (userId: string) => presence.some((p) => p.kind === "user" && p.id === userId);
+  const isOwner = detail.members.some((m) => m.id === me.id && m.role === "owner");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 pb-5 pt-5">
@@ -220,6 +254,17 @@ export default function Workspace({ me }: { me: User }) {
                   <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
                   <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} />
                   <Members members={detail.members} online={presence} agents={detail.agents} />
+                  <div className="flex items-center justify-between gap-3 px-4 pb-4 pt-3">
+                    <button className="btn-link" disabled={exporting} onClick={() => void exportData()} title="Everything in this workspace as a JSON file">
+                      {exporting ? "Preparing…" : "Download workspace data"}
+                    </button>
+                    {isOwner && (
+                      <button className="text-[12px] text-red-400/80 transition hover:text-red-300" onClick={() => setConfirmingDelete(true)}>
+                        Delete workspace
+                      </button>
+                    )}
+                  </div>
+                  {exportError && <p className="px-4 pb-3 text-[12px] text-red-400">{exportError}</p>}
                 </div>
               )}
               {tab === "console" &&
@@ -232,6 +277,18 @@ export default function Workspace({ me }: { me: User }) {
           </section>
         </div>
       </div>
+
+      {confirmingDelete && (
+        <DeleteWorkspaceDialog
+          name={detail.name}
+          members={detail.members.length}
+          onClose={() => setConfirmingDelete(false)}
+          onConfirm={async () => {
+            await api.deleteWorkspace(id);
+            leaveDeleted(); // the socket usually gets here first; this covers a dropped one
+          }}
+        />
+      )}
     </div>
   );
 }

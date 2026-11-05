@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate, Route, Routes, useMatch, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { api, clearToken, getToken, type User } from "./lib/api";
 import { desktop, isDesktop } from "./lib/desktop";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Workspace from "./pages/Workspace";
+import Account from "./pages/Account";
+import { Privacy, Terms } from "./pages/Legal";
 import { LogoMark } from "./components/Logo";
 import { isUIPreview } from "./lib/preview-mode";
 import { WorkspaceLocation, workspaceSection, workspaceSections } from "./lib/workspace-navigation";
@@ -23,11 +25,15 @@ function Backdrop() {
   );
 }
 
+/** Breadcrumb names for pages outside a workspace. */
+const PAGE_NAMES: Record<string, string> = { "/account": "Account", "/privacy": "Privacy policy", "/terms": "Terms of service" };
+
 function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: () => void; children: React.ReactNode }) {
   const match = useMatch("/w/:id");
   const [params] = useSearchParams();
   const [workspace, setWorkspace] = useState<{ id: string; name: string }>();
   const currentSection = workspaceSections[workspaceSection(params.get("view"))];
+  const pageName = PAGE_NAMES[useLocation().pathname];
   return (
     <div className={`app relative isolate flex flex-col font-display ${isUIPreview ? "h-[calc(100dvh-2.5rem)]" : "h-screen"}`}>
       <Backdrop />
@@ -44,7 +50,7 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
                 <li className="min-w-0 truncate"><Link to={`/w/${match.params.id}`} className="text-app-muted hover:text-app-text">{workspace && workspace.id === match.params.id ? workspace.name : "Workspace"}</Link></li>
                 <li aria-hidden="true" className="text-app-faint">/</li>
                 <li aria-current="page" className="shrink-0 font-medium text-app-text">{currentSection}</li>
-              </> : <li className="text-app-muted">{user ? "All workspaces" : "Sign in"}</li>}
+              </> : <li className="text-app-muted">{pageName ?? (user ? "All workspaces" : "Sign in")}</li>}
             </ol>
           </nav>
           {user ? (
@@ -55,6 +61,9 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
               </summary>
               <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-white/15 bg-app-surface p-2 shadow-xl">
                 <p className="truncate px-2 py-2 text-[12px] text-app-muted">{user.email}</p>
+              <Link to="/account" className="block w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]">
+                Account
+              </Link>
               <button className="w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]" onClick={onSignOut}>
                 Sign out
               </button>
@@ -90,6 +99,14 @@ export default function App() {
     clearToken();
     setUser(null);
     navigate("/login");
+  }
+
+  // The server already cleared the cookie and the account is gone; drop the
+  // local token too so nothing tries to use it.
+  function accountDeleted() {
+    clearToken();
+    setUser(null);
+    navigate("/", { replace: true });
   }
 
   if (loading) {
@@ -140,6 +157,35 @@ export default function App() {
             <Shell user={null} onSignOut={signOut}>
               <Login onAuth={setUser} />
             </Shell>
+          )
+        }
+      />
+      {/* Readable signed in or out: linked from the landing page and sign-up. */}
+      <Route
+        path="/privacy"
+        element={
+          <Shell user={user} onSignOut={signOut}>
+            <Privacy />
+          </Shell>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <Shell user={user} onSignOut={signOut}>
+            <Terms />
+          </Shell>
+        }
+      />
+      <Route
+        path="/account"
+        element={
+          user ? (
+            <Shell user={user} onSignOut={signOut}>
+              <Account me={user} onDeleted={accountDeleted} />
+            </Shell>
+          ) : (
+            <Navigate to="/login" />
           )
         }
       />
