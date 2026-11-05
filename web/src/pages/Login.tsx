@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, setToken, type User } from "../lib/api";
 import { desktop, isDesktop } from "../lib/desktop";
 import { isUIPreview } from "../lib/preview-mode";
@@ -55,6 +55,19 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
           <button className="btn-go w-full py-2" disabled={busy || !email || !password}>
             {busy ? "Working…" : mode === "login" ? "Sign in" : "Create account"}
           </button>
+          {mode === "register" && (
+            <p className="pt-1 text-[11.5px] leading-snug text-app-faint">
+              By creating an account you agree to the{" "}
+              <Link to="/terms" className="underline decoration-white/25 underline-offset-2 hover:text-app-text">
+                terms
+              </Link>{" "}
+              and{" "}
+              <Link to="/privacy" className="underline decoration-white/25 underline-offset-2 hover:text-app-text">
+                privacy policy
+              </Link>
+              .
+            </p>
+          )}
         </form>
 
         <div className="mt-5 flex flex-col items-start gap-2">

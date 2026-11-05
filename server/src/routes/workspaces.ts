@@ -15,8 +15,9 @@ import {
   users,
   workspaces,
 } from "../db/index.js";
-import { isMember, requireMember, requireUser } from "../lib/auth.js";
-import { appendEvent, listEvents } from "../lib/events.js";
+import { isMember, requireMember, requireOwner, requireUser } from "../lib/auth.js";
+import { deleteWorkspace } from "../lib/deletion.js";
+import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
 
@@ -179,6 +180,20 @@ workspacesRouter.patch("/:workspaceId", requireMember, async (req, res) => {
   res.json({ ok: true });
 });
 
+/**
+ * Deletes the workspace and everything in it for every member: timeline,
+ * proposals, the shared doc, and its agents' tokens. Owner only, since it
+ * destroys other people's work too.
+ */
+workspacesRouter.delete("/:workspaceId", requireOwner, async (req, res, next) => {
+  try {
+    await deleteWorkspace(req.params.workspaceId);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err); // Express 4 doesn't catch async errors on its own
+  }
+});
+
 /* ---------------------------------- doc ----------------------------------- */
 
 const humanActionSchema = z.object({
@@ -246,6 +261,79 @@ workspacesRouter.post("/:workspaceId/messages", requireMember, async (req, res) 
   res.json({ event });
 });
 
+/* --------------------------------- export --------------------------------- */
+
+/**
+ * Everything in a workspace as one JSON file: the workspace, its members, its
+ * agents, the whole log, the proposals and the docs. Any member may take a
+ * copy, since members can already read all of it; the copy is logged so the
+ * team can see who took one. Columns are named, not `select()`ed, so agent
+ * tokens and password hashes can't ride along if the schema grows.
+ */
+workspacesRouter.get("/:workspaceId/export", requireMember, async (req, res) => {
+  const { workspaceId } = req.params;
+  const rows = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+  const workspace = rows[0];
+  if (!workspace) return res.status(404).json({ error: "no such workspace" });
+
+  const [memberRows, agentRows, log, proposalList, docRows] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        role: memberships.role,
+        joinedAt: memberships.createdAt,
+      })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(memberships.workspaceId, workspaceId)),
+    db
+      .select({
+        id: agents.id,
+        name: agents.name,
+        ownerId: agents.ownerId,
+        scopes: agents.scopes,
+        createdAt: agents.createdAt,
+        lastSeenAt: agents.lastSeenAt,
+        revokedAt: agents.revokedAt,
+      })
+      .from(agents)
+      .where(eq(agents.workspaceId, workspaceId)),
+    allEvents(workspaceId),
+    shapedProposals(workspaceId),
+    db.select({ key: docs.key }).from(docs).where(eq(docs.workspaceId, workspaceId)),
+  ]);
+  // From the live doc, so edits still waiting to be saved are included.
+  const docTexts = await Promise.all(docRows.map(async ({ key }) => ({ key, text: await readDoc(workspaceId, key) })));
+
+  const exportedAt = now();
+  const bundle = {
+    format: "nsemble.workspace-export",
+    version: 1,
+    exportedAt,
+    exportedBy: { id: req.user!.id, name: req.user!.name },
+    workspace: {
+      id: workspace.id,
+      name: workspace.name,
+      goal: workspace.goal,
+      plan: workspace.plan,
+      createdAt: workspace.createdAt,
+    },
+    members: memberRows,
+    agents: agentRows.map((a) => ({ ...a, scopes: a.scopes.split(",") })),
+    events: log,
+    proposals: proposalList,
+    docs: docTexts,
+  };
+
+  await appendEvent(workspaceId, "workspace.exported", {}, { userId: req.user!.id });
+
+  const slug = workspace.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
+  res.setHeader("Content-Disposition", `attachment; filename="nsemble-${slug}-${exportedAt.slice(0, 10)}.json"`);
+  res.type("json").send(JSON.stringify(bundle, null, 2));
+});
+
 /* --------------------------------- agents --------------------------------- */
 
 workspacesRouter.post("/:workspaceId/agents", requireMember, async (req, res) => {
@@ -302,17 +390,26 @@ workspacesRouter.delete("/:workspaceId/agents/:agentId", requireMember, async (r
 /* ------------------------------- proposals -------------------------------- */
 
 workspacesRouter.get("/:workspaceId/proposals", requireMember, async (req, res) => {
+  res.json({ proposals: await shapedProposals(req.params.workspaceId) });
+});
+
+/** A workspace's proposals, newest first, with agent, owner and decider names resolved. */
+async function shapedProposals(workspaceId: string) {
   const rows = await db
     .select()
     .from(proposals)
-    .where(eq(proposals.workspaceId, req.params.workspaceId))
+    .where(eq(proposals.workspaceId, workspaceId))
     .orderBy(desc(proposals.createdAt));
 
   const agentIds = [...new Set(rows.map((p) => p.agentId).filter(Boolean))] as string[];
   const deciderIds = [...new Set(rows.map((p) => p.decidedById).filter(Boolean))] as string[];
 
+  // Named columns, so agent tokens are never loaded; this feeds the export too.
   const agentRows = agentIds.length
-    ? await db.select().from(agents).where(inArray(agents.id, agentIds))
+    ? await db
+        .select({ id: agents.id, name: agents.name, ownerId: agents.ownerId })
+        .from(agents)
+        .where(inArray(agents.id, agentIds))
     : [];
   const ownerIds = [...new Set(agentRows.map((a) => a.ownerId))];
   const peopleIds = [...new Set([...deciderIds, ...ownerIds])];
@@ -323,29 +420,29 @@ workspacesRouter.get("/:workspaceId/proposals", requireMember, async (req, res) 
   const agentById = new Map(agentRows.map((a) => [a.id, a]));
   const personById = new Map(peopleRows.map((u) => [u.id, u]));
 
-  res.json({
-    proposals: rows.map((p) => {
-      const agent = p.agentId ? agentById.get(p.agentId) : undefined;
-      return {
-        id: p.id,
-        title: p.title,
-        rationale: p.rationale,
-        action: JSON.parse(p.action),
-        status: p.status,
-        createdAt: p.createdAt,
-        decidedAt: p.decidedAt,
-        decidedBy: p.decidedById ? (personById.get(p.decidedById) ?? null) : null,
-        agent: agent
-          ? {
-              id: agent.id,
-              name: agent.name,
-              owner: personById.get(agent.ownerId) ?? { id: agent.ownerId, name: "unknown" },
-            }
+  return rows.map((p) => {
+    const agent = p.agentId ? agentById.get(p.agentId) : undefined;
+    return {
+      id: p.id,
+      title: p.title,
+      rationale: p.rationale,
+      action: JSON.parse(p.action),
+      status: p.status,
+      createdAt: p.createdAt,
+      decidedAt: p.decidedAt,
+      decidedBy: p.decidedById ? (personById.get(p.decidedById) ?? { id: p.decidedById, name: DELETED_USER }) : null,
+      agent: agent
+        ? {
+            id: agent.id,
+            name: agent.name,
+            owner: personById.get(agent.ownerId) ?? { id: agent.ownerId, name: "unknown" },
+          }
+        : p.agentId
+          ? { id: p.agentId, name: DELETED_AGENT, owner: { id: "", name: DELETED_USER } }
           : null,
-      };
-    }),
+    };
   });
-});
+}
 
 async function decide(
   proposalId: string,

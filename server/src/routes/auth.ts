@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { db, users, id as newId, now } from "../db/index.js";
 import { COOKIE, hashPassword, readToken, requireUser, signToken, verifyPassword } from "../lib/auth.js";
+import { deleteAccount } from "../lib/deletion.js";
 import { logActivity } from "../lib/sessions.js";
 
 export const authRouter = Router();
@@ -68,4 +69,27 @@ authRouter.post("/logout", async (req, res) => {
 
 authRouter.get("/me", requireUser, (req, res) => {
   res.json({ user: req.user });
+});
+
+/**
+ * Deletes the signed-in account (see `deleteAccount` for what it leaves
+ * behind). Asks for the password again, so a stolen session token alone
+ * can't destroy an account. A wrong password is 403, not 401: clients read
+ * 401 as "signed out".
+ */
+authRouter.delete("/me", requireUser, async (req, res, next) => {
+  const parsed = z.object({ password: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "password is required" });
+
+  try {
+    const rows = await db.select().from(users).where(eq(users.id, req.user!.id)).limit(1);
+    if (!rows[0] || !(await verifyPassword(parsed.data.password, rows[0].passwordHash))) {
+      return res.status(403).json({ error: "wrong password" });
+    }
+    const outcome = await deleteAccount(req.user!.id);
+    res.clearCookie(COOKIE);
+    res.json({ ok: true, ...outcome });
+  } catch (err) {
+    next(err); // Express 4 doesn't catch async errors on its own
+  }
 });

@@ -28,7 +28,8 @@ type Frame =
   | { type: "event"; event: WamEvent }
   | { type: "proposals" }
   | { type: "agents" }
-  | { type: "presence" };
+  | { type: "presence" }
+  | { type: "workspace.deleted" };
 
 type WamEvent = { seq: number; type: string; payload: Record<string, unknown>; actor: { kind: string; name: string } };
 
@@ -121,6 +122,9 @@ export class TrayController {
         this.react(frame.event);
       } else if (frame.type === "proposals") {
         void this.refreshPending();
+      } else if (frame.type === "workspace.deleted") {
+        // Let go of it; reconnecting would only collect 401s every 5 seconds.
+        this.update({ workspaceId: null, workspaceName: null });
       }
     });
     socket.on("close", () => this.scheduleReconnect());

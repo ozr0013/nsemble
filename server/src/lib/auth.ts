@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 
-import { db, now, agents, memberships } from "../db/index.js";
+import { db, now, agents, memberships, users } from "../db/index.js";
 import { appendEvent } from "./events.js";
 import { publish } from "./bus.js";
 import { AGENT_IDLE_MS, touchAgentSession } from "./sessions.js";
@@ -54,12 +54,24 @@ function tokenFromRequest(req: Request): string | null {
   return header?.startsWith("Bearer ") ? header.slice(7) : null;
 }
 
-/** Requires a signed-in human. */
-export function requireUser(req: Request, res: Response, next: NextFunction) {
+/**
+ * Requires a signed-in human whose account still exists. The JWT alone can't
+ * tell: it stays valid for 30 days whether or not the account is deleted, so
+ * each request also looks the user up (one primary-key read).
+ */
+export async function requireUser(req: Request, res: Response, next: NextFunction) {
   const token = tokenFromRequest(req);
-  const user = token ? readToken(token) : null;
-  if (!user) return res.status(401).json({ error: "not signed in" });
-  req.user = user;
+  const claims = token ? readToken(token) : null;
+  if (!claims) return res.status(401).json({ error: "not signed in" });
+
+  const rows = await db
+    .select({ id: users.id, email: users.email, name: users.name })
+    .from(users)
+    .where(eq(users.id, claims.id))
+    .limit(1);
+  if (!rows[0]) return res.status(401).json({ error: "not signed in" });
+
+  req.user = rows[0];
   next();
 }
 
@@ -78,6 +90,18 @@ export async function requireMember(req: Request, res: Response, next: NextFunct
   if (!req.user) return res.status(401).json({ error: "not signed in" });
   if (!(await isMember(req.user.id, workspaceId))) {
     return res.status(403).json({ error: "not a member of this workspace" });
+  }
+  next();
+}
+
+/** Requires the signed-in human to own the workspace in the path. Use in place of requireMember. */
+export async function requireOwner(req: Request, res: Response, next: NextFunction) {
+  const workspaceId = req.params.workspaceId ?? req.params.id;
+  if (!req.user) return res.status(401).json({ error: "not signed in" });
+  const membership = await isMember(req.user.id, workspaceId);
+  if (!membership) return res.status(403).json({ error: "not a member of this workspace" });
+  if (membership.role !== "owner") {
+    return res.status(403).json({ error: "only the workspace owner can do that" });
   }
   next();
 }

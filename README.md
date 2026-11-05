@@ -198,12 +198,12 @@ document changes become proposals for human approval. See the
 Start the server, then run:
 
 ```bash
-npm run smoke                                                        # 29 API and approval gate checks
+npm run smoke                                                        # 57 API, approval gate, export, and deletion checks
 node scripts/crdt-check.mjs <userToken> <workspaceId> <agentToken>   # concurrent editing and persistence
 node scripts/mcp-check.mjs <agentToken>                              # MCP bridge end to end
 ```
 
-The smoke suite verifies that a proposal does not change the document, an agent without `write` cannot write directly, rejected proposals leave the document alone, approved ones land, a decision cannot be made twice, the log has no gaps, agent actions are attributed to the agent rather than its owner, and revoked tokens stop working.
+The smoke suite verifies that a proposal does not change the document, an agent without `write` cannot write directly, rejected proposals leave the document alone, approved ones land, a decision cannot be made twice, the log has no gaps, agent actions are attributed to the agent rather than its owner, revoked tokens stop working, only the owner can delete a workspace, which hangs up its open sockets and cuts off its agents, and deleting an account signs it out everywhere, hands its shared workspaces on, and leaves its name nowhere in the shared log.
 
 ## Project layout
 
@@ -214,7 +214,7 @@ mcp/       stdio MCP server (the bring your own agent bridge)
 scripts/   smoke, CRDT, and MCP verification scripts
 ```
 
-**Data model:** `users`, `workspaces`, `memberships`, `agents`, `events`, `proposals`, `docs`. Tables use portable types (text ids, ISO timestamps), so moving to Postgres means swapping the dialect in `server/src/db/index.ts`. Schema lives in `server/src/db/schema.ts` and is applied at boot.
+**Data model:** `users`, `workspaces`, `memberships`, `agents`, `events`, `proposals`, `docs`, `sessions`, `activity`, in Postgres. Schema lives in `server/src/db/schema.ts` and is applied at boot. Deleting a workspace or an account goes through `server/src/lib/deletion.ts`; the privacy policy (`/privacy`) describes what is stored and what deletion removes.
 
 ## Roadmap
 

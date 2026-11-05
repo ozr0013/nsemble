@@ -5,6 +5,7 @@ import { publish } from "./bus.js";
 export type EventType =
   | "session.created"
   | "member.joined"
+  | "member.left"
   | "agent.attached"
   | "agent.connected"
   | "goal.set"
@@ -13,9 +14,18 @@ export type EventType =
   | "proposal.created"
   | "proposal.approved"
   | "proposal.rejected"
-  | "doc.updated";
+  | "doc.updated"
+  | "workspace.exported";
 
 type Actor = { userId?: string | null; agentId?: string | null };
+
+/**
+ * What a deleted account, or an agent it owned, is called from then on. Their
+ * events keep the old ids, which now point at nothing, so attribution stays
+ * structurally intact while the person is no longer identifiable.
+ */
+export const DELETED_USER = "Deleted user";
+export const DELETED_AGENT = "Deleted agent";
 
 export type ShapedEvent = {
   id: string;
@@ -96,22 +106,33 @@ export async function shapeEvents(rows: EventRow[]): Promise<ShapedEvent[]> {
   const userById = new Map(userRows.map((u) => [u.id, u]));
   const agentById = new Map(agentRows.map((a) => [a.id, a]));
 
-  return rows.map((r) => {
-    const agent = r.actorAgentId ? agentById.get(r.actorAgentId) : undefined;
-    const user = r.actorUserId ? userById.get(r.actorUserId) : undefined;
-    return {
-      id: r.id,
-      seq: r.seq,
-      type: r.type,
-      payload: safeParse(r.payload),
-      createdAt: r.createdAt,
-      actor: agent
-        ? { kind: "agent" as const, id: agent.id, name: agent.name, ownerId: agent.ownerId }
-        : user
-          ? { kind: "user" as const, id: user.id, name: user.name }
-          : { kind: "system" as const, id: "system", name: "system" },
-    };
-  });
+  return rows.map((r) => ({
+    id: r.id,
+    seq: r.seq,
+    type: r.type,
+    payload: safeParse(r.payload),
+    createdAt: r.createdAt,
+    actor: actorOf(r, agentById, userById),
+  }));
+}
+
+/** An id with no row behind it belonged to a deleted account; it is not "system". */
+function actorOf(
+  r: EventRow,
+  agentById: Map<string, { id: string; name: string; ownerId: string }>,
+  userById: Map<string, { id: string; name: string }>
+): ShapedEvent["actor"] {
+  if (r.actorAgentId) {
+    const agent = agentById.get(r.actorAgentId);
+    return agent
+      ? { kind: "agent", id: agent.id, name: agent.name, ownerId: agent.ownerId }
+      : { kind: "agent", id: r.actorAgentId, name: DELETED_AGENT };
+  }
+  if (r.actorUserId) {
+    const user = userById.get(r.actorUserId);
+    return user ? { kind: "user", id: user.id, name: user.name } : { kind: "user", id: r.actorUserId, name: DELETED_USER };
+  }
+  return { kind: "system", id: "system", name: "system" };
 }
 
 async function shapeOne(row: EventRow) {
@@ -127,6 +148,20 @@ export async function listEvents(workspaceId: string, since = -1, limit = 500) {
     .orderBy(events.seq)
     .limit(limit);
   return shapeEvents(rows);
+}
+
+/**
+ * The whole log, oldest first, read in pages so that no single query is
+ * unbounded. For exports and anything else that needs every event.
+ */
+export async function allEvents(workspaceId: string, pageSize = 500) {
+  const all: ShapedEvent[] = [];
+  for (let since = -1; ; ) {
+    const page = await listEvents(workspaceId, since, pageSize);
+    all.push(...page);
+    if (page.length < pageSize) return all;
+    since = page[page.length - 1].seq;
+  }
 }
 
 /** The most recent `n` events, oldest first — used to seed a joining client. */

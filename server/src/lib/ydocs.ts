@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, docs, id as newId, now } from "../db/index.js";
 
 /**
@@ -11,10 +11,13 @@ import { db, docs, id as newId, now } from "../db/index.js";
  * flushed on a short timer.
  */
 
+/** One websocket editing a room. `close` hangs it up from the server side. */
+export type Conn = { send: (data: Uint8Array) => void; close: () => void };
+
 export type Room = {
   key: string;
   doc: Y.Doc;
-  conns: Set<{ send: (data: Uint8Array) => void }>;
+  conns: Set<Conn>;
   flushTimer?: NodeJS.Timeout;
 };
 
@@ -67,9 +70,34 @@ export async function flush(workspaceId: string, room: Room) {
   if (existing) {
     await db.update(docs).set({ text, ystate, updatedAt: now() }).where(eq(docs.id, existing.id));
   } else {
-    await db
-      .insert(docs)
-      .values({ id: newId(), workspaceId, key: room.key, text, ystate, updatedAt: now() });
+    // Create the row only while the workspace exists. A room can outlive its
+    // workspace for a moment (a save already in flight, a socket closing after
+    // the delete), and a plain insert would bring the deleted doc back. The
+    // check and the insert are one statement, and FOR KEY SHARE waits out a
+    // deletion in progress (which locks the workspace row first) before
+    // looking. The casts are needed because Postgres can't infer parameter
+    // types in an INSERT ... SELECT.
+    await db.execute(sql`
+      INSERT INTO docs (id, workspace_id, key, text, ystate, updated_at)
+      SELECT ${newId()}::text, ${workspaceId}::text, ${room.key}::text, ${text}::text, ${ystate}::bytea, ${now()}::text
+      WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ${workspaceId} FOR KEY SHARE)
+    `);
+  }
+}
+
+/**
+ * Forgets a workspace's live docs and hangs up everyone editing them, without
+ * saving. Called right after the workspace's rows are deleted, so the server
+ * stops holding its content in memory.
+ */
+export function dropRooms(workspaceId: string) {
+  const prefix = roomId(workspaceId, "");
+  for (const [rid, room] of rooms) {
+    if (!rid.startsWith(prefix)) continue;
+    clearTimeout(room.flushTimer);
+    room.flushTimer = undefined;
+    rooms.delete(rid);
+    for (const conn of room.conns) conn.close();
   }
 }
 

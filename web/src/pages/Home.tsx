@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, type WorkspaceSummary } from "../lib/api";
 import Panel from "../components/Panel";
+import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
 
 export default function Home() {
   const navigate = useNavigate();
@@ -12,6 +13,9 @@ export default function Home() {
   const [error, setError] = useState("");
   const [createError, setCreateError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<WorkspaceSummary | null>(null);
+  // Set by a page that sent us here, e.g. after a workspace was deleted.
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
 
   const load = () => api.workspaces().then(({ workspaces }) => setWorkspaces(workspaces));
   useEffect(() => { void load().catch((err) => setCreateError(err.message)); }, []);
@@ -41,14 +45,17 @@ export default function Home() {
       <div>
         <h1 className="text-[30px] font-semibold tracking-[-0.03em]">Your workspaces</h1>
         <p className="mt-2 text-[14px] text-app-muted">Open a workspace to continue with your team and agents.</p>
+        {notice && <p role="status" className="mt-3 text-[13px] text-app-text">{notice}</p>}
       </div>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Panel label={`${workspaces.length} workspace${workspaces.length === 1 ? "" : "s"}`}>
           {workspaces.length === 0 && <p className="p-5 text-[13px] text-app-muted">Your workspaces will appear here. Create one to get started.</p>}
           <ul className="divide-y divide-white/[.08]">
             {workspaces.map((w) => (
-              <li key={w.id}>
-                <Link to={`/w/${w.id}`} className="group flex items-start gap-4 px-5 py-6 transition hover:bg-white/[.05]">
+              // The highlight and `group` are on the row, not the link, so they
+              // hold while the pointer is on the delete button beside the link.
+              <li key={w.id} className="group relative transition hover:bg-white/[.05]">
+                <Link to={`/w/${w.id}`} className="flex items-start gap-4 py-6 pl-5 pr-14">
                   <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[.04] text-app-muted">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" /></svg>
                   </span>
@@ -59,6 +66,16 @@ export default function Home() {
                     <span className="mt-4 inline-flex items-center gap-2 text-[13px] font-medium text-app-text group-hover:text-app-accent">Open workspace <span aria-hidden="true">→</span></span>
                   </div>
                 </Link>
+                {w.role === "owner" && (
+                  <button
+                    onClick={() => setDeleting(w)}
+                    aria-label={`Delete ${w.name}`}
+                    title="Delete workspace"
+                    className="absolute right-4 top-5 grid h-7 w-7 place-items-center rounded-full text-[11px] text-app-faint opacity-0 transition hover:bg-white/[.08] hover:text-red-300 focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    ✕
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -90,6 +107,19 @@ export default function Home() {
           </details>
         </div>
       </div>
+
+      {deleting && (
+        <DeleteWorkspaceDialog
+          name={deleting.name}
+          members={deleting.counts.members}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            await api.deleteWorkspace(deleting.id);
+            setDeleting(null);
+            await load();
+          }}
+        />
+      )}
     </div>
   );
 }
