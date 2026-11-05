@@ -109,6 +109,20 @@ function scrubbed(
   if ((type === "member.removed" || type === "member.role_changed") && next.userId === by.userId) {
     swap("name", DELETED_USER);
   }
+  if (type === "message.posted" && Array.isArray(next.mentions)) {
+    // A mention is structured, so unlike the rest of a message's text this
+    // can't be someone else's words that happen to match their name.
+    const mentions = next.mentions as { kind: string; id: string; name: string }[];
+    next.mentions = mentions.map((m) => {
+      const isThem = m.kind === "user" ? m.id === by.userId : by.agentIds.has(m.id);
+      if (!isThem) return m;
+      const replacement = m.kind === "user" ? DELETED_USER : DELETED_AGENT;
+      const escaped = m.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      next.text = String(next.text).replace(new RegExp(`@${escaped}`, "gi"), () => `@${replacement}`);
+      changed = true;
+      return { ...m, name: replacement };
+    });
+  }
 
   return changed ? next : null;
 }

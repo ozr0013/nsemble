@@ -5,6 +5,7 @@ import {
   getToken,
   wsBase,
   wsProtocols,
+  type Participant,
   type Proposal,
   type User,
   type WamEvent,
@@ -161,6 +162,10 @@ export default function Workspace({ me }: { me: User }) {
   const isOwner = myRole === "owner";
   // The server enforces this; here it only avoids offering what would be refused.
   const readOnly = myRole === "viewer";
+  const participants: Participant[] = [
+    ...detail.agents.map((a) => ({ kind: "agent" as const, id: a.id, name: a.name })),
+    ...detail.members.filter((m) => m.id !== me.id).map((m) => ({ kind: "user" as const, id: m.id, name: m.name })),
+  ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 pb-5 pt-5">
@@ -243,7 +248,7 @@ export default function Workspace({ me }: { me: User }) {
               )}
             </div>
             <FlatPanels.Provider value={true}>
-              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} className="flex-1" />}
+              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" />}
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   {!readOnly && <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}

@@ -27,6 +27,7 @@ import {
 import { deleteWorkspace } from "../lib/deletion.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
+import { mentionsIn } from "../lib/mentions.js";
 import { applyAction, fitsInDoc, readDoc, type DocAction } from "../lib/ydocs.js";
 import { MAX_MESSAGE } from "../lib/limits.js";
 
@@ -283,6 +284,8 @@ workspacesRouter.post("/:workspaceId/messages", requireEditor, async (req, res) 
 
   const { workspaceId } = req.params;
   const payload: Record<string, unknown> = { text: parsed.data.text };
+  const mentions = await mentionsIn(workspaceId, parsed.data.text);
+  if (mentions.length) payload.mentions = mentions;
 
   // A note addressed to one specific agent, not the whole timeline. Resolve
   // and denormalize the name now so the client never has to look it up.

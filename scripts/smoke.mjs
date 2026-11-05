@@ -579,7 +579,55 @@ check(
   lateGone.status === 200 && !JSON.stringify(rolesLog.json.events).includes(late.name)
 );
 
-/* 16. size limits */
+/* 16. mentions */
+const talk = await call("/api/workspaces", { token: hernanToken, method: "POST", body: { name: "Mentions session" } });
+const talkId = talk.json.workspace.id;
+const pal = { email: `pal+${unique}@wam.test`, password: "password123", name: "Hern" };
+const palToken = (await call("/api/auth/register", { method: "POST", body: pal })).json.token;
+await invite(talkId, hernanToken, palToken);
+const palAgent = await call(`/api/workspaces/${talkId}/agents`, { token: palToken, method: "POST", body: { name: "Hern's Helper" } });
+const hernAgent = await call(`/api/workspaces/${talkId}/agents`, { token: hernanToken, method: "POST", body: { name: "Hern's Claude" } });
+const say = async (text) =>
+  (await call(`/api/workspaces/${talkId}/messages`, { token: hernanToken, method: "POST", body: { text } })).json.event?.payload?.mentions ?? [];
+const names = (mentions) => mentions.map((m) => m.name).sort().join("|");
+
+check("a name with spaces is mentioned whole", names(await say("@Hern's Claude please look")) === "Hern's Claude");
+check("the longest name wins over a shorter one it starts with", names(await say("@Hern's Helper and @Hern")) === "Hern|Hern's Helper");
+check("mentions are case-insensitive", names(await say("thanks @HERN")) === "Hern");
+check("an email address is not a mention", names(await say("write to someone@Hern")) === "");
+check("a name inside a longer word is not a mention", names(await say("@Hernando is unrelated")) === "");
+check("an unknown name is not a mention", names(await say("@nobody here?")) === "");
+const fromAgent = await call("/api/agent/messages", { agentToken: hernAgent.json.token, method: "POST", body: { text: "@Hern's Helper can you review?" } });
+check("agents can mention too", names(fromAgent.json.event?.payload?.mentions ?? []) === "Hern's Helper");
+
+await call(`/api/workspaces/${talkId}/messages`, {
+  token: hernanToken,
+  method: "POST",
+  body: { text: "A note just for you.", toAgentId: palAgent.json.agent.id },
+});
+const palContext = await call("/api/agent/context", { agentToken: palAgent.json.token });
+const forPal = palContext.json.mentionsOfYou?.map((m) => m.text) ?? [];
+check(
+  "an agent sees its mentions and notes in its context",
+  forPal.includes("@Hern's Helper can you review?") && forPal.includes("@Hern's Helper and @Hern") && forPal.includes("A note just for you."),
+  JSON.stringify(forPal)
+);
+const hernContext = await call("/api/agent/context", { agentToken: hernAgent.json.token });
+check(
+  "and not anyone else's",
+  hernContext.json.mentionsOfYou?.length === 1 && hernContext.json.mentionsOfYou[0].from === hernan.name,
+  JSON.stringify(hernContext.json.mentionsOfYou)
+);
+
+const palGone = await call("/api/auth/me", { token: palToken, method: "DELETE", body: { password: pal.password } });
+const talkLog = JSON.stringify((await call(`/api/workspaces/${talkId}/events`, { token: hernanToken })).json.events);
+check(
+  "deleting an account scrubs its mentions, and those of its agents",
+  palGone.status === 200 && !talkLog.includes("Hern's Helper") && talkLog.includes("@Deleted agent") && talkLog.includes("thanks @Deleted user"),
+  talkLog.slice(0, 300)
+);
+
+/* 17. size limits */
 const huge = "x".repeat(200_001);
 const proposeRaw = (agent, content) =>
   call("/api/agent/proposals", {
@@ -612,7 +660,7 @@ const stuckDecision = await call(`/api/workspaces/${rolesId}/proposals/${stuck.j
 const stuckState = (await call(`/api/workspaces/${rolesId}/proposals`, { token: hernanToken })).json.proposals.find((p) => p.id === stuck.json.proposal?.id);
 check("a proposal that can't fit stays pending", stuckDecision.status === 413 && stuckState?.status === "pending");
 
-/* 17. rate limits */
+/* 18. rate limits */
 const statuses = async (n, send) => {
   const seen = [];
   for (let i = 0; i < n; i++) seen.push(await send());
@@ -671,7 +719,7 @@ if (process.env.DATABASE_URL) {
   check("too many sign-ins from one IP get a 429", fromOneIp.join() === "401,401,401,429", fromOneIp.join());
 }
 
-/* 18. a server with no signing secret must not start */
+/* 19. a server with no signing secret must not start */
 if (process.env.DATABASE_URL) {
   const boot = (env) =>
     spawnSync("npx", ["tsx", "server/src/index.ts"], {

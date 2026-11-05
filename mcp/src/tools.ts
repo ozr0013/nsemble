@@ -33,7 +33,8 @@ export function createServer(binding: Binding): McpServer {
   server.tool(
     "wam_context",
     "Orient yourself in the shared nsemble workspace: the goal, the plan, who else is here, " +
-      "how many proposals are waiting, and the last 25 events. Call this first.",
+      "how many proposals are waiting, messages addressed to you (mentionsOfYou), and the last " +
+      "25 events. Call this first.",
     {},
     async () => text(await call("/context"))
   );
@@ -56,7 +57,8 @@ export function createServer(binding: Binding): McpServer {
   server.tool(
     "wam_post_message",
     "Say something in the shared timeline, attributed to you. Use this to " +
-      "explain what you are about to do so teammates can follow along.",
+      "explain what you are about to do so teammates can follow along. " +
+      "Write @Name to address a teammate or another agent.",
     { text: z.string().min(1) },
     async ({ text: body }) => text(await call("/messages", { method: "POST", body: JSON.stringify({ text: body }) }))
   );

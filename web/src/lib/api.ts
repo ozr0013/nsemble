@@ -13,6 +13,8 @@ export type AgentInfo = {
 };
 export type Actor = { kind: "user" | "agent" | "system"; id: string; name: string };
 export type Invite = { id: string; role: string; tokenPrefix: string; expiresAt: string; createdAt: string };
+/** Someone who can be @mentioned in a workspace. */
+export type Participant = { kind: "user" | "agent"; id: string; name: string };
 export type WamEvent = {
   id: string;
   seq: number;

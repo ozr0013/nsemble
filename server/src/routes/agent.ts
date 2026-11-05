@@ -6,6 +6,7 @@ import { db, id as newId, now, agents, memberships, proposals, users, workspaces
 import { requireAgent, requireScope } from "../lib/auth.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
+import { mentionsIn, messagesFor, type Mention } from "../lib/mentions.js";
 import { applyAction, fitsInDoc, readDoc, type DocAction } from "../lib/ydocs.js";
 import {
   agentCalls,
@@ -34,7 +35,7 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
   const workspace = rows[0];
   if (!workspace) return res.status(404).json({ error: "workspace is gone" });
 
-  const [memberRows, agentRows, pending, recent] = await Promise.all([
+  const [memberRows, agentRows, pending, recent, forYou] = await Promise.all([
     db
       .select({ name: users.name })
       .from(memberships)
@@ -49,6 +50,7 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
       .from(proposals)
       .where(and(eq(proposals.workspaceId, workspaceId), eq(proposals.status, "pending"))),
     recentEvents(workspaceId, 25),
+    messagesFor(workspaceId, req.agent!.id),
   ]);
 
   res.json({
@@ -57,6 +59,7 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
     members: memberRows.map((m) => m.name),
     agents: agentRows.map((a) => a.name),
     pendingProposals: Number(pending[0]?.n ?? 0),
+    mentionsOfYou: forYou.map((e) => ({ seq: e.seq, from: e.actor.name, text: e.payload.text })),
     recentEvents: recent.map((e) => ({
       seq: e.seq,
       type: e.type,
@@ -76,6 +79,8 @@ agentRouter.get("/events", requireScope("read"), async (req, res) => {
   res.json({ events });
 });
 
+const withMentions = (text: string, mentions: Mention[]) => (mentions.length ? { text, mentions } : { text });
+
 agentRouter.post("/messages", requireScope("read"), limitWrites, async (req, res) => {
   const parsed = z.object({ text: z.string().min(1).max(MAX_MESSAGE) }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: `text is required, up to ${MAX_MESSAGE} characters` });
@@ -83,7 +88,7 @@ agentRouter.post("/messages", requireScope("read"), limitWrites, async (req, res
   const event = await appendEvent(
     req.agent!.workspaceId,
     "message.posted",
-    { text: parsed.data.text },
+    withMentions(parsed.data.text, await mentionsIn(req.agent!.workspaceId, parsed.data.text)),
     { agentId: req.agent!.id, userId: req.agent!.ownerId }
   );
   res.json({ event });

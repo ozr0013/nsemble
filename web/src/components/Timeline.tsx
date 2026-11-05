@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { WamEvent } from "../lib/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Participant, WamEvent } from "../lib/api";
 import Panel, { clock } from "./Panel";
 
 const LABELS: Record<string, string> = {
@@ -49,12 +49,32 @@ export function detail(e: WamEvent) {
  */
 const shown = (e: WamEvent) => !(e.type === "doc.updated" && (e.payload as { via?: string }).via === "proposal");
 
+/** A message's text with its @mentions picked out. */
+function MessageText({ text, mentions }: { text: string; mentions?: Participant[] }) {
+  if (!mentions?.length) return <>{text}</>;
+  const names = [...new Set(mentions.map((m) => m.name))].sort((a, b) => b.length - a.length);
+  const pattern = new RegExp(`(@(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))`, "gi");
+  // split with one capture group: the odd positions are the matches.
+  return <>{text.split(pattern).map((part, i) => (i % 2 ? <strong key={i} className="font-medium text-app-accent">{part}</strong> : part))}</>;
+}
+
+/** The start of the @name being typed at the caret, or -1 if there isn't one. */
+function mentionStart(text: string, caret: number) {
+  const at = text.lastIndexOf("@", caret - 1);
+  if (at === -1 || (at > 0 && !/\s/.test(text[at - 1]))) return -1;
+  return text.slice(at, caret).includes("\n") ? -1 : at;
+}
+
 /** People and Agents narrow by who acted; system events show only under All. */
 type Filter = "all" | "user" | "agent";
 const FILTERS: [Filter, string][] = [["all", "All"], ["user", "People"], ["agent", "Agents"]];
 
-export default function Timeline({ events, onSend, className = "", view = "chat", readOnly = false }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity"; readOnly?: boolean }) {
+export default function Timeline({ events, onSend, className = "", view = "chat", readOnly = false, participants = [] }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity"; readOnly?: boolean; participants?: Participant[] }) {
   const list = useRef<HTMLUListElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const [caret, setCaret] = useState(0);
+  const [picked, setPicked] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
   const followLatest = useRef(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -65,6 +85,41 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
   useEffect(() => {
     if (followLatest.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [events.length, view, filter]);
+
+  const at = mentionStart(draft, caret);
+  const suggestions = useMemo(() => {
+    if (at === -1 || dismissed) return [];
+    const query = draft.slice(at + 1, caret).toLowerCase();
+    return participants.filter((p) => p.name.toLowerCase().startsWith(query)).slice(0, 6);
+  }, [at, caret, draft, dismissed, participants]);
+
+  function edit(e: React.ChangeEvent<HTMLTextAreaElement>) {
+    setDraft(e.target.value);
+    setCaret(e.target.selectionStart);
+    setPicked(0);
+    setDismissed(false);
+  }
+
+  function mention(p: Participant) {
+    const next = `${draft.slice(0, at)}@${p.name} ${draft.slice(caret)}`;
+    const position = at + p.name.length + 2;
+    setDraft(next);
+    setCaret(position);
+    // After React has rendered the new text, or the caret lands at its end.
+    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(position, position); });
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing) return;
+    if (suggestions.length > 0) {
+      const count = suggestions.length;
+      if (e.key === "ArrowDown") { e.preventDefault(); setPicked((picked + 1) % count); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setPicked((picked - 1 + count) % count); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mention(suggestions[Math.min(picked, count - 1)]); return; }
+      if (e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
+  }
 
   async function send() {
     const text = draft.trim();
@@ -103,7 +158,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
                   <time dateTime={e.createdAt} className="ml-auto text-[10.5px] text-app-muted">{clock(e.createdAt)}</time>
                 </div>
                 <div className={`rounded-xl rounded-tl-sm border px-3 py-2.5 text-[13px] leading-[1.65] ${isAgent ? "border-app-accent/15 bg-app-accent/[.045]" : "border-white/[.09] bg-white/[.04]"}`}>
-                  <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{d}</p>
+                  <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><MessageText text={d} mentions={(e.payload as { mentions?: Participant[] }).mentions} /></p>
                 </div>
               </div>
             </li>
@@ -121,11 +176,24 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
       </ul>
       {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
         <label htmlFor="workspace-message" className="block text-[11px] font-medium text-app-muted">Message the workspace</label>
+        {suggestions.length > 0 && (
+          <ul role="listbox" aria-label="Mention someone" className="rounded-lg border border-white/15 bg-app-surface p-1">
+            {suggestions.map((p, i) => (
+              <li key={`${p.kind}:${p.id}`} role="option" aria-selected={i === picked}>
+                {/* mouseDown, because a click would blur the textarea first and lose the caret. */}
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); mention(p); }} className={`flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[12.5px] ${i === picked ? "bg-white/[.1] text-app-text" : "text-app-muted hover:bg-white/[.05]"}`}>
+                  <span className="truncate">{p.name}</span>
+                  <span className={`shrink-0 text-[10px] ${p.kind === "agent" ? "text-app-accent" : "text-app-muted"}`}>{p.kind === "agent" ? "Agent" : "Person"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex items-end gap-2">
-          <textarea id="workspace-message" className="field min-h-[2.75rem] max-h-28" rows={1} placeholder="Write a message…" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+          <textarea id="workspace-message" ref={input} className="field min-h-[2.75rem] max-h-28" rows={1} placeholder="Write a message…" value={draft} onChange={edit} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKeyDown} />
           <button className="btn-go mb-0.5 px-3 py-2" disabled={sending || !draft.trim()}>{sending ? "Sending…" : "Send"}</button>
         </div>
-        <p className="text-[10.5px] leading-relaxed text-app-muted">Shared with your workspace. Shift + Enter for a new line.</p>
+        <p className="text-[10.5px] leading-relaxed text-app-muted">Shared with your workspace. Type @ to mention someone. Shift + Enter for a new line.</p>
         {error && <p role="alert" className="text-[12px] text-red-300">{error}</p>}
       </form>}
     </Panel>
