@@ -5,6 +5,7 @@
  */
 import type { AuthStatus } from "../../../desktop/src/chatgpt-auth";
 import type { CodexEvent, CodexSnapshot, CodexStatus } from "../../../desktop/src/codex";
+import { isUIPreview } from "./preview-mode";
 
 export type Desktop = {
   version: string;
@@ -36,6 +37,6 @@ export type Desktop = {
   openExternal: (url: string) => void;
 };
 
-export const desktop: Desktop | undefined = (globalThis as { nsemble?: Desktop }).nsemble;
+export const desktop: Desktop | undefined = isUIPreview ? undefined : (globalThis as { nsemble?: Desktop }).nsemble;
 export const isDesktop = desktop !== undefined;
 export type { AuthStatus, CodexSnapshot, CodexStatus };

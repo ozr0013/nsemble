@@ -1,3 +1,5 @@
+import { isUIPreview } from "./preview-mode";
+
 export type User = { id: string; name: string; email: string };
 export type Member = User & { role: string };
 export type AgentInfo = {
@@ -61,13 +63,17 @@ export function wsBase(): string {
   return `${proto}//${location.host}`;
 }
 
-const TOKEN_KEY = "wam.token";
+const TOKEN_KEY = isUIPreview ? "wam.preview.token" : "wam.token";
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (isUIPreview) {
+    const { previewRequest } = await import("./preview");
+    return await previewRequest(path, init) as T;
+  }
   const token = getToken();
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,

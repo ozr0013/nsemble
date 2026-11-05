@@ -160,6 +160,31 @@ body {
   color-scheme: dark;
 }
 
+.app :is(button, a, summary):focus-visible {
+  outline: 2px solid #ff6b47;
+  outline-offset: 3px;
+}
+
+.workspace-document {
+  @apply font-sans text-[14px] leading-[1.8] text-app-text/90;
+  overflow-wrap: anywhere;
+}
+.workspace-document h1 { @apply mb-5 text-[26px] font-semibold leading-tight tracking-[-0.025em] text-app-text; }
+.workspace-document h2 { @apply mb-3 mt-7 text-[18px] font-semibold leading-snug tracking-[-0.015em] text-app-text; }
+.workspace-document :is(h3, h4, h5, h6) { @apply mb-2 mt-5 text-[15px] font-semibold text-app-text; }
+.workspace-document p { @apply mb-4 whitespace-pre-line; }
+.workspace-document ul { @apply mb-5 list-disc space-y-1 pl-5; }
+.workspace-document ol { @apply mb-5 list-decimal space-y-1 pl-5; }
+.workspace-document li::marker { color: #a9a69e; }
+.workspace-document code { @apply rounded bg-white/[.07] px-1 py-0.5 font-mono text-[12px]; }
+.workspace-document pre { @apply mb-5 overflow-auto rounded-lg border border-white/10 bg-black/20 p-4 text-[12px] leading-relaxed; }
+.workspace-document pre code { @apply bg-transparent p-0; }
+.workspace-document > :first-child { margin-top: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app .animate-ping { animation: none; }
+}
+
 /* The landing page's glass-panel, tuned for long reading: a faint sheen on
    the top edge, the backdrop blurred through, a soft shadow beneath. */
 .panel {

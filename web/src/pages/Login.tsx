@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, setToken, type User } from "../lib/api";
 import { desktop, isDesktop } from "../lib/desktop";
+import { isUIPreview } from "../lib/preview-mode";
 
 export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
   // The landing page's email box hands off here as ?mode=register&email=…
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const [mode, setMode] = useState<"login" | "register">(params.get("mode") === "register" ? "register" : "login");
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
@@ -24,6 +26,7 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
           : await api.register(email, password, name || email.split("@")[0]);
       setToken(result.token);
       onAuth(result.user);
+      if (isUIPreview) navigate("/");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -58,7 +61,7 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
           <button className="btn-link" onClick={() => setMode(mode === "login" ? "register" : "login")}>
             {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
           </button>
-          <span className="font-mono text-[10.5px] text-app-faint">demo · omar@wam.dev / password123</span>
+          <span className="font-mono text-[10.5px] text-app-faint">{isUIPreview ? "preview · use any sample email and password" : "demo · omar@wam.dev / password123"}</span>
         </div>
       </div>
     </div>

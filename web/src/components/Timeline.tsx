@@ -46,71 +46,81 @@ const shown = (e: WamEvent) => !(e.type === "doc.updated" && (e.payload as { via
 type Filter = "all" | "user" | "agent";
 const FILTERS: [Filter, string][] = [["all", "All"], ["user", "People"], ["agent", "Agents"]];
 
-export default function Timeline({ events, onSend, className = "" }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string }) {
-  const bottom = useRef<HTMLDivElement>(null);
+export default function Timeline({ events, onSend, className = "", view = "chat" }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity" }) {
+  const list = useRef<HTMLUListElement>(null);
+  const followLatest = useRef(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const entries = events.filter((e) => shown(e) && (view === "chat" ? e.type === "message.posted" : e.type !== "message.posted") && (filter === "all" || e.actor.kind === filter));
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [events.length]);
+    if (followLatest.current && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [events.length, view, filter]);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function send() {
     const text = draft.trim();
-    if (!text) return;
-    setSending(true);
+    if (!text || sending) return;
+    setSending(true); setError("");
     try {
       await onSend(text);
       setDraft("");
-    } finally {
-      setSending(false);
-    }
+      followLatest.current = true;
+    } catch (err) { setError((err as Error).message); }
+    finally { setSending(false); }
   }
 
   return (
-    <Panel
-      label="Activity"
-      flatHeader={false}
-      className={className}
-      bodyClassName="flex flex-col"
-    >
-      <div className="flex shrink-0 gap-1 px-3 pb-1 pt-2">
-        {FILTERS.map(([key, name]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setFilter(key)}
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] transition ${filter === key ? "bg-app-accent/15 text-app-accent" : "text-app-faint hover:text-app-muted"}`}
-          >
-            {name}
-          </button>
-        ))}
+    <Panel label={view === "chat" ? "Workspace chat" : "Workspace activity"} flatHeader={false} className={className} bodyClassName="flex flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[.06] px-4 py-2.5">
+        <div className="flex gap-1" aria-label="Filter by author">
+          {FILTERS.map(([key, name]) => (
+            <button key={key} type="button" aria-pressed={filter === key} onClick={() => { followLatest.current = true; setFilter(key); }} className={`rounded-md px-2.5 py-1 text-[12px] transition ${filter === key ? "bg-white/[.1] font-medium text-app-text" : "text-app-muted hover:bg-white/[.04] hover:text-app-text"}`}>{name}</button>
+          ))}
+        </div>
+        <span className="text-[11px] text-app-muted">{view === "chat" ? "Messages" : "Updates"}</span>
       </div>
-      <ul className="scroll min-h-0 flex-1 overflow-y-auto px-2 py-1">
-        {events.filter((e) => shown(e) && (filter === "all" || e.actor.kind === filter)).map((e) => {
+      <ul ref={list} aria-label={view === "chat" ? "Chat messages" : "Activity events"} onScroll={() => { const el = list.current; if (el) followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64; }} className={`scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 ${view === "chat" ? "space-y-4" : "space-y-1"}`}>
+        {entries.length === 0 && <li className="py-8 text-center text-[13px] text-app-muted">{view === "chat" ? "No messages yet. Start a conversation below." : "No activity to show."}</li>}
+        {entries.map((e) => {
           const isAgent = e.actor.kind === "agent";
           const d = detail(e);
-          const said = e.type === "message.posted";
-          return (
-            <li key={e.id} className="rounded-lg px-2 py-1.5 text-[13px] leading-snug" title={`#${e.seq}`}>
-              <div className="flex items-baseline gap-1.5">
-                {isAgent && <span className="agent-dot-dark" />}
-                <span className="min-w-0 truncate font-medium">{e.actor.name}</span>
-                {!said && <span className={`shrink-0 ${TONE[e.type] ?? "text-app-faint"}`}>{LABELS[e.type] ?? e.type}</span>}
-                <span className="ml-auto shrink-0 pl-2 font-mono text-[10.5px] text-app-faint">{clock(e.createdAt)}</span>
+          return view === "chat" ? (
+            <li key={e.id} className="flex items-start gap-2.5">
+              <span aria-hidden="true" className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center border text-[11px] font-medium ${isAgent ? "rounded-lg border-app-accent/25 bg-app-accent/10 text-app-accent" : "rounded-full border-white/15 bg-white/[.07] text-app-text"}`}>{isAgent ? "✳" : e.actor.name.slice(0, 1)}</span>
+              <div className="min-w-0 flex-1">
+                <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-[12.5px] font-semibold text-app-text">{e.actor.name}</span>
+                  <span className={`text-[10px] ${isAgent ? "text-app-accent" : "text-app-muted"}`}>{isAgent ? "Agent" : "Person"}</span>
+                  <time dateTime={e.createdAt} className="ml-auto text-[10.5px] text-app-muted">{clock(e.createdAt)}</time>
+                </div>
+                <div className={`rounded-xl rounded-tl-sm border px-3 py-2.5 text-[13px] leading-[1.65] ${isAgent ? "border-app-accent/15 bg-app-accent/[.045]" : "border-white/[.09] bg-white/[.04]"}`}>
+                  <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{d}</p>
+                </div>
               </div>
-              {d && <p className={`mt-0.5 ${said ? "line-clamp-4 whitespace-pre-wrap text-app-text/90" : "truncate text-app-muted"}`} title={d}>{d}</p>}
+            </li>
+          ) : (
+            <li key={e.id} className="flex items-start gap-3 border-b border-white/[.05] py-3 last:border-0">
+              <span aria-hidden="true" className={`mt-0.5 text-[13px] ${TONE[e.type] ?? "text-app-muted"}`}>{e.type === "proposal.approved" ? "✓" : "·"}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] leading-relaxed"><span className="font-medium text-app-text">{e.actor.name}</span> <span className={TONE[e.type] ?? "text-app-muted"}>{LABELS[e.type] ?? e.type}</span></p>
+                {d && <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-app-muted">{d}</p>}
+              </div>
+              <time dateTime={e.createdAt} className="mt-0.5 shrink-0 text-[10px] text-app-muted">{clock(e.createdAt)}</time>
             </li>
           );
         })}
-        <div ref={bottom} />
       </ul>
-      <form onSubmit={submit} className="flex shrink-0 gap-2 border-t border-white/[.06] p-2.5">
-        <input className="field" placeholder="Message the team and agents…" value={draft} onChange={(e) => setDraft(e.target.value)} />
-        <button className="btn-go" disabled={sending || !draft.trim()}>Post</button>
-      </form>
+      {view === "chat" && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
+        <label htmlFor="workspace-message" className="block text-[11px] font-medium text-app-muted">Message the workspace</label>
+        <div className="flex items-end gap-2">
+          <textarea id="workspace-message" className="field min-h-[2.75rem] max-h-28" rows={1} placeholder="Write a message…" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+          <button className="btn-go mb-0.5 px-3 py-2" disabled={sending || !draft.trim()}>{sending ? "Sending…" : "Send"}</button>
+        </div>
+        <p className="text-[10.5px] leading-relaxed text-app-muted">Shared with your workspace. Shift + Enter for a new line.</p>
+        {error && <p role="alert" className="text-[12px] text-red-300">{error}</p>}
+      </form>}
     </Panel>
   );
 }

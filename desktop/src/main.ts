@@ -16,10 +16,11 @@ import { CodexService, type CodexEvent } from "./codex";
  */
 
 const isMac = process.platform === "darwin";
+const uiPreview = !app.isPackaged && process.env.NSEMBLE_UI_PREVIEW === "1";
 const assetsDir = path.join(__dirname, "../assets");
 
-app.setName("nsemble");
-app.setPath("userData", path.join(app.getPath("appData"), "nsemble"));
+app.setName(uiPreview ? "nsemble Preview" : "nsemble");
+app.setPath("userData", path.join(app.getPath("appData"), uiPreview ? "nsemble-preview" : "nsemble"));
 
 /* ---------------------------------- storage --------------------------------- */
 
@@ -147,8 +148,8 @@ async function openMain() {
     height: 880,
     minWidth: 960,
     minHeight: 600,
-    title: "nsemble",
-    titleBarStyle: isMac ? "hiddenInset" : "default",
+    title: uiPreview ? "nsemble Preview" : "nsemble",
+    titleBarStyle: isMac && !uiPreview ? "hiddenInset" : "default",
     trafficLightPosition: { x: 14, y: 16 },
     backgroundColor: "#0d0d0f",
     icon: isMac ? undefined : nativeImage.createFromPath(path.join(assetsDir, "icon.png")),

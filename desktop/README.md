@@ -37,6 +37,19 @@ npm run dev -w desktop            # loads http://localhost:5173
 
 Set `NSEMBLE_SERVER_URL` to skip the connect window, for example in a script.
 
+To work on the UI without a database or API server, run this from the repo root:
+
+```sh
+npm run desktop:preview
+```
+
+This opens Electron against the frontend preview on port 5174, using a
+separate desktop profile. Edit `web/src/` and the window updates as you save.
+The preview bar switches between landing, login, workspaces, and the sample
+workspace. Changes to sample data reset on reload; model calls and real MCP
+connections are disabled. Quit the preview with Cmd+Q on macOS or Ctrl+C in
+its terminal.
+
 ## Connect Codex
 
 Open a workspace → **Console → Codex → Continue with ChatGPT**. Finish the

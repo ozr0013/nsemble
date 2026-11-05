@@ -1,0 +1,116 @@
+import type { AgentInfo, Proposal, User, WamEvent, WorkspaceDetail } from "./api";
+
+// This module is loaded only by the frontend preview. All edits live in memory.
+export const previewUser: User = { id: "preview-luke", name: "Luke", email: "luke@example.test" };
+const teammate: User = { id: "preview-omar", name: "Omar", email: "omar@example.test" };
+type PreviewWorkspace = { detail: WorkspaceDetail; doc: string; events: WamEvent[]; proposals: Proposal[] };
+const changes = new EventTarget();
+const rooms = new Map<string, PreviewWorkspace>();
+const now = () => new Date().toISOString();
+const newId = () => crypto.randomUUID();
+
+function addEvent(room: PreviewWorkspace, type: string, payload: WamEvent["payload"], actor: WamEvent["actor"] = { kind: "user", id: previewUser.id, name: previewUser.name }) {
+  const event: WamEvent = { id: newId(), seq: room.events.length + 1, type, payload, actor, createdAt: now() };
+  room.events.push(event);
+  return event;
+}
+
+function createRoom(id: string, name: string, goal: string): PreviewWorkspace {
+  const room: PreviewWorkspace = {
+    detail: { id, name, goal, plan: "", members: [{ ...previewUser, role: "owner" }], agents: [] },
+    doc: "", events: [], proposals: [],
+  };
+  addEvent(room, "session.created", { name });
+  rooms.set(id, room);
+  return room;
+}
+
+const example = createRoom("preview-workspace", "Frontpage redesign", "Make the first visit feel clear, useful, and welcoming.");
+example.detail.members.push({ ...teammate, role: "member" });
+example.detail.plan = "1. Review the landing page and workspace layout.\n2. Explore the team, activity, and console panels.\n3. Try a few edits and review the proposed copy.";
+example.doc = "# A better first impression\n\nEnsemble is a shared workspace for your team and the agents you already use.\n\n## What should someone understand in ten seconds?\n\n• What the team is working toward\n• What each person and agent is doing\n• Which changes need a human decision\n\n## Ideas to explore\n\nMake the goal easier to scan. Give the shared document more room. Keep review controls within reach.\n\nYou can edit this document, send messages, and approve the sample proposal. Preview changes reset when you reload.\n";
+const sampleAgent: AgentInfo = { id: "preview-opencode", name: "Luke's OpenCode", ownerId: previewUser.id, scopes: ["read", "propose"], lastSeenAt: now() };
+example.detail.agents.push(sampleAgent);
+addEvent(example, "member.joined", { name: teammate.name }, { kind: "user", id: teammate.id, name: teammate.name });
+addEvent(example, "agent.attached", { agentName: sampleAgent.name });
+addEvent(example, "message.posted", { text: "Let's make the workspace easier to scan before we adjust the landing page." }, { kind: "user", id: teammate.id, name: teammate.name });
+addEvent(example, "message.posted", { text: "I've read the shared context. Here's a short introduction for the landing page." }, { kind: "agent", id: sampleAgent.id, name: sampleAgent.name });
+example.proposals.push({
+  id: "preview-proposal", title: "Add a clearer introduction", rationale: "Explain the shared workspace and approval flow in two sentences.",
+  action: { kind: "doc.append", docKey: "notes", content: "\n## Suggested introduction\n\nOne workspace for your team and its AI agents. Share context, follow progress, and approve changes together.\n" },
+  status: "pending", createdAt: now(), decidedAt: null, decidedBy: null,
+  agent: { id: sampleAgent.id, name: sampleAgent.name, owner: { id: previewUser.id, name: previewUser.name } },
+});
+addEvent(example, "proposal.created", { title: example.proposals[0].title }, { kind: "agent", id: sampleAgent.id, name: sampleAgent.name });
+
+function roomFor(id: string) {
+  const room = rooms.get(id);
+  if (!room) throw new Error("Preview workspace not found. Open the sample workspace from the preview bar.");
+  return room;
+}
+
+export function previewSnapshot(id: string) {
+  return structuredClone(roomFor(id));
+}
+
+export function subscribePreview(callback: () => void) {
+  changes.addEventListener("change", callback);
+  return () => changes.removeEventListener("change", callback);
+}
+
+function changed() { changes.dispatchEvent(new Event("change")); }
+
+export function setPreviewDoc(id: string, text: string) {
+  roomFor(id).doc = text;
+  changed();
+}
+
+/** Mirrors the small REST surface used by the UI, without network requests. */
+export async function previewRequest(path: string, init: RequestInit = {}): Promise<unknown> {
+  const method = init.method ?? "GET";
+  const body = init.body ? JSON.parse(String(init.body)) : {};
+  let result: unknown;
+  if (path.startsWith("/api/auth/")) {
+    result = path.endsWith("logout") ? { ok: true } : { user: previewUser, token: "preview-only-not-a-real-token" };
+  } else if (path === "/api/workspaces") {
+    if (method === "POST") {
+      const room = createRoom(newId(), body.name, body.goal ?? "");
+      result = { workspace: room.detail };
+    } else {
+      result = { workspaces: [...rooms.values()].map(({ detail, events }) => ({ ...detail, role: "owner", counts: { members: detail.members.length, agents: detail.agents.length, events: events.length } })) };
+    }
+  } else {
+    const [, id, resource, itemId, decision] = path.match(/^\/api\/workspaces\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/) ?? [];
+    const room = roomFor(id);
+    if (!resource) {
+      if (method === "PATCH") {
+        if (typeof body.goal === "string") { room.detail.goal = body.goal; addEvent(room, "goal.set", { goal: body.goal }); }
+        if (typeof body.plan === "string") { room.detail.plan = body.plan; addEvent(room, "plan.set", { plan: body.plan }); }
+      }
+      result = { workspace: room.detail, doc: room.doc };
+    } else if (resource === "events") result = { events: room.events };
+    else if (resource === "messages" && method === "POST") result = { event: addEvent(room, "message.posted", body) };
+    else if (resource === "join") result = { ok: true };
+    else if (resource === "agents" && method === "POST") {
+      const agent: AgentInfo = { id: newId(), name: body.name, ownerId: previewUser.id, scopes: body.scopes, lastSeenAt: null };
+      room.detail.agents.push(agent);
+      addEvent(room, "agent.attached", { agentName: agent.name });
+      result = { agent, token: "preview-only-not-a-real-token" };
+    } else if (resource === "agents" && method === "DELETE") {
+      room.detail.agents = room.detail.agents.filter((agent) => agent.id !== itemId);
+      result = { ok: true };
+    } else if (resource === "proposals" && method === "GET") result = { proposals: room.proposals };
+    else if (resource === "proposals" && method === "POST" && (decision === "approve" || decision === "reject")) {
+      const proposal = room.proposals.find((item) => item.id === itemId);
+      if (!proposal || proposal.status !== "pending") throw new Error("This preview proposal has already been decided.");
+      proposal.status = decision === "approve" ? "approved" : "rejected";
+      proposal.decidedAt = now();
+      proposal.decidedBy = { id: previewUser.id, name: previewUser.name };
+      if (decision === "approve") room.doc = proposal.action.kind === "doc.replace" ? proposal.action.content : room.doc + proposal.action.content;
+      addEvent(room, `proposal.${proposal.status}`, { title: proposal.title });
+      result = { ok: true };
+    } else throw new Error(`Unsupported preview action: ${method} ${path}`);
+  }
+  if (method !== "GET") changed();
+  return structuredClone(result);
+}
