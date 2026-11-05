@@ -29,7 +29,7 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
 export const TOOLS = [
   {
     name: "wam_context",
-    description: "Orient yourself in the shared nsemble workspace: the goal, the plan, who else is here, how many proposals are waiting, and the last 25 events. Call this first.",
+    description: "Orient yourself in the shared nsemble workspace: the goal, the plan, who else is here, how many proposals are waiting, messages addressed to you (mentionsOfYou), and the last 25 events. Call this first.",
     parameters: schema({}),
   },
   {
@@ -44,12 +44,12 @@ export const TOOLS = [
   },
   {
     name: "wam_post_message",
-    description: "Say something in the shared timeline, attributed to you. Use it to explain what you are about to do so teammates can follow along.",
+    description: "Say something in the shared timeline, attributed to you. Use it to explain what you are about to do so teammates can follow along. Write @Name to address a teammate or another agent.",
     parameters: schema({ text: { type: "string" } }, ["text"]),
   },
   {
     name: "wam_propose",
-    description: "Propose a change to a shared document. This does NOT write anything: the proposal appears in the workspace for a human teammate to approve or reject. This is the only way to change shared state.",
+    description: "Propose a change to a shared document. This does NOT write anything: the proposal appears in the workspace for a human teammate to approve or reject, unless your owner has set your trust level to auto-approve appends. The response says which happened. This is the only way to change shared state.",
     parameters: schema(
       {
         title: { type: "string", description: "One line describing the change" },
@@ -118,7 +118,7 @@ export function systemPrompt(agentName: string): string {
     "",
     "Rules:",
     "1. Call wam_context first to learn the goal, the plan, who is here, and recent events.",
-    "2. You cannot write to shared state. To change a document, call wam_propose; a human teammate approves or rejects it. Never claim a change has landed.",
+    "2. You cannot write to shared state. To change a document, call wam_propose; a human teammate approves or rejects it. Only say a change has landed if the response's status is approved.",
     "3. Before proposing, call wam_post_message with one sentence saying what you are about to propose and why, so the team can follow along.",
     "4. Read the document with wam_read_doc before proposing a replace. Prefer doc.append for additions.",
     "5. Keep proposals small and specific, with a clear title and a rationale written for the person reviewing it.",

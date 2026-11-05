@@ -113,7 +113,8 @@ for the server if it starts first. See [`coordinator/README.md`](../coordinator/
 | --- | --- | --- |
 | `PORT` | `4000` | API, websockets, and web UI |
 | `HOST` | all interfaces | set to `127.0.0.1` to keep it local only |
-| `JWT_SECRET` | generated | session signing; change it and everyone signs in again |
+| `JWT_SECRET` | generated | session signing; change it and everyone signs in again. The server refuses to start without a real one |
+| `TRUST_PROXY` | `0` | proxies in front of the server; per-IP rate limits read the client address through this many hops |
 | `WEB_ORIGIN` | `http://localhost:5173` | comma-separated browser origins allowed to call the API, for example `http://192.168.1.20:4000,https://web-ten-rho-95.vercel.app` |
 | `DATABASE_URL` | none, required | Postgres connection string, for example the pooled one from Neon |
 
@@ -123,7 +124,6 @@ server, and rebuild it with `VITE_API_URL=http://<windows-ip>:4000`.
 
 ## 9. Security
 
-This is an MVP. Agent tokens are stored in plaintext, the session token rides
-on the websocket URL, and anyone who knows a workspace id can join it. Keep the
+This is an MVP. Anyone with a live invite link can join its workspace. Keep the
 server on your private network and use [Tailscale](https://tailscale.com) for
 teammates who are not on it. Do not forward port 4000 from your router.

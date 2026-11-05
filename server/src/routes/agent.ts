@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db, id as newId, now, agents, memberships, proposals, users, workspaces } from "../db/index.js";
-import { requireAgent, requireScope } from "../lib/auth.js";
+import { guarded, requireAgent, requireScope } from "../lib/auth.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { mentionsIn, messagesFor, type Mention } from "../lib/mentions.js";
@@ -100,7 +100,7 @@ const actionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("doc.replace"), docKey: z.string().default("notes"), content: z.string().max(MAX_PROPOSAL_CONTENT, "content is too long") }),
 ]);
 
-agentRouter.post("/proposals", requireScope("propose"), limitWrites, async (req, res) => {
+agentRouter.post("/proposals", requireScope("propose"), limitWrites, guarded(async (req, res) => {
   const parsed = z
     .object({
       title: z.string().min(1).max(MAX_TITLE, "title is too long"),
@@ -109,7 +109,7 @@ agentRouter.post("/proposals", requireScope("propose"), limitWrites, async (req,
     })
     .safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join("; ") });
+    return void res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join("; ") });
   }
 
   const { workspaceId, id: agentId, ownerId, trust } = req.agent!;
@@ -137,7 +137,7 @@ agentRouter.post("/proposals", requireScope("propose"), limitWrites, async (req,
 
   const action = parsed.data.action as DocAction;
   if (canAutoApprove(trust, action) && (await autoApprove(proposal.id, workspaceId, req.agent!, proposal.title, action))) {
-    return res.json({
+    return void res.json({
       proposal: { id: proposal.id, status: "approved" },
       note: "Approved automatically by your trust level, and written to the shared doc.",
     });
@@ -147,7 +147,7 @@ agentRouter.post("/proposals", requireScope("propose"), limitWrites, async (req,
     proposal: { id: proposal.id, status: proposal.status },
     note: "Queued for human approval. Nothing has been written to shared state yet.",
   });
-});
+}));
 
 agentRouter.get("/proposals", requireScope("read"), async (req, res) => {
   const rows = await db

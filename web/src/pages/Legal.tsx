@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
  * history retention, or RDS's backup retention period after a move to AWS),
  * and HOSTING must name who runs it.
  */
-const UPDATED = "November 4, 2026";
+const UPDATED = "November 5, 2026";
 const BACKUP_RETENTION_DAYS = 7;
 const HOSTING = "Render for the server, Neon for the database, and Vercel for the web app";
 /** Replace with a team email address before real users sign up. */
@@ -63,14 +63,19 @@ export function Privacy() {
           editor needs to merge everyone's changes.
         </li>
         <li>
-          <strong>Agents:</strong> for each agent you attach, the name you give it, what it is allowed to do, when it last
-          connected, and its access token. Those tokens are not yet encrypted on our server; see{" "}
-          <a href="#limitations">Known limitations</a>.
+          <strong>Agents:</strong> for each agent you attach, the name you give it, what it is allowed to do, and when it
+          last connected. We keep only a one-way hash of its access token (SHA-256) and the token's first few characters,
+          so that you can tell tokens apart; the token itself can't be read back.
+        </li>
+        <li>
+          <strong>Invite links:</strong> who made each link, the role it grants, and when it expires. As with agent tokens,
+          we keep only a one-way hash of the link.
         </li>
         <li>
           <strong>Sign-in records:</strong> when you sign up, sign in, or sign out, and when someone tries to sign in with
           your email address and fails, we record the time, the IP address, and the browser or app that was used. These
-          help us spot attempts to get into your account.
+          help us spot attempts to get into your account. To slow down password guessing we also count recent attempts by
+          IP address and by email address. Those counts stay in the server's memory for at most 15 minutes and aren't saved.
         </li>
         <li>
           <strong>Presence:</strong> when you had a workspace open and from which app (web, desktop or Mac), and when your
@@ -98,11 +103,13 @@ export function Privacy() {
         <li>
           <strong>Agents attached to a workspace</strong> can read its goal, plan, timeline (including members' names) and
           shared document, and can post messages and proposals. An agent's proposed edits change the document only after a
-          member approves them, unless a member gave that agent permission to write directly.
+          member approves them, unless a member gave that agent permission to write directly or set its additions to be
+          approved automatically.
         </li>
         <li>
-          <strong>Anyone who has a workspace's ID can join it.</strong> There are no invite links yet, so share a workspace
-          ID only with people you would trust with everything in that workspace.
+          <strong>Anyone who has a valid invite link can join.</strong> A link works until it expires or the workspace owner
+          revokes it, so share one only with people you would trust with everything in that workspace. A viewer can read
+          everything in it but change nothing.
         </li>
         <li>We don't sell your data, show ads, or use analytics or tracking.</li>
       </ul>
@@ -119,7 +126,7 @@ export function Privacy() {
       <ul>
         <li>
           Our hosting providers (currently {HOSTING}) handle every request and keep standard server logs, such as IP
-          addresses. Live-update connections carry your sign-in token in their address, so it can appear in those logs.
+          addresses. An invite link can appear in those logs when someone opens it.
         </li>
         <li>Fonts load from Google Fonts, which sees your IP address and browser.</li>
       </ul>
@@ -131,14 +138,15 @@ export function Privacy() {
       </p>
       <ul>
         <li>
-          deletes your name, email address, password hash, agents, sign-in records and presence history, and signs you out
-          everywhere;
+          deletes your name, email address, password hash, agents, the invite links you made, sign-in records and presence
+          history, and signs you out everywhere;
         </li>
         <li>deletes every workspace where you are the only member, with everything in it;</li>
         <li>
           in workspaces shared with other people, keeps your messages and activity for the team, shown as “Deleted user”,
-          and removes your name from the timeline's records. Messages keep their text as written, including any that
-          mention you by name, and text you typed into a shared document stays part of that document;
+          and removes your name from the timeline's records, including @mentions of you and your agents. Other messages keep
+          their text as written, even if they use your name, and text you typed into a shared document stays part of that
+          document;
         </li>
         <li>passes any shared workspace you own to the member who joined it earliest.</li>
       </ul>
@@ -165,9 +173,8 @@ export function Privacy() {
       <h2 id="limitations">Known limitations</h2>
       <p>This is a student project, and some protections a production service should have are not built yet:</p>
       <ul>
-        <li>Agent access tokens are stored unencrypted on the server.</li>
-        <li>Anyone with a workspace's ID can join it.</li>
-        <li>Sign-in tokens can appear in server logs, as described above.</li>
+        <li>An invite link works for anyone who has it until it expires or is revoked, not just the person you sent it to.</li>
+        <li>Sign-in tokens are kept in your browser's local storage, where a script running on the page could read them.</li>
       </ul>
       <p>
         Please don't put passwords, keys, or sensitive personal, health or financial information in nsemble.

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { and, eq } from "drizzle-orm";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
@@ -10,6 +10,11 @@ import { publish } from "./bus.js";
 import { AGENT_IDLE_MS, touchAgentSession } from "./sessions.js";
 
 export const COOKIE = "wam_session";
+
+/** Passes an async handler's failure to the error handler; Express 4 won't catch it on its own. */
+export const guarded = (handler: RequestHandler): RequestHandler => (req, res, next) => {
+  Promise.resolve(handler(req, res, next)).catch(next);
+};
 
 const DEV_SECRET = "dev-secret-change-me";
 /** The value in `.env.example`: public, so no safer than having no secret at all. */
@@ -81,21 +86,21 @@ function tokenFromRequest(req: Request): string | null {
  * tell: it stays valid for 30 days whether or not the account is deleted, so
  * each request also looks the user up (one primary-key read).
  */
-export async function requireUser(req: Request, res: Response, next: NextFunction) {
+export const requireUser = guarded(async (req, res, next) => {
   const token = tokenFromRequest(req);
   const claims = token ? readToken(token) : null;
-  if (!claims) return res.status(401).json({ error: "not signed in" });
+  if (!claims) return void res.status(401).json({ error: "not signed in" });
 
   const rows = await db
     .select({ id: users.id, email: users.email, name: users.name })
     .from(users)
     .where(eq(users.id, claims.id))
     .limit(1);
-  if (!rows[0]) return res.status(401).json({ error: "not signed in" });
+  if (!rows[0]) return void res.status(401).json({ error: "not signed in" });
 
   req.user = rows[0];
   next();
-}
+});
 
 export async function isMember(userId: string, workspaceId: string) {
   const rows = await db
@@ -121,27 +126,27 @@ export async function requireMember(req: Request, res: Response, next: NextFunct
 export const canEdit = (role: string) => role !== "viewer";
 
 /** Requires a member who can change the workspace in the path, so not a viewer. */
-export async function requireEditor(req: Request, res: Response, next: NextFunction) {
+export const requireEditor = guarded(async (req, res, next) => {
   const workspaceId = req.params.workspaceId ?? req.params.id;
-  if (!req.user) return res.status(401).json({ error: "not signed in" });
+  if (!req.user) return void res.status(401).json({ error: "not signed in" });
   const membership = await isMember(req.user.id, workspaceId);
-  if (!membership) return res.status(403).json({ error: "not a member of this workspace" });
+  if (!membership) return void res.status(403).json({ error: "not a member of this workspace" });
   if (!canEdit(membership.role)) {
-    return res.status(403).json({ error: "viewers can't change this workspace" });
+    return void res.status(403).json({ error: "viewers can't change this workspace" });
   }
   next();
-}
+});
 
-export async function requireOwner(req: Request, res: Response, next: NextFunction) {
+export const requireOwner = guarded(async (req, res, next) => {
   const workspaceId = req.params.workspaceId ?? req.params.id;
-  if (!req.user) return res.status(401).json({ error: "not signed in" });
+  if (!req.user) return void res.status(401).json({ error: "not signed in" });
   const membership = await isMember(req.user.id, workspaceId);
-  if (!membership) return res.status(403).json({ error: "not a member of this workspace" });
+  if (!membership) return void res.status(403).json({ error: "not a member of this workspace" });
   if (membership.role !== "owner") {
-    return res.status(403).json({ error: "only the workspace owner can do that" });
+    return void res.status(403).json({ error: "only the workspace owner can do that" });
   }
   next();
-}
+});
 
 /**
  * The stored form of an agent token. A plain SHA-256 is enough here: unlike a
