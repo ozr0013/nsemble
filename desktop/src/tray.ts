@@ -107,8 +107,8 @@ export class TrayController {
     const { serverURL, token, workspaceId } = this.session;
     if (!serverURL || !token || !workspaceId) return;
     const ws = serverURL.replace(/^http/, "ws");
-    const url = `${ws}/ws/events?workspace=${encodeURIComponent(workspaceId)}&token=${encodeURIComponent(token)}&client=desktop`;
-    const socket = new WebSocket(url);
+    const url = `${ws}/ws/events?workspace=${encodeURIComponent(workspaceId)}&client=desktop`;
+    const socket = new WebSocket(url, { headers: { authorization: `Bearer ${token}` } });
     this.socket = socket;
     socket.on("message", (data) => {
       let frame: Frame;

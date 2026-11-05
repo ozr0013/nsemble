@@ -1,4 +1,4 @@
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import * as Y from "yjs";
 import * as syncProtocol from "y-protocols/sync";
@@ -23,6 +23,30 @@ const MSG_AWARENESS = 1;
 export const CLOSE_WORKSPACE_DELETED = 4404;
 /** Close code for "you no longer have access", e.g. the account was deleted. */
 export const CLOSE_ACCESS_REVOKED = 4403;
+
+/**
+ * Browsers can't set headers on a websocket, so they carry the credential as a
+ * subprotocol pair: `new WebSocket(url, ["wam.auth", token])`. It travels in
+ * the Sec-WebSocket-Protocol header, not the URL, which proxies and access logs
+ * record. Native clients send a normal Authorization header instead.
+ *
+ * Credentials are deliberately not read from the session cookie here: a cookie
+ * is sent by the browser whichever page opened the socket, so it would need
+ * origin checks to be safe against cross-site websocket hijacking.
+ */
+const WS_AUTH_PROTOCOL = "wam.auth";
+
+function credentialFrom(req: IncomingMessage): string | null {
+  const header = req.headers.authorization;
+  if (header?.startsWith("Bearer ")) return header.slice(7);
+  const offered = (req.headers["sec-websocket-protocol"] ?? "").split(",").map((p) => p.trim());
+  const at = offered.indexOf(WS_AUTH_PROTOCOL);
+  return at === -1 ? null : (offered[at + 1] ?? null);
+}
+
+/** A browser drops the connection unless the server picks one of its subprotocols. */
+const handleProtocols = (protocols: Set<string>) =>
+  protocols.has(WS_AUTH_PROTOCOL) ? WS_AUTH_PROTOCOL : false;
 
 type Who = { kind: "user" | "agent"; id: string; name: string };
 
@@ -62,16 +86,15 @@ async function authenticate(token: string | null, workspaceId: string) {
 }
 
 export function attachRealtime(server: Server) {
-  const docWss = new WebSocketServer({ noServer: true });
-  const eventWss = new WebSocketServer({ noServer: true });
+  const docWss = new WebSocketServer({ noServer: true, handleProtocols });
+  const eventWss = new WebSocketServer({ noServer: true, handleProtocols });
 
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const workspaceId = url.searchParams.get("workspace") ?? "";
-    const token = url.searchParams.get("token");
 
     void (async () => {
-      const who = await authenticate(token, workspaceId);
+      const who = await authenticate(credentialFrom(req), workspaceId);
       if (!who) {
         socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
         socket.destroy();

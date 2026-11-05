@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
-import { getToken, wsBase } from "../lib/api";
+import { wsBase, wsProtocols } from "../lib/api";
 import Panel, { LiveDot } from "./Panel";
 import { isUIPreview } from "../lib/preview-mode";
 import DocumentContent from "./DocumentContent";
@@ -47,7 +47,8 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
     const doc = new Y.Doc();
     const text = doc.getText("content");
     const provider = new WebsocketProvider(`${wsBase()}/ws`, "doc", doc, {
-      params: { workspace: workspaceId, token: getToken() ?? "", doc: "notes" },
+      params: { workspace: workspaceId, doc: "notes" },
+      protocols: wsProtocols(),
     });
 
     provider.on("status", (e: { status: string }) => setStatus(e.status));

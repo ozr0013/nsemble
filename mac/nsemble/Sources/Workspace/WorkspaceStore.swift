@@ -124,13 +124,12 @@ final class WorkspaceStore {
     // MARK: realtime
 
     private func openSocket() {
-        guard socket == nil, let token = api.token,
-              let url = api.wsURL(path: "/ws/events", items: [
+        guard socket == nil,
+              let request = api.wsRequest(path: "/ws/events", items: [
                   URLQueryItem(name: "workspace", value: id),
-                  URLQueryItem(name: "token", value: token),
               ])
         else { return }
-        let s = EventSocket(url: url) { [weak self] frame in self?.handle(frame) }
+        let s = EventSocket(request: request) { [weak self] frame in self?.handle(frame) }
         socket = s
         s.connect()
     }

@@ -15,6 +15,7 @@
  *   npm start          # in one shell
  *   npm run smoke      # in another
  */
+import { spawnSync } from "node:child_process";
 import dotenv from "dotenv";
 import pg from "pg";
 
@@ -265,9 +266,9 @@ check("revoked agent token stops working", afterRevoke.status === 401);
 /* 11. deleting the workspace */
 
 /** Opens a websocket and records its JSON messages and the code it closes with. */
-function openSocket(path) {
+function openSocket(path, credential) {
   return new Promise((resolve, reject) => {
-    const sock = new WebSocket(`${BASE.replace(/^http/, "ws")}${path}`);
+    const sock = new WebSocket(`${BASE.replace(/^http/, "ws")}${path}`, credential ? ["wam.auth", credential] : []);
     const messages = [];
     const closed = new Promise((r) => sock.addEventListener("close", (e) => r(e.code)));
     sock.addEventListener("message", (e) => {
@@ -285,8 +286,22 @@ const lastAgent = await call(`/api/workspaces/${wsId}/agents`, {
   body: { name: "Agent attached before deletion", scopes: ["read", "propose"] },
 });
 const lastAgentToken = lastAgent.json.token;
-const eventSocket = await openSocket(`/ws/events?workspace=${wsId}&token=${encodeURIComponent(hernanToken)}`);
-const docSocket = await openSocket(`/ws/doc?workspace=${wsId}&doc=notes&token=${encodeURIComponent(omarToken)}`);
+const refused = (path, credential) => openSocket(path, credential).then(() => false, () => true);
+check(
+  "a websocket with no credential is refused",
+  await refused(`/ws/events?workspace=${wsId}`)
+);
+check(
+  "a credential in the websocket URL is ignored",
+  await refused(`/ws/events?workspace=${wsId}&token=${encodeURIComponent(omarToken)}`)
+);
+check(
+  "a websocket with a bad credential is refused",
+  await refused(`/ws/events?workspace=${wsId}`, "not-a-token")
+);
+
+const eventSocket = await openSocket(`/ws/events?workspace=${wsId}`, hernanToken);
+const docSocket = await openSocket(`/ws/doc?workspace=${wsId}&doc=notes`, omarToken);
 
 const memberDelete = await call(`/api/workspaces/${wsId}`, { token: hernanToken, method: "DELETE" });
 check("a member who is not the owner cannot delete the workspace", memberDelete.status === 403);
@@ -341,8 +356,8 @@ const teamProposal = await call("/api/agent/proposals", {
 await call(`/api/workspaces/${teamId}/proposals/${teamProposal.json.proposal.id}/approve`, { token: omarToken, method: "POST" });
 await call(`/api/workspaces/${teamId}/messages`, { token: omarToken, method: "POST", body: { text: "Shipping it." } });
 
-const omarSocket = await openSocket(`/ws/events?workspace=${teamId}&token=${encodeURIComponent(omarToken)}`);
-const hernanSocket = await openSocket(`/ws/events?workspace=${teamId}&token=${encodeURIComponent(hernanToken)}`);
+const omarSocket = await openSocket(`/ws/events?workspace=${teamId}`, omarToken);
+const hernanSocket = await openSocket(`/ws/events?workspace=${teamId}`, hernanToken);
 
 const wrongPassword = await call("/api/auth/me", { token: omarToken, method: "DELETE", body: { password: "not-my-password" } });
 check("account deletion needs the right password", wrongPassword.status === 403);
@@ -394,6 +409,24 @@ check(
   hernanSocket.messages.some((m) => m.type === "event" && m.event.type === "member.left") &&
     !hernanSocket.messages.some((m) => m.type === "access.revoked")
 );
+
+/* 15. a server with no signing secret must not start */
+if (process.env.DATABASE_URL) {
+  const boot = (env) =>
+    spawnSync("npx", ["tsx", "server/src/index.ts"], {
+      env: { ...process.env, PORT: "0", ...env },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+  for (const [label, secret] of [["no JWT_SECRET", ""], ["the .env.example JWT_SECRET", "change-me-in-production"]]) {
+    const run = boot({ JWT_SECRET: secret, NODE_ENV: "production" });
+    check(
+      `the server refuses to start with ${label}`,
+      run.status !== 0 && run.stderr.includes("JWT_SECRET must be set"),
+      `status ${run.status}: ${run.stderr.slice(-200)}`
+    );
+  }
+}
 
 console.log(`\n${failures === 0 ? "All checks passed." : `${failures} check(s) FAILED.`}\n`);
 process.exit(failures === 0 ? 0 : 1);

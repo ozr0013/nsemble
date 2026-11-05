@@ -4,6 +4,7 @@ import {
   api,
   getToken,
   wsBase,
+  wsProtocols,
   type Proposal,
   type User,
   type WamEvent,
@@ -101,7 +102,7 @@ export default function Workspace({ me }: { me: User }) {
       });
       return () => { alive = false; unsubscribe?.(); };
     }
-    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}&token=${encodeURIComponent(getToken() ?? "")}`);
+    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}`, wsProtocols());
     wsRef.current = ws;
 
     ws.onmessage = (raw) => {

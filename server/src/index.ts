@@ -11,8 +11,11 @@ import cors from "cors";
 import { authRouter } from "./routes/auth.js";
 import { workspacesRouter } from "./routes/workspaces.js";
 import { agentRouter } from "./routes/agent.js";
+import { jwtSecret } from "./lib/auth.js";
 import { attachRealtime } from "./lib/realtime.js";
 import { startSessionUpkeep } from "./lib/sessions.js";
+
+jwtSecret(); // Refuse to start with forgeable sessions.
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);

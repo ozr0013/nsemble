@@ -75,13 +75,17 @@ final class APIClient {
         try decode(try await send(path, method: method, body: body, bearer: token))
     }
 
-    /// ws(s)://host/path?items — the realtime channels authenticate by query string.
-    func wsURL(path: String, items: [URLQueryItem]) -> URL? {
+    /// A request for ws(s)://host/path?items. The credential goes in a header:
+    /// URLs end up in proxy and access logs.
+    func wsRequest(path: String, items: [URLQueryItem]) -> URLRequest? {
         guard var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         c.scheme = c.scheme == "https" ? "wss" : "ws"
         c.path = path
         c.queryItems = items
-        return c.url
+        guard let url = c.url, let token else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     // MARK: envelopes

@@ -65,6 +65,12 @@ export function wsBase(): string {
   return `${proto}//${location.host}`;
 }
 
+/**
+ * Subprotocols that sign a websocket in. The credential travels in a header
+ * this way, never in the URL. Pass to `new WebSocket(url, wsProtocols())`.
+ */
+export const wsProtocols = () => ["wam.auth", getToken() ?? ""];
+
 const TOKEN_KEY = isUIPreview ? "wam.preview.token" : "wam.token";
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
