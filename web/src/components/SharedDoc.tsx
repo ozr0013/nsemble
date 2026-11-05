@@ -13,7 +13,7 @@ import DocumentContent from "./DocumentContent";
  * the same doc at machine speed. Because both go through the CRDT, concurrent
  * edits merge instead of clobbering, which is the whole point.
  */
-export default function SharedDoc({ workspaceId, me, className = "" }: { workspaceId: string; me: string; className?: string }) {
+export default function SharedDoc({ workspaceId, me, className = "", readOnly = false }: { workspaceId: string; me: string; className?: string; readOnly?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState("connecting");
   const [peers, setPeers] = useState(0);
@@ -21,7 +21,7 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
   const [editing, setEditing] = useState(false);
 
   useEffect(() => { if (editing) ref.current?.focus(); }, [editing]);
-  useEffect(() => { setEditing(false); }, [workspaceId]);
+  useEffect(() => { setEditing(false); }, [workspaceId, readOnly]);
 
   useEffect(() => {
     if (isUIPreview) {
@@ -112,7 +112,7 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
       className={className}
       bodyClassName="flex flex-col"
       right={
-        <div className="flex gap-1 rounded-lg border border-white/10 bg-black/15 p-0.5" aria-label="Document mode">
+        readOnly ? undefined : <div className="flex gap-1 rounded-lg border border-white/10 bg-black/15 p-0.5" aria-label="Document mode">
           <button aria-pressed={!editing} onClick={() => setEditing(false)} className={`rounded-md px-3 py-1.5 text-[12px] ${!editing ? "bg-white/[.1] text-app-text" : "text-app-muted hover:text-app-text"}`}>Read</button>
           <button aria-pressed={editing} onClick={() => setEditing(true)} className={`rounded-md px-3 py-1.5 text-[12px] ${editing ? "bg-white/[.1] text-app-text" : "text-app-muted hover:text-app-text"}`}>Edit</button>
         </div>
@@ -124,10 +124,11 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
       </div>
       <div className="scroll min-h-0 flex-1 overflow-y-auto bg-app-surface/50">
         {!editing && <article aria-label="Shared document content" className="workspace-document mx-auto w-full max-w-[72ch] px-8 py-8 lg:px-10">
-          {content ? <DocumentContent text={content} /> : <div className="py-12 text-center"><h2>Make room for your team's ideas.</h2><p>Add shared notes, questions, or context for your agents.</p><button className="btn-quiet mt-3" onClick={() => setEditing(true)}>Start writing</button></div>}
+          {content ? <DocumentContent text={content} /> : <div className="py-12 text-center"><h2>Make room for your team's ideas.</h2><p>Add shared notes, questions, or context for your agents.</p>{!readOnly && <button className="btn-quiet mt-3" onClick={() => setEditing(true)}>Start writing</button>}</div>}
         </article>}
       <textarea aria-label="Edit shared document"
         ref={ref}
+        readOnly={readOnly}
         spellCheck={false}
         placeholder="Write shared notes, questions, and context here…"
         className={`scroll mx-auto h-full min-h-64 w-full max-w-[80ch] resize-none bg-transparent px-8 py-8 font-mono text-[13px] leading-[1.8] text-app-text outline-none placeholder:text-app-muted lg:px-10 ${editing ? "block" : "hidden"}`}

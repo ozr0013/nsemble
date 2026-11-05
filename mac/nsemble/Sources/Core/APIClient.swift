@@ -91,6 +91,7 @@ final class APIClient {
     // MARK: envelopes
 
     struct Ok: Decodable { let ok: Bool? }
+    struct JoinedWorkspace: Decodable { let workspaceId: String }
     struct UserEnvelope: Decodable { let user: User }
     struct AuthEnvelope: Decodable { let user: User; let token: String }
     struct WorkspacesEnvelope: Decodable { let workspaces: [WorkspaceSummary] }
@@ -123,7 +124,10 @@ final class APIClient {
     func createWorkspace(name: String, goal: String) async throws -> String {
         try await (post("/api/workspaces", ["name": name, "goal": goal]) as CreatedWorkspace).workspace.id
     }
-    func joinWorkspace(id: String) async throws { _ = try await post("/api/workspaces/\(id)/join") as Ok }
+    /// Accepts an invite and returns the workspace it was for.
+    func acceptInvite(token: String) async throws -> String {
+        try await (post("/api/workspaces/join", ["token": token]) as JoinedWorkspace).workspaceId
+    }
     func workspace(_ id: String) async throws -> WorkspaceEnvelope { try await get("/api/workspaces/\(id)") }
     func setGoal(_ id: String, _ goal: String) async throws {
         _ = try await post("/api/workspaces/\(id)", ["goal": goal], method: "PATCH") as Ok

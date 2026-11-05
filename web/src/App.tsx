@@ -7,6 +7,7 @@ import Home from "./pages/Home";
 import Landing from "./pages/Landing";
 import Workspace from "./pages/Workspace";
 import Account from "./pages/Account";
+import Invite from "./pages/Invite";
 import { Privacy, Terms } from "./pages/Legal";
 import { LogoMark } from "./components/Logo";
 import { isUIPreview } from "./lib/preview-mode";
@@ -80,6 +81,9 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  const route = useLocation();
+  // Set when a signed-out visitor was sent to sign in first, e.g. from an invite.
+  const returnTo = (route.state as { returnTo?: string } | null)?.returnTo ?? "/";
 
   useEffect(() => {
     api
@@ -152,7 +156,7 @@ export default function App() {
         path="/login"
         element={
           user && !isUIPreview ? (
-            <Navigate to="/" />
+            <Navigate to={returnTo} replace />
           ) : (
             <Shell user={null} onSignOut={signOut}>
               <Login onAuth={setUser} />
@@ -186,6 +190,18 @@ export default function App() {
             </Shell>
           ) : (
             <Navigate to="/login" />
+          )
+        }
+      />
+      <Route
+        path="/invite/:token"
+        element={
+          user ? (
+            <Shell user={user} onSignOut={signOut}>
+              <Invite />
+            </Shell>
+          ) : (
+            <Navigate to="/login" replace state={{ returnTo: route.pathname }} />
           )
         }
       />

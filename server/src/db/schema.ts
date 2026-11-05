@@ -32,7 +32,7 @@ export const memberships = pgTable(
     id: text("id").primaryKey(),
     userId: text("user_id").notNull(),
     workspaceId: text("workspace_id").notNull(),
-    role: text("role").notNull().default("member"), // owner | member
+    role: text("role").notNull().default("member"), // owner | member | viewer
     createdAt: text("created_at").notNull(),
   },
   (t) => ({ uniq: uniqueIndex("memberships_user_workspace").on(t.userId, t.workspaceId) })
@@ -56,6 +56,27 @@ export const agents = pgTable("agents", {
   revokedAt: text("revoked_at"),
   createdAt: text("created_at").notNull(),
 });
+
+/**
+ * A link that lets someone join a workspace with a given role. Like agent
+ * tokens, only the hash is stored: the link itself is shown once. It works for
+ * anyone holding it until it expires or is revoked.
+ */
+export const invites = pgTable(
+  "invites",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenPrefix: text("token_prefix").notNull().default(""),
+    role: text("role").notNull().default("member"), // member | viewer
+    createdById: text("created_by_id").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    revokedAt: text("revoked_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => ({ byWorkspace: index("invites_workspace").on(t.workspaceId) })
+);
 
 /**
  * Append-only, ordered, attributed log. `seq` is gapless per workspace, so any
@@ -211,6 +232,18 @@ BEGIN
 END $$;
 ALTER TABLE agents ALTER COLUMN token_hash SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS agents_token_hash ON agents(token_hash);
+CREATE TABLE IF NOT EXISTS invites (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  token_prefix TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'member',
+  created_by_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS invites_workspace ON invites(workspace_id);
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,

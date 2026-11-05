@@ -6,7 +6,7 @@ import * as awarenessProtocol from "y-protocols/awareness";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 
-import { agentFromToken, isMember, readToken } from "./auth.js";
+import { agentFromToken, canEdit, isMember, readToken } from "./auth.js";
 import { getRoom, flush, type Room } from "./ydocs.js";
 import { subscribe, publish, type BusMessage } from "./bus.js";
 import { recentEvents } from "./events.js";
@@ -48,11 +48,15 @@ function credentialFrom(req: IncomingMessage): string | null {
 const handleProtocols = (protocols: Set<string>) =>
   protocols.has(WS_AUTH_PROTOCOL) ? WS_AUTH_PROTOCOL : false;
 
-type Who = { kind: "user" | "agent"; id: string; name: string };
+/** `canEdit` decides whether their doc updates are applied or dropped. */
+type Who = { kind: "user" | "agent"; id: string; name: string; canEdit: boolean };
 
 const revokes = (msg: BusMessage, who: Who) =>
   msg.type === "access.revoked" &&
   ((who.kind === "user" && who.id === msg.userId) || (who.kind === "agent" && msg.agentIds.includes(who.id)));
+
+/** A close code clients reconnect from, so they rejoin with their new role. */
+const CLOSE_ROLE_CHANGED = 1012;
 
 const awarenessByRoom = new WeakMap<Room, awarenessProtocol.Awareness>();
 
@@ -76,13 +80,16 @@ async function authenticate(token: string | null, workspaceId: string) {
 
   const user = readToken(token);
   if (user) {
-    if (!(await isMember(user.id, workspaceId))) return null;
-    return { kind: "user" as const, id: user.id, name: user.name };
+    const membership = await isMember(user.id, workspaceId);
+    if (!membership) return null;
+    return { kind: "user" as const, id: user.id, name: user.name, canEdit: canEdit(membership.role) };
   }
 
   const agent = await agentFromToken(token);
   if (!agent || agent.workspaceId !== workspaceId) return null;
-  return { kind: "agent" as const, id: agent.id, name: agent.name };
+  // This socket writes straight to the doc, so it is held to the same line as
+  // POST /api/agent/doc: without the write scope, agents go through the gate.
+  return { kind: "agent" as const, id: agent.id, name: agent.name, canEdit: agent.scopes.includes("write") };
 }
 
 export function attachRealtime(server: Server) {
@@ -126,6 +133,9 @@ async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string, who
   // Someone who loses access mid-session is hung up, not left editing.
   const unsubscribe = subscribe(workspaceId, (msg) => {
     if (revokes(msg, who)) ws.close(CLOSE_ACCESS_REVOKED, "access revoked");
+    if (msg.type === "role.changed" && who.kind === "user" && who.id === msg.userId) {
+      ws.close(CLOSE_ROLE_CHANGED, "role changed");
+    }
   });
   const awareness = awarenessFor(room);
   const conn = {
@@ -183,6 +193,9 @@ async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string, who
       const type = decoding.readVarUint(dec);
 
       if (type === MSG_SYNC) {
+        // Read-only: they may ask for the doc (step 1), but anything that
+        // carries changes is dropped here, not just hidden in their UI.
+        if (!who.canEdit && decoding.peekVarUint(dec) !== syncProtocol.messageYjsSyncStep1) return;
         encoding.writeVarUint(enc, MSG_SYNC);
         syncProtocol.readSyncMessage(dec, enc, room.doc, conn);
         if (encoding.length(enc) > 1) safeSend(ws, encoding.toUint8Array(enc));
@@ -234,6 +247,7 @@ function handleEvents(ws: WebSocket, workspaceId: string, who: Who, client: Clie
       if (revokes(msg, who)) ws.close(CLOSE_ACCESS_REVOKED, "access revoked");
       return; // server-side only; it names people, so it never goes out
     }
+    if (msg.type === "role.changed") return; // server-side only, for the doc sockets
     sendJson(ws, msg);
     // The message just sent tells the client why; then hang up.
     if (msg.type === "workspace.deleted") ws.close(CLOSE_WORKSPACE_DELETED, "workspace deleted");

@@ -6,6 +6,8 @@ const LABELS: Record<string, string> = {
   "session.created": "opened the workspace",
   "member.joined": "joined",
   "member.left": "left",
+  "member.removed": "removed",
+  "member.role_changed": "changed a role",
   "agent.attached": "attached an agent",
   "agent.connected": "connected",
   "goal.set": "set the goal",
@@ -35,6 +37,8 @@ export function detail(e: WamEvent) {
   if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.rejected") return p.title;
   if (e.type === "doc.updated") return p.docKey ?? "notes";
   if (e.type === "session.created") return p.name;
+  if (e.type === "member.removed") return p.name;
+  if (e.type === "member.role_changed") return `${p.name} is now a ${p.role}`;
   if (e.type === "member.left") return p.newOwnerName ? `${p.newOwnerName} now owns the workspace` : "";
   return "";
 }
@@ -49,7 +53,7 @@ const shown = (e: WamEvent) => !(e.type === "doc.updated" && (e.payload as { via
 type Filter = "all" | "user" | "agent";
 const FILTERS: [Filter, string][] = [["all", "All"], ["user", "People"], ["agent", "Agents"]];
 
-export default function Timeline({ events, onSend, className = "", view = "chat" }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity" }) {
+export default function Timeline({ events, onSend, className = "", view = "chat", readOnly = false }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity"; readOnly?: boolean }) {
   const list = useRef<HTMLUListElement>(null);
   const followLatest = useRef(true);
   const [draft, setDraft] = useState("");
@@ -115,7 +119,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
           );
         })}
       </ul>
-      {view === "chat" && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
+      {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
         <label htmlFor="workspace-message" className="block text-[11px] font-medium text-app-muted">Message the workspace</label>
         <div className="flex items-end gap-2">
           <textarea id="workspace-message" className="field min-h-[2.75rem] max-h-28" rows={1} placeholder="Write a message…" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />

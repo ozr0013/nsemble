@@ -18,6 +18,9 @@
 import { spawnSync } from "node:child_process";
 import dotenv from "dotenv";
 import pg from "pg";
+import WS from "ws";
+import * as Y from "yjs";
+import { WebsocketProvider } from "y-websocket";
 
 dotenv.config();
 const BASE = process.env.WAM_URL ?? "http://localhost:4000";
@@ -78,8 +81,32 @@ const wsId = created.json.workspace.id;
 const outsider = await call(`/api/workspaces/${wsId}`, { token: hernanToken });
 check("non-member cannot read the workspace", outsider.status === 403);
 
-const joined = await call(`/api/workspaces/${wsId}/join`, { token: hernanToken, method: "POST" });
-check("teammate joins", joined.status === 200);
+/** Makes an invite for a workspace and accepts it as someone else. */
+async function invite(workspaceId, ownerToken, guestToken, body = {}) {
+  const made = await call(`/api/workspaces/${workspaceId}/invites`, { token: ownerToken, method: "POST", body });
+  const accepted = await call("/api/workspaces/join", { token: guestToken, method: "POST", body: { token: made.json.token } });
+  return { made, accepted };
+}
+
+const byId = await call(`/api/workspaces/${wsId}/join`, { token: hernanToken, method: "POST" });
+check("knowing a workspace id no longer gets you in", byId.status === 403);
+const badInvite = await call("/api/workspaces/join", { token: hernanToken, method: "POST", body: { token: "inv_nope" } });
+check("a bad invite gets a 403", badInvite.status === 403);
+const stillOut = await call(`/api/workspaces/${wsId}`, { token: hernanToken });
+check("a rejected join adds no membership", stillOut.status === 403);
+
+const notOwnerInvite = await call(`/api/workspaces/${wsId}/invites`, { token: hernanToken, method: "POST", body: {} });
+check("a non-member cannot make an invite", notOwnerInvite.status === 403);
+
+const { made: invited, accepted: joined } = await invite(wsId, omarToken, hernanToken);
+check("teammate joins with an invite", joined.status === 200 && joined.json.workspaceId === wsId, JSON.stringify(joined.json));
+const memberInvite = await call(`/api/workspaces/${wsId}/invites`, { token: hernanToken, method: "POST", body: {} });
+check("only the owner can make an invite", memberInvite.status === 403);
+const inviteList = await call(`/api/workspaces/${wsId}/invites`, { token: omarToken });
+check(
+  "invites are listed without the token",
+  inviteList.json.invites?.length === 1 && !JSON.stringify(inviteList.json).includes(invited.json.token)
+);
 
 const detail = await call(`/api/workspaces/${wsId}`, { token: hernanToken });
 check("member can now read the workspace", detail.status === 200);
@@ -318,8 +345,8 @@ check(
 const docClose = await within(docSocket.closed, 2000);
 check("open doc sockets are hung up", docClose === 4404, `close code ${docClose}`);
 
-const rejoin = await call(`/api/workspaces/${wsId}/join`, { token: hernanToken, method: "POST" });
-check("the deleted workspace no longer exists", rejoin.status === 404, `status ${rejoin.status}`);
+const rejoin = await call("/api/workspaces/join", { token: hernanToken, method: "POST", body: { token: invited.json.token } });
+check("the deleted workspace's invites stop working", rejoin.status === 403, `status ${rejoin.status}`);
 const ownerList = await call("/api/workspaces", { token: omarToken });
 check("it is gone from the owner's list", !ownerList.json.workspaces?.some((w) => w.id === wsId));
 const deadAgent = await call("/api/agent/context", { agentToken: lastAgentToken });
@@ -332,9 +359,10 @@ check("its agent tokens stop working", deadAgent.status === 401);
 // approves, so every event type that copies a name gets exercised.
 const solo = await call("/api/workspaces", { token: omarToken, method: "POST", body: { name: "Solo notes" } });
 const soloId = solo.json.workspace.id;
+const soloInvite = await call(`/api/workspaces/${soloId}/invites`, { token: omarToken, method: "POST", body: {} });
 const team = await call("/api/workspaces", { token: omarToken, method: "POST", body: { name: "Team session" } });
 const teamId = team.json.workspace.id;
-await call(`/api/workspaces/${teamId}/join`, { token: hernanToken, method: "POST" });
+await invite(teamId, omarToken, hernanToken);
 
 const teamAgent = await call(`/api/workspaces/${teamId}/agents`, {
   token: omarToken,
@@ -374,8 +402,8 @@ check("they can no longer sign in", reLogin.status === 401);
 check("their agents' tokens stop working", (await call("/api/agent/context", { agentToken: teamAgentToken })).status === 401);
 const omarClose = await within(omarSocket.closed, 2000);
 check("their open sockets are hung up", omarClose === 4403, `close code ${omarClose}`);
-const soloJoin = await call(`/api/workspaces/${soloId}/join`, { token: hernanToken, method: "POST" });
-check("the workspace only they were in is deleted", soloJoin.status === 404);
+const soloJoin = await call("/api/workspaces/join", { token: hernanToken, method: "POST", body: { token: soloInvite.json.token } });
+check("the workspace only they were in is deleted", soloJoin.status === 403);
 
 const after = await call(`/api/workspaces/${teamId}`, { token: hernanToken });
 check("the shared workspace carries on for the team", after.status === 200);
@@ -410,7 +438,148 @@ check(
     !hernanSocket.messages.some((m) => m.type === "access.revoked")
 );
 
-/* 15. a server with no signing secret must not start */
+/* 15. invites and roles */
+const roles = await call("/api/workspaces", { token: hernanToken, method: "POST", body: { name: "Roles session" } });
+const rolesId = roles.json.workspace.id;
+const guest = { email: `guest+${unique}@wam.test`, password: "password123", name: "Guest Person" };
+const guestToken = (await call("/api/auth/register", { method: "POST", body: guest })).json.token;
+const late = { email: `late+${unique}@wam.test`, password: "password123", name: "Late Person" };
+const lateToken = (await call("/api/auth/register", { method: "POST", body: late })).json.token;
+
+const expired = await call(`/api/workspaces/${rolesId}/invites`, {
+  token: hernanToken,
+  method: "POST",
+  body: { role: "viewer", expiresInHours: 1 },
+});
+if (process.env.DATABASE_URL) {
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  await client.query("UPDATE invites SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = $1", [expired.json.invite.id]);
+  const raw = await client.query("SELECT count(*)::int AS n FROM invites WHERE invites::text LIKE '%' || $1 || '%'", [expired.json.token]);
+  await client.end();
+  const lapsed = await call("/api/workspaces/join", { token: guestToken, method: "POST", body: { token: expired.json.token } });
+  check("an expired invite gets a 403", lapsed.status === 403);
+  check("the raw invite token is not stored", raw.rows[0].n === 0);
+}
+
+const revocable = await call(`/api/workspaces/${rolesId}/invites`, { token: hernanToken, method: "POST", body: {} });
+await call(`/api/workspaces/${rolesId}/invites/${revocable.json.invite.id}`, { token: hernanToken, method: "DELETE" });
+const revokedJoin = await call("/api/workspaces/join", { token: guestToken, method: "POST", body: { token: revocable.json.token } });
+check("a revoked invite gets a 403", revokedJoin.status === 403);
+
+const { accepted: viewerJoin } = await invite(rolesId, hernanToken, guestToken, { role: "viewer" });
+check("a viewer joins with a viewer invite", viewerJoin.status === 200);
+const { made: memberLink } = await invite(rolesId, hernanToken, lateToken);
+const upgrade = await call("/api/workspaces/join", { token: guestToken, method: "POST", body: { token: memberLink.json.token } });
+const rolesDetail = await call(`/api/workspaces/${rolesId}`, { token: guestToken });
+const guestId = rolesDetail.json.workspace?.members?.find((m) => m.name === guest.name)?.id;
+const lateId = rolesDetail.json.workspace?.members?.find((m) => m.name === late.name)?.id;
+check(
+  "a viewer can read, and a member invite doesn't upgrade them",
+  rolesDetail.status === 200 && upgrade.status === 200 &&
+    rolesDetail.json.workspace.members.find((m) => m.id === guestId)?.role === "viewer"
+);
+
+const rolesAgent = await call(`/api/workspaces/${rolesId}/agents`, {
+  token: hernanToken,
+  method: "POST",
+  body: { name: "Roles agent", scopes: ["read", "propose"] },
+});
+const rolesProposal = (body) =>
+  call("/api/agent/proposals", {
+    agentToken: rolesAgent.json.token,
+    method: "POST",
+    body: { title: "Roles", action: { kind: "doc.append", docKey: "notes", content: body } },
+  });
+const pendingForViewer = (await rolesProposal("for the viewer to try")).json.proposal.id;
+const viewerTries = {
+  approve: await call(`/api/workspaces/${rolesId}/proposals/${pendingForViewer}/approve`, { token: guestToken, method: "POST" }),
+  reject: await call(`/api/workspaces/${rolesId}/proposals/${pendingForViewer}/reject`, { token: guestToken, method: "POST" }),
+  attach: await call(`/api/workspaces/${rolesId}/agents`, { token: guestToken, method: "POST", body: { name: "Nope" } }),
+  doc: await call(`/api/workspaces/${rolesId}/doc`, { token: guestToken, method: "POST", body: { kind: "doc.append", content: "nope" } }),
+  goal: await call(`/api/workspaces/${rolesId}`, { token: guestToken, method: "PATCH", body: { goal: "nope" } }),
+  message: await call(`/api/workspaces/${rolesId}/messages`, { token: guestToken, method: "POST", body: { text: "nope" } }),
+  invite: await call(`/api/workspaces/${rolesId}/invites`, { token: guestToken, method: "POST", body: {} }),
+  remove: await call(`/api/workspaces/${rolesId}/members/${lateId}`, { token: guestToken, method: "DELETE" }),
+};
+for (const [action, res] of Object.entries(viewerTries)) check(`a viewer cannot ${action}`, res.status === 403, String(res.status));
+
+/** A Yjs client, as a browser would run it. Returns its text and a way to hang up. */
+function yClient(credential) {
+  const doc = new Y.Doc();
+  const provider = new WebsocketProvider(`${BASE.replace(/^http/, "ws")}/ws`, "doc", doc, {
+    params: { workspace: rolesId, doc: "notes" },
+    protocols: ["wam.auth", credential],
+    WebSocketPolyfill: WS,
+    disableBc: true,
+  });
+  return { text: doc.getText("content"), stop: () => provider.destroy() };
+}
+const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
+const docText = async () => (await call(`/api/workspaces/${rolesId}/doc`, { token: hernanToken })).json.text;
+
+await call(`/api/workspaces/${rolesId}/doc`, { token: hernanToken, method: "POST", body: { kind: "doc.append", content: "Visible to all." } });
+const viewerDoc = yClient(guestToken);
+const readOnlyAgentDoc = yClient(rolesAgent.json.token);
+await settle(1000);
+check("a viewer's doc socket still receives the doc", viewerDoc.text.toString().includes("Visible to all."));
+viewerDoc.text.insert(0, "VIEWER WROTE THIS");
+readOnlyAgentDoc.text.insert(0, "AGENT WENT AROUND THE GATE");
+await settle();
+const afterAttack = await docText();
+check("a viewer's doc socket cannot change the doc", !afterAttack.includes("VIEWER WROTE THIS"), afterAttack);
+check("a read-only agent's doc socket cannot skip the approval gate", !afterAttack.includes("AGENT WENT AROUND"), afterAttack);
+viewerDoc.stop();
+readOnlyAgentDoc.stop();
+
+const writer = await call(`/api/workspaces/${rolesId}/agents`, {
+  token: hernanToken,
+  method: "POST",
+  body: { name: "Writer agent", scopes: ["read", "propose", "write"] },
+});
+const writerDoc = yClient(writer.json.token);
+const editorDoc = yClient(lateToken);
+await settle(1000);
+writerDoc.text.insert(0, "WRITE SCOPE WORKS\n");
+editorDoc.text.insert(0, "MEMBER EDIT WORKS\n");
+await settle();
+const editedDoc = await docText();
+check("a write-scoped agent and a member can still edit", editedDoc.includes("WRITE SCOPE WORKS") && editedDoc.includes("MEMBER EDIT WORKS"), editedDoc);
+
+const lateAgent = await call(`/api/workspaces/${rolesId}/agents`, { token: lateToken, method: "POST", body: { name: "Late agent" } });
+const demoted = await call(`/api/workspaces/${rolesId}/members/${lateId}`, { token: hernanToken, method: "PATCH", body: { role: "viewer" } });
+await settle();
+editorDoc.text.insert(0, "AFTER DEMOTION\n");
+await settle();
+check(
+  "a demoted member's open doc socket goes read-only",
+  demoted.status === 200 && !(await docText()).includes("AFTER DEMOTION")
+);
+editorDoc.stop();
+writerDoc.stop();
+const demotedAgent = await call("/api/agent/context", { agentToken: lateAgent.json.token });
+check("a demoted member's agents are revoked", demotedAgent.status === 401);
+
+const ownerId = rolesDetail.json.workspace.members.find((m) => m.role === "owner").id;
+const demoteOwner = await call(`/api/workspaces/${rolesId}/members/${ownerId}`, { token: hernanToken, method: "PATCH", body: { role: "viewer" } });
+const removeOwner = await call(`/api/workspaces/${rolesId}/members/${ownerId}`, { token: hernanToken, method: "DELETE" });
+check("the owner cannot be demoted or removed", demoteOwner.status === 403 && removeOwner.status === 403);
+
+const removedSocket = await openSocket(`/ws/events?workspace=${rolesId}`, lateToken);
+const removed = await call(`/api/workspaces/${rolesId}/members/${lateId}`, { token: hernanToken, method: "DELETE" });
+check("the owner can remove a member", removed.status === 200);
+check("a removed member's sockets are hung up", (await within(removedSocket.closed, 1500)) === 4403);
+const removedRead = await call(`/api/workspaces/${rolesId}`, { token: lateToken });
+check("a removed member can no longer read the workspace", removedRead.status === 403);
+
+const lateGone = await call("/api/auth/me", { token: lateToken, method: "DELETE", body: { password: late.password } });
+const rolesLog = await call(`/api/workspaces/${rolesId}/events`, { token: hernanToken });
+check(
+  "deleting a removed member's account still scrubs them from that log",
+  lateGone.status === 200 && !JSON.stringify(rolesLog.json.events).includes(late.name)
+);
+
+/* 16. a server with no signing secret must not start */
 if (process.env.DATABASE_URL) {
   const boot = (env) =>
     spawnSync("npx", ["tsx", "server/src/index.ts"], {

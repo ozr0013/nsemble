@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 
-import { db, activity, agents, events, memberships, sessions, users } from "../db/index.js";
+import { db, activity, agents, events, invites, memberships, sessions, users } from "../db/index.js";
 import { publish } from "./bus.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, type EventType } from "./events.js";
 import { dropRooms } from "./ydocs.js";
@@ -19,7 +19,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * keys, so nothing cascades: a table missing from this list keeps its rows
  * after the workspace is deleted. Add new tables here.
  */
-const WORKSPACE_TABLES = ["events", "proposals", "docs", "agents", "memberships", "sessions"] as const;
+const WORKSPACE_TABLES = ["events", "proposals", "docs", "agents", "memberships", "sessions", "invites"] as const;
 
 /**
  * Holds the workspace's log lock until the transaction ends. `appendEvent`
@@ -67,6 +67,8 @@ export async function deleteWorkspace(workspaceId: string) {
 const NAME_COPYING_TYPES: EventType[] = [
   "member.joined",
   "member.left",
+  "member.removed",
+  "member.role_changed",
   "proposal.approved",
   "proposal.rejected",
   "agent.attached",
@@ -104,6 +106,9 @@ function scrubbed(
   // Events by others that name them or their agents.
   if (type === "message.posted" && by.agentIds.has(String(next.toAgentId))) swap("toAgentName", DELETED_AGENT);
   if (type === "member.left" && next.newOwnerId === by.userId) swap("newOwnerName", DELETED_USER);
+  if ((type === "member.removed" || type === "member.role_changed") && next.userId === by.userId) {
+    swap("name", DELETED_USER);
+  }
 
   return changed ? next : null;
 }
@@ -182,12 +187,18 @@ export async function deleteAccount(userId: string) {
       left.push({ workspaceId: m.workspaceId, newOwner });
     }
 
-    // The shared workspaces are every log that can still name them: the rest
-    // were just deleted, and there is no way to leave a workspace yet. A
-    // "leave workspace" feature would need to scrub, or widen this.
-    await scrubNames(tx, userId, new Set(agentIds), left.map((l) => l.workspaceId));
+    // Every log that can still name them: the shared workspaces, and any they
+    // were removed from, which they would have joined with a logged event.
+    const gone = new Set(deleted);
+    const everIn = await tx
+      .selectDistinct({ workspaceId: events.workspaceId })
+      .from(events)
+      .where(eq(events.actorUserId, userId));
+    const logs = new Set([...left.map((l) => l.workspaceId), ...everIn.map((e) => e.workspaceId)]);
+    await scrubNames(tx, userId, new Set(agentIds), [...logs].filter((w) => !gone.has(w)));
     await tx.delete(agents).where(eq(agents.ownerId, userId));
     await tx.delete(memberships).where(eq(memberships.userId, userId));
+    await tx.delete(invites).where(eq(invites.createdById, userId));
     // Agent sessions carry the owner's userId, so this covers their agents too.
     await tx.delete(sessions).where(eq(sessions.userId, userId));
     // By address as well: a failed sign-in to their email may have no userId.

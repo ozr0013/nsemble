@@ -79,6 +79,8 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
     } else {
       result = { workspaces: [...rooms.values()].map(({ detail, events }) => ({ ...detail, role: "owner", counts: { members: detail.members.length, agents: detail.agents.length, events: events.length } })) };
     }
+  } else if (path === "/api/workspaces/join") {
+    result = { ok: true, workspaceId: [...rooms.keys()][0] };
   } else {
     const [, id, resource, itemId, decision] = path.match(/^\/api\/workspaces\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/) ?? [];
     const room = roomFor(id);
@@ -90,7 +92,17 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
       result = { workspace: room.detail, doc: room.doc };
     } else if (resource === "events") result = { events: room.events };
     else if (resource === "messages" && method === "POST") result = { event: addEvent(room, "message.posted", body) };
-    else if (resource === "join") result = { ok: true };
+    else if (resource === "invites" && method === "GET") result = { invites: [] };
+    else if (resource === "invites" && method === "POST") {
+      result = { invite: { id: newId(), role: body.role, tokenPrefix: "inv_prev", expiresAt: now(), createdAt: now() }, token: "preview-only-not-a-real-token" };
+    } else if (resource === "invites" && method === "DELETE") result = { ok: true };
+    else if (resource === "members" && method === "DELETE") {
+      room.detail.members = room.detail.members.filter((member) => member.id !== itemId);
+      result = { ok: true };
+    } else if (resource === "members" && method === "PATCH") {
+      room.detail.members = room.detail.members.map((member) => member.id === itemId ? { ...member, role: body.role } : member);
+      result = { ok: true };
+    }
     else if (resource === "agents" && method === "POST") {
       const agent: AgentInfo = { id: newId(), name: body.name, ownerId: previewUser.id, scopes: body.scopes, lastSeenAt: null };
       room.detail.agents.push(agent);

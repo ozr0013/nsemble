@@ -116,6 +116,21 @@ export async function requireMember(req: Request, res: Response, next: NextFunct
 }
 
 /** Requires the signed-in human to own the workspace in the path. Use in place of requireMember. */
+/** Viewers can read everything in a workspace and change nothing. */
+export const canEdit = (role: string) => role !== "viewer";
+
+/** Requires a member who can change the workspace in the path, so not a viewer. */
+export async function requireEditor(req: Request, res: Response, next: NextFunction) {
+  const workspaceId = req.params.workspaceId ?? req.params.id;
+  if (!req.user) return res.status(401).json({ error: "not signed in" });
+  const membership = await isMember(req.user.id, workspaceId);
+  if (!membership) return res.status(403).json({ error: "not a member of this workspace" });
+  if (!canEdit(membership.role)) {
+    return res.status(403).json({ error: "viewers can't change this workspace" });
+  }
+  next();
+}
+
 export async function requireOwner(req: Request, res: Response, next: NextFunction) {
   const workspaceId = req.params.workspaceId ?? req.params.id;
   if (!req.user) return res.status(401).json({ error: "not signed in" });
@@ -137,6 +152,12 @@ export const hashAgentToken = (token: string) => createHash("sha256").update(tok
 /** A new agent token, and the columns to store for it. Show `token` once; it can't be recovered. */
 export function issueAgentToken() {
   const token = `wam_${randomBytes(24).toString("hex")}`;
+  return { token, tokenHash: hashAgentToken(token), tokenPrefix: token.slice(0, 8) };
+}
+
+/** A new invite token, stored the same way as an agent token and for the same reasons. */
+export function issueInviteToken() {
+  const token = `inv_${randomBytes(24).toString("hex")}`;
   return { token, tokenHash: hashAgentToken(token), tokenPrefix: token.slice(0, 8) };
 }
 

@@ -12,6 +12,7 @@ export type AgentInfo = {
   lastSeenAt: string | null;
 };
 export type Actor = { kind: "user" | "agent" | "system"; id: string; name: string };
+export type Invite = { id: string; role: string; tokenPrefix: string; expiresAt: string; createdAt: string };
 export type WamEvent = {
   id: string;
   seq: number;
@@ -77,6 +78,9 @@ export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
 
+/** The token in a pasted invite link, or in a bare token. */
+export const inviteToken = (pasted: string) => pasted.trim().split("/invite/").pop()!.split(/[?#]/)[0];
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (isUIPreview) {
     const { previewRequest } = await import("./preview");
@@ -123,8 +127,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, goal }),
     }),
-  joinWorkspace: (id: string) =>
-    request<{ ok: true }>(`/api/workspaces/${id}/join`, { method: "POST" }),
+  acceptInvite: (token: string) =>
+    request<{ ok: true; workspaceId: string }>("/api/workspaces/join", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
   workspace: (id: string) =>
     request<{ workspace: WorkspaceDetail; doc: string }>(`/api/workspaces/${id}`),
   setGoal: (id: string, goal: string) =>
@@ -135,6 +142,23 @@ export const api = {
   exportWorkspace: (id: string) => request<Record<string, unknown>>(`/api/workspaces/${id}/export`),
   /** Owner only. Removes the workspace for every member. */
   deleteWorkspace: (id: string) => request<{ ok: true }>(`/api/workspaces/${id}`, { method: "DELETE" }),
+
+  /** Owner only, like every invite and member call below. */
+  invites: (id: string) => request<{ invites: Invite[] }>(`/api/workspaces/${id}/invites`),
+  createInvite: (id: string, role: string, expiresInHours: number) =>
+    request<{ invite: Invite; token: string }>(`/api/workspaces/${id}/invites`, {
+      method: "POST",
+      body: JSON.stringify({ role, expiresInHours }),
+    }),
+  revokeInvite: (id: string, inviteId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/invites/${inviteId}`, { method: "DELETE" }),
+  setMemberRole: (id: string, userId: string, role: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+  removeMember: (id: string, userId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/members/${userId}`, { method: "DELETE" }),
 
   events: (id: string) => request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events`),
   postMessage: (id: string, text: string, toAgentId?: string) =>

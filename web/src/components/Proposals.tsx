@@ -20,6 +20,7 @@ export default function Proposals({
   className = "",
   history = true,
   compact = false,
+  readOnly = false,
 }: {
   workspaceId: string;
   proposals: Proposal[];
@@ -28,6 +29,8 @@ export default function Proposals({
   /** Show recently decided proposals under the pending ones. */
   history?: boolean;
   compact?: boolean;
+  /** Viewers can see what's waiting but not decide it. */
+  readOnly?: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -98,10 +101,10 @@ export default function Proposals({
               {p.action.content}
             </pre>
             </>}
-            <div className="mt-2.5 flex gap-2">
+            {!readOnly && <div className="mt-2.5 flex gap-2">
               <button className="btn-go" disabled={busy === p.id} onClick={() => decide(p.id, "approve")}>✓ Approve</button>
               <button className="btn-quiet" disabled={busy === p.id} onClick={() => decide(p.id, "reject")}>✕ Reject</button>
-            </div>
+            </div>}
           </div>
         ))}
       </div>

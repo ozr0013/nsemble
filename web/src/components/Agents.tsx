@@ -12,12 +12,14 @@ export default function Agents({
   meId,
   events,
   onChanged,
+  readOnly = false,
 }: {
   workspaceId: string;
   agents: AgentInfo[];
   meId: string;
   events: WamEvent[];
   onChanged: () => void;
+  readOnly?: boolean;
 }) {
   const [name, setName] = useState("");
   const [canWrite, setCanWrite] = useState(false);
@@ -74,7 +76,7 @@ export default function Agents({
     <Panel
       label={`Agents · ${agents.length}`}
       className="max-h-[48%] shrink-0"
-      right={<button className="btn-link" onClick={() => setAdding(!adding)}>{adding ? "cancel" : "+ attach"}</button>}
+      right={readOnly ? undefined : <button className="btn-link" onClick={() => setAdding(!adding)}>{adding ? "cancel" : "+ attach"}</button>}
       bodyClassName="px-3 py-2"
     >
       {adding && (

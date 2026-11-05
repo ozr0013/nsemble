@@ -9,12 +9,21 @@ import {
   agents,
   docs,
   events,
+  invites,
   memberships,
   proposals,
   users,
   workspaces,
 } from "../db/index.js";
-import { isMember, issueAgentToken, requireMember, requireOwner, requireUser } from "../lib/auth.js";
+import {
+  hashAgentToken,
+  issueAgentToken,
+  issueInviteToken,
+  requireEditor,
+  requireMember,
+  requireOwner,
+  requireUser,
+} from "../lib/auth.js";
 import { deleteWorkspace } from "../lib/deletion.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
@@ -104,19 +113,41 @@ workspacesRouter.post("/", async (req, res) => {
   res.json({ workspace });
 });
 
-/** Join by workspace id — the MVP stand-in for invite links. */
-workspacesRouter.post("/:workspaceId/join", async (req, res) => {
-  const { workspaceId } = req.params;
-  const rows = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
-  if (!rows.length) return res.status(404).json({ error: "no such workspace" });
+/**
+ * Accepts an invite link. The token comes in the body, not the URL, so it stays
+ * out of the API's access logs. Every way an invite can be unusable gives the
+ * same answer, so a guess learns nothing about which tokens have existed.
+ */
+workspacesRouter.post("/join", async (req, res) => {
+  const parsed = z.object({ token: z.string().min(1) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "an invite is required" });
 
-  if (!(await isMember(req.user!.id, workspaceId))) {
-    await db
-      .insert(memberships)
-      .values({ id: newId(), userId: req.user!.id, workspaceId, role: "member", createdAt: now() });
-    await appendEvent(workspaceId, "member.joined", { name: req.user!.name }, { userId: req.user!.id });
+  const rows = await db
+    .select()
+    .from(invites)
+    .where(eq(invites.tokenHash, hashAgentToken(parsed.data.token)))
+    .limit(1);
+  const invite = rows[0];
+  if (!invite || invite.revokedAt || Date.parse(invite.expiresAt) <= Date.now()) {
+    return res.status(403).json({ error: "that invite link is invalid or has expired" });
   }
-  res.json({ ok: true, workspace: rows[0] });
+
+  const { workspaceId, role } = invite;
+  // The unique index settles a double submit: only the row actually added logs.
+  const added = await db
+    .insert(memberships)
+    .values({ id: newId(), userId: req.user!.id, workspaceId, role, createdAt: now() })
+    .onConflictDoNothing()
+    .returning({ id: memberships.id });
+  if (added.length) {
+    await appendEvent(workspaceId, "member.joined", { name: req.user!.name, role }, { userId: req.user!.id });
+  }
+  res.json({ ok: true, workspaceId });
+});
+
+/** Joining by workspace id is gone: it let anyone who saw an id walk in. */
+workspacesRouter.post("/:workspaceId/join", (_req, res) => {
+  res.status(403).json({ error: "joining a workspace needs an invite link" });
 });
 
 workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
@@ -168,7 +199,7 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
   });
 });
 
-workspacesRouter.patch("/:workspaceId", requireMember, async (req, res) => {
+workspacesRouter.patch("/:workspaceId", requireEditor, async (req, res) => {
   const parsed = z
     .object({ goal: z.string().optional(), plan: z.string().optional() })
     .refine((v) => v.goal !== undefined || v.plan !== undefined, "goal or plan is required")
@@ -219,7 +250,7 @@ workspacesRouter.get("/:workspaceId/doc", requireMember, async (req, res) => {
  * It lands through the same server-side Y.Doc as approved proposals, so
  * browser clients watch it arrive instead of discovering it on refresh.
  */
-workspacesRouter.post("/:workspaceId/doc", requireMember, async (req, res) => {
+workspacesRouter.post("/:workspaceId/doc", requireEditor, async (req, res) => {
   const parsed = humanActionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "kind and content are required" });
 
@@ -240,7 +271,7 @@ workspacesRouter.get("/:workspaceId/events", requireMember, async (req, res) => 
   res.json({ events: await listEvents(req.params.workspaceId, Number(req.query.since ?? -1)) });
 });
 
-workspacesRouter.post("/:workspaceId/messages", requireMember, async (req, res) => {
+workspacesRouter.post("/:workspaceId/messages", requireEditor, async (req, res) => {
   const parsed = z
     .object({ text: z.string().min(1), toAgentId: z.string().optional() })
     .safeParse(req.body);
@@ -341,9 +372,121 @@ workspacesRouter.get("/:workspaceId/export", requireMember, async (req, res) => 
   res.type("json").send(JSON.stringify(bundle, null, 2));
 });
 
+/* --------------------------------- invites -------------------------------- */
+
+const shapeInvite = (i: typeof invites.$inferSelect) => ({
+  id: i.id,
+  role: i.role,
+  tokenPrefix: i.tokenPrefix,
+  expiresAt: i.expiresAt,
+  createdAt: i.createdAt,
+});
+
+workspacesRouter.post("/:workspaceId/invites", requireOwner, async (req, res) => {
+  const parsed = z
+    .object({
+      role: z.enum(["member", "viewer"]).default("member"),
+      expiresInHours: z.number().int().min(1).max(24 * 30).default(24 * 7),
+    })
+    .safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: "role or expiry is invalid" });
+
+  const { token, ...stored } = issueInviteToken();
+  const invite = {
+    id: newId(),
+    workspaceId: req.params.workspaceId,
+    ...stored,
+    role: parsed.data.role,
+    createdById: req.user!.id,
+    expiresAt: new Date(Date.now() + parsed.data.expiresInHours * 3_600_000).toISOString(),
+    revokedAt: null,
+    createdAt: now(),
+  };
+  await db.insert(invites).values(invite);
+  // The token is returned exactly once. Only its hash is kept.
+  res.json({ invite: shapeInvite(invite), token });
+});
+
+/** Invites that still work, newest first. */
+workspacesRouter.get("/:workspaceId/invites", requireOwner, async (req, res) => {
+  const rows = await db
+    .select()
+    .from(invites)
+    .where(and(eq(invites.workspaceId, req.params.workspaceId), isNull(invites.revokedAt)))
+    .orderBy(desc(invites.createdAt));
+  res.json({ invites: rows.filter((i) => Date.parse(i.expiresAt) > Date.now()).map(shapeInvite) });
+});
+
+workspacesRouter.delete("/:workspaceId/invites/:inviteId", requireOwner, async (req, res) => {
+  const revoked = await db
+    .update(invites)
+    .set({ revokedAt: now() })
+    .where(and(eq(invites.id, req.params.inviteId), eq(invites.workspaceId, req.params.workspaceId)))
+    .returning({ id: invites.id });
+  if (!revoked.length) return res.status(404).json({ error: "no such invite" });
+  res.json({ ok: true });
+});
+
+/* --------------------------------- members -------------------------------- */
+
+/** A member of this workspace, with what managing them needs. */
+async function manageableMember(workspaceId: string, userId: string) {
+  const rows = await db
+    .select({ id: memberships.id, role: memberships.role, name: users.name })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+/** Revokes a person's agents in one workspace, returning their ids. */
+async function revokeAgentsOf(userId: string, workspaceId: string) {
+  const revoked = await db
+    .update(agents)
+    .set({ revokedAt: now() })
+    .where(and(eq(agents.ownerId, userId), eq(agents.workspaceId, workspaceId), isNull(agents.revokedAt)))
+    .returning({ id: agents.id });
+  return revoked.map((a) => a.id);
+}
+
+workspacesRouter.patch("/:workspaceId/members/:userId", requireOwner, async (req, res) => {
+  const parsed = z.object({ role: z.enum(["member", "viewer"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "role must be member or viewer" });
+
+  const { workspaceId, userId } = req.params;
+  const { role } = parsed.data;
+  const member = await manageableMember(workspaceId, userId);
+  if (!member) return res.status(404).json({ error: "no such member" });
+  if (member.role === "owner") return res.status(403).json({ error: "the owner's role can't be changed" });
+  if (member.role === role) return res.json({ ok: true });
+
+  await db.update(memberships).set({ role }).where(eq(memberships.id, member.id));
+  // An agent acts with its owner's standing, so a viewer's agents would let
+  // them keep changing the workspace.
+  const agentIds = role === "viewer" ? await revokeAgentsOf(userId, workspaceId) : [];
+  if (agentIds.length) publish({ type: "access.revoked", workspaceId, userId: "", agentIds });
+  publish({ type: "role.changed", workspaceId, userId });
+  await appendEvent(workspaceId, "member.role_changed", { userId, name: member.name, role }, { userId: req.user!.id });
+  res.json({ ok: true });
+});
+
+workspacesRouter.delete("/:workspaceId/members/:userId", requireOwner, async (req, res) => {
+  const { workspaceId, userId } = req.params;
+  const member = await manageableMember(workspaceId, userId);
+  if (!member) return res.status(404).json({ error: "no such member" });
+  if (member.role === "owner") return res.status(403).json({ error: "the owner can't be removed" });
+
+  await db.delete(memberships).where(eq(memberships.id, member.id));
+  const agentIds = await revokeAgentsOf(userId, workspaceId);
+  publish({ type: "access.revoked", workspaceId, userId, agentIds });
+  await appendEvent(workspaceId, "member.removed", { userId, name: member.name }, { userId: req.user!.id });
+  res.json({ ok: true });
+});
+
 /* --------------------------------- agents --------------------------------- */
 
-workspacesRouter.post("/:workspaceId/agents", requireMember, async (req, res) => {
+workspacesRouter.post("/:workspaceId/agents", requireEditor, async (req, res) => {
   const parsed = z
     .object({
       name: z.string().min(1),
@@ -398,6 +541,7 @@ workspacesRouter.delete("/:workspaceId/agents/:agentId", requireMember, async (r
     return res.status(403).json({ error: "only the agent's owner can revoke it" });
   }
   await db.update(agents).set({ revokedAt: now() }).where(eq(agents.id, agent.id));
+  publish({ type: "access.revoked", workspaceId: agent.workspaceId, userId: "", agentIds: [agent.id] });
   res.json({ ok: true });
 });
 
@@ -502,13 +646,13 @@ async function decide(
   return { ok: true as const };
 }
 
-workspacesRouter.post("/:workspaceId/proposals/:id/approve", requireMember, async (req, res) => {
+workspacesRouter.post("/:workspaceId/proposals/:id/approve", requireEditor, async (req, res) => {
   const result = await decide(req.params.id, req.params.workspaceId, req.user!, "approved");
   if ("error" in result) return res.status(result.code).json({ error: result.error });
   res.json({ ok: true, doc: await readDoc(req.params.workspaceId, "notes") });
 });
 
-workspacesRouter.post("/:workspaceId/proposals/:id/reject", requireMember, async (req, res) => {
+workspacesRouter.post("/:workspaceId/proposals/:id/reject", requireEditor, async (req, res) => {
   const result = await decide(req.params.id, req.params.workspaceId, req.user!, "rejected");
   if ("error" in result) return res.status(result.code).json({ error: result.error });
   res.json({ ok: true });
