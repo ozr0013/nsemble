@@ -30,13 +30,15 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | Feature | What it gives you |
 | --- | --- |
 | **Shared workspaces** | Accounts, teams, and a workspace per task with a goal and a plan |
+| **Invites and roles** | Expiring, revocable invite links, and owner, member and viewer roles |
 | **Bring your own agent** | Any MCP client connects with a scoped token; no vendor lock in |
-| **Approval gate** | Agent writes become proposals that a human approves or rejects |
+| **Approval gate** | Agent writes become proposals that a human approves or rejects, one at a time or in a batch |
+| **Agent trust levels** | Let an agent's appends land without review, while replacements still wait |
 | **Live collaborative editing** | Humans and agents edit one Yjs CRDT document without clobbering each other |
 | **Attributed event log** | A gapless, replayable history of who (or which agent) did what |
 | **Master agent panel** | A human edited plan plus a live rollup of pending proposals |
 | **Conflict detection** | Flags when two agents have pending proposals touching the same document |
-| **Notes to an agent** | A per agent view of its activity, with notes it picks up on its next poll |
+| **Mentions and notes** | @mention a teammate or an agent in chat, or leave an agent a note it picks up on its next poll |
 
 ## Tech stack
 
@@ -46,19 +48,19 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | Frontend | React, Vite, Tailwind CSS |
 | Backend | Node.js, Express, WebSockets |
 | Realtime sync | Yjs (CRDT) |
-| Agent integration | Model Context Protocol (stdio server) |
+| Agent integration | Model Context Protocol (stdio and Streamable HTTP) |
 | Database | Postgres (Neon) with Drizzle ORM |
-| Platforms | Web |
-| Hosting | TBD |
+| Platforms | Web, Electron desktop app, native Mac app |
+| Hosting | Server on Render (`render.yaml`), database on Neon, web build optionally on Vercel (`web/vercel.json`) |
 
 ## Getting started
 
-**Requirements:** Node.js 22.13 or newer, and a Postgres database. A free [Neon](https://neon.tech) project works; put its pooled connection string in `.env` as `DATABASE_URL`.
+**Requirements:** Node.js 22.13 or newer, and a Postgres database. A free [Neon](https://neon.tech) project works.
 
 ```bash
 git clone <this repo>
 cd ensemble
-cp .env.example .env
+cp .env.example .env   # then set DATABASE_URL: on Neon, the pooled connection string
 npm install
 npm run seed      # demo team, workspace, and agent token
 npm run dev       # API on :4000, web app on :5173
@@ -75,6 +77,21 @@ To run everything from a single process:
 ```bash
 npm run build && npm start   # serves the built UI from :4000
 ```
+
+`npm start` won't run with the placeholder `JWT_SECRET`, because anyone could forge sessions signed with it. Set a real one first: `openssl rand -hex 32`. `npm run dev` accepts the placeholder.
+
+Workspaces are private, so teammates join through an invite link: in a workspace, open **Team & plan** and create one under **People**. The link is shown once and works until it expires or you revoke it.
+
+### Other components
+
+Each of these talks to the server above, and has its own README with more detail.
+
+| Component | Run it | More |
+| --- | --- | --- |
+| Desktop app (Electron) | `npm run dev -w web`, then `npm run dev -w desktop` | [desktop/README.md](desktop/README.md) |
+| Mac app (SwiftUI, needs Xcode 16+ and `brew install xcodegen`) | `cd mac && xcodegen generate && open nsemble.xcodeproj` | [mac/README.md](mac/README.md) |
+| Coordinator agent | Attach an agent named Coordinator, then `WAM_AGENT_TOKEN=wam_... npm run coordinator` | [coordinator/README.md](coordinator/README.md) |
+| Self-hosted on Windows | `scripts\windows\start.ps1 -Seed` | [docs/WINDOWS_SERVER.md](docs/WINDOWS_SERVER.md) |
 
 ### Preview the UI without a database
 
@@ -125,11 +142,11 @@ The workspace acts as the MCP server and each assistant is a client.
 
 | Tool | Purpose |
 | --- | --- |
-| `wam_context` | Goal, plan, members, other agents, pending count, last 25 events |
+| `wam_context` | Goal, plan, members, other agents, pending count, messages addressed to it, last 25 events |
 | `wam_read_doc` | Current text of the shared document |
 | `wam_read_events` | Replay the log from any sequence number |
-| `wam_post_message` | Post an attributed message to the timeline |
-| `wam_propose` | Queue a write for human approval |
+| `wam_post_message` | Post an attributed message to the timeline, with @mentions |
+| `wam_propose` | Queue a write for human approval, or apply it if the agent's trust level allows |
 | `wam_list_proposals` | See pending and decided proposals |
 
 > `WAM` is the internal codename for the codebase, so tool names and environment variables keep the `wam_` prefix.
@@ -169,8 +186,8 @@ document changes become proposals for human approval. See the
 ## Architecture
 
 ```
-  Browser (React)                  Agents (any MCP client)
-       │  /ws/doc   (binary Yjs)          │  stdio
+  Web, desktop and Mac clients     Agents (any MCP client)
+       │  /ws/doc   (binary Yjs)          │  stdio or HTTP
        │  /ws/events (JSON)               ▼
        │                           mcp/ bridge ──HTTP──┐
        ▼                                               ▼
@@ -178,16 +195,20 @@ document changes become proposals for human approval. See the
   │  Auth & scopes │ Approval gate │ Yjs rooms │ Event log │ Presence  │
   └───────────────────────────────┬───────────────────────────────────┘
                                   ▼
-                        SQLite (Drizzle ORM)
+                        Postgres (Drizzle ORM)
 ```
 
-**Approval gate.** Agent tokens carry scopes. The default is `read,propose`, so an agent can look and suggest, and its write waits as a proposal until a member decides. Only an agent explicitly granted `write` can skip the gate. See `server/src/routes/agent.ts` and `server/src/lib/auth.ts`.
+**Approval gate.** Agent tokens carry scopes. The default is `read,propose`, so an agent can look and suggest, and its write waits as a proposal until a member decides. Only an agent explicitly granted `write` can skip the gate. An agent's owner or the workspace owner can set its trust level to `auto-append`, so that its appends land by themselves while replacements still wait; those writes are logged as `proposal.auto_approved` with no human decider. See `server/src/routes/agent.ts`, `server/src/lib/proposals.ts` and `server/src/lib/auth.ts`.
+
+**Roles.** Owners manage invites and members. Members do everything else. Viewers can read but change nothing, which the server enforces, including on the Yjs socket.
+
+**Limits.** Sign-ins are rate limited per IP and per email, and agents per token, so a runaway loop gets 429s rather than filling the log. Text fields, documents and socket frames have size caps. See `server/src/lib/limits.ts`. Set `TRUST_PROXY` behind a proxy, or every client counts as one IP.
 
 **Concurrent editing.** Human edits and approved agent writes both flow through the same Yjs document, so concurrent changes merge. The server keeps one live `Y.Doc` per document, relays the sync protocol over `/ws/doc`, and persists CRDT state write behind so reconnecting clients resume where they left off. See `server/src/lib/ydocs.ts` and `server/src/lib/realtime.ts`.
 
-**Event log.** Every meaningful action appends an event with a gapless per workspace `seq`, an actor (a member, or an agent plus the member who attached it), and a JSON payload. Replaying from `seq 0` reconstructs how the workspace reached its current state. Sequence numbers are allocated inside an `IMMEDIATE` transaction because agents append fast enough to race. See `server/src/lib/events.ts`.
+**Event log.** Every meaningful action appends an event with a gapless per workspace `seq`, an actor (a member, or an agent plus the member who attached it), and a JSON payload. Replaying from `seq 0` reconstructs how the workspace reached its current state. Sequence numbers are allocated in a transaction holding a per workspace advisory lock, because agents append fast enough to race. See `server/src/lib/events.ts`.
 
-**Realtime channels.** `/ws/doc` carries binary Yjs sync and awareness frames. `/ws/events` carries JSON: a replay of recent history on connect, then live events, proposal updates, and presence.
+**Realtime channels.** `/ws/doc` carries binary Yjs sync and awareness frames. `/ws/events` carries JSON: a replay of recent history on connect, then live events, proposal updates, and presence. Credentials never go in these URLs: browsers send them as a websocket subprotocol, and native clients as an `Authorization` header.
 
 **Conflict detection.** A pure function over pending proposals flags any pair from different agents that touch the same document key, so it stays correct as proposals resolve. See `web/src/lib/conflicts.ts`. The Slack notice shown next to it is a UI mock.
 
@@ -195,26 +216,32 @@ document changes become proposals for human approval. See the
 
 ## Testing
 
-Start the server, then run:
+Point these at a throwaway database, since they create users and delete workspaces. Start the server, then run:
 
 ```bash
-npm run smoke                                                        # 57 API, approval gate, export, and deletion checks
-node scripts/crdt-check.mjs <userToken> <workspaceId> <agentToken>   # concurrent editing and persistence
-node scripts/mcp-check.mjs <agentToken>                              # MCP bridge end to end
+npm run smoke            # API, approval gate, roles, limits, export, and deletion checks
+npm run check:realtime   # concurrent editing, persistence, and the MCP bridge end to end
+npm test -w desktop      # desktop app unit tests
 ```
 
-The smoke suite verifies that a proposal does not change the document, an agent without `write` cannot write directly, rejected proposals leave the document alone, approved ones land, a decision cannot be made twice, the log has no gaps, agent actions are attributed to the agent rather than its owner, revoked tokens stop working, only the owner can delete a workspace, which hangs up its open sockets and cuts off its agents, and deleting an account signs it out everywhere, hands its shared workspaces on, and leaves its name nowhere in the shared log.
+Some smoke checks read the database directly, so set `DATABASE_URL` to the same one the server uses, or they are skipped. GitLab CI runs all of this on every merge request (`.gitlab-ci.yml`).
+
+The smoke suite verifies that a proposal does not change the document, an agent without `write` cannot write directly, rejected proposals leave the document alone, approved ones land, a decision cannot be made twice, the log has no gaps, agent actions are attributed to the agent rather than its owner, revoked tokens stop working, raw agent and invite tokens never reach the database, joining needs a valid invite, viewers and read-only agents can't change the doc even over its websocket, batches and trust levels leave a complete log, runaway agents get 429s, the server refuses to start without a real `JWT_SECRET`, only the owner can delete a workspace, which hangs up its open sockets and cuts off its agents, and deleting an account signs it out everywhere, hands its shared workspaces on, and leaves its name nowhere in the shared log.
 
 ## Project layout
 
 ```
-server/    Express API, WebSockets, Yjs rooms, event log
-web/       Vite + React + Tailwind client
-mcp/       stdio MCP server (the bring your own agent bridge)
-scripts/   smoke, CRDT, and MCP verification scripts
+server/        Express API, WebSockets, Yjs rooms, event log
+web/           Vite + React + Tailwind client
+mcp/           MCP bridge over stdio and HTTP (the bring your own agent part)
+desktop/       Electron shell: tray approvals, notifications, agent console
+mac/           Native SwiftUI client
+coordinator/   Resident agent that keeps a workspace on one plan
+scripts/       smoke, CRDT, and MCP checks; desktop preview; Windows helpers
+docs/          Design document and Windows server guide
 ```
 
-**Data model:** `users`, `workspaces`, `memberships`, `agents`, `events`, `proposals`, `docs`, `sessions`, `activity`, in Postgres. Schema lives in `server/src/db/schema.ts` and is applied at boot. Deleting a workspace or an account goes through `server/src/lib/deletion.ts`; the privacy policy (`/privacy`) describes what is stored and what deletion removes.
+**Data model:** `users`, `workspaces`, `memberships`, `invites`, `agents`, `events`, `proposals`, `docs`, `sessions`, `activity`, in Postgres. Schema lives in `server/src/db/schema.ts` and is applied at boot. Deleting a workspace or an account goes through `server/src/lib/deletion.ts`; the privacy policy (`/privacy`) describes what is stored and what deletion removes.
 
 ## Roadmap
 
@@ -222,8 +249,7 @@ scripts/   smoke, CRDT, and MCP verification scripts
 - [ ] Agent to agent handoff, plus branching and merging sessions
 - [ ] Session replay UI that scrubs through the event log
 - [ ] Multiple documents and real files per workspace
-- [ ] Invite links instead of joining by workspace id
-- [ ] Postgres and Redis pub/sub for multi node deployment (`server/src/lib/bus.ts` is the seam)
+- [ ] Redis pub/sub for multi node deployment (`server/src/lib/bus.ts` is the seam), which rate limit counters will need too
 - [ ] Secret scanning and prompt injection defenses on content agents retrieve
 - [ ] Hosted deployment
 
@@ -231,10 +257,10 @@ scripts/   smoke, CRDT, and MCP verification scripts
 
 These are deliberate MVP shortcuts, not the intended design:
 
-- Agent tokens are stored in plaintext and must be hashed before any real deployment.
-- Session JWTs are passed as a WebSocket query parameter, which can appear in proxy logs.
-- Anyone who knows a workspace id can join it.
+- An invite link works for anyone who has it until it expires or is revoked.
+- Sign-in tokens are kept in the browser's local storage.
 - Each workspace has a single `notes` document.
+- Trust levels treat any append as safe, since documents have no sections to scope them to yet.
 
 ## Team
 
@@ -242,7 +268,7 @@ These are deliberate MVP shortcuts, not the intended design:
 | --- | --- |
 | Omar Rizwan | Cofounder |
 | Luke Skinner | Cofounder |
-| Mason Buchanon | Cofounder |
+| Mason Buchanan | Cofounder |
 | Archer Fox | Cofounder |
 
 Course staff: Prof. David Bean, Prof. Wang, and the CS 4000 TAs.

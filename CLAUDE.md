@@ -18,16 +18,15 @@ npm run dev:preview         # UI only on :5174 with sample data from web/src/lib
 npm run desktop:preview     # the same preview inside Electron, with its own profile
 npm run build && npm start  # single process: server also serves web/dist on :4000
 npm run coordinator         # resident coordinator agent (needs WAM_AGENT_TOKEN, see coordinator/README.md)
-npm run typecheck -w <server|web|mcp|coordinator|desktop>   # no root typecheck script
+npm run typecheck           # all workspaces, or -w <server|web|mcp|coordinator|desktop>
 ```
 
 The server tests are end-to-end scripts against a running server. Point them at a throwaway database: the smoke test registers users and deletes workspaces and an account.
 
 ```bash
-npm run smoke                                                       # 57 checks: API, approval gate, export, deletion
-node scripts/crdt-check.mjs <userToken> <workspaceId> <agentToken>  # concurrent Yjs editing + persistence
-node scripts/mcp-check.mjs <agentToken>                             # MCP bridge end to end
-npm test -w desktop                                                 # node:test unit tests for the Codex and ChatGPT sign-in code
+npm run smoke            # API, approval gate, roles, limits, export, deletion. Set DATABASE_URL to the server's database for the checks that read it directly
+npm run check:realtime   # crdt-check.mjs and mcp-check.mjs, with a user, workspace and agent set up for them
+npm test -w desktop      # node:test unit tests for the Codex and ChatGPT sign-in code
 ```
 
 The Go CLI (`cli/`, its own module, Go 1.21+) is outside the npm workspaces, and lives on the `cli-test` branch until it is merged into main. Run its commands from `cli/`:
@@ -38,6 +37,8 @@ go run ./cmd/nsemble        # interactive session (or `npm run cli`)
 go test ./...               # contract, registry, and TUI tests; add -race on CI
 go vet ./... && gofmt -l .
 ```
+
+CI (`.gitlab-ci.yml`) runs all of the above except the Go tests on every merge request and on `main`, against a Postgres service.
 
 Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN demos. `npm run dev -w desktop` uses POSIX `VAR=x cmd` syntax and fails in PowerShell. Set `$env:NSEMBLE_DEV_URL` first and run `npm run build -w desktop; npx electron desktop`.
 
@@ -59,12 +60,14 @@ Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN de
 
 Two APIs on one server:
 
-- **Human API** `/api/auth`, `/api/workspaces/*`. Session JWT in the `wam_session` cookie or `Authorization: Bearer`. Gated by `requireUser` + `requireMember` or `requireOwner` (`server/src/lib/auth.ts`).
+- **Human API** `/api/auth`, `/api/workspaces/*`. Session JWT in the `wam_session` cookie or `Authorization: Bearer`. Gated by `requireUser` + `requireMember`, `requireEditor` (not a viewer) or `requireOwner` (`server/src/lib/auth.ts`).
 - **Agent API** `/api/agent/*`. Agent token as `Authorization: Bearer wam_...`, gated by `requireAgent` + `requireScope(read|propose|write)`. Every agent client (MCP bridge, coordinator, desktop console) goes through this surface and nothing else.
 
-Realtime (`server/src/lib/realtime.ts`): `/ws/doc?workspace=&doc=&token=` carries binary Yjs sync + awareness frames. `/ws/events?workspace=&token=[&client=]` carries JSON: a `replay` of the last 100 events, then live `event` / `proposals` / `agents` / `presence` messages from the in-process bus (`lib/bus.ts`, the seam for Redis later). A human's open events socket is also their presence session (`lib/sessions.ts`). A socket is authenticated once, when it opens, so losing access reaches it over the bus: `workspace.deleted` is forwarded and then the socket closes with 4404; `access.revoked` is server-only and closes just that person's sockets with 4403.
+Realtime (`server/src/lib/realtime.ts`): `/ws/doc?workspace=&doc=` carries binary Yjs sync + awareness frames. `/ws/events?workspace=[&client=]` carries JSON: a `replay` of the last 100 events, then live `event` / `proposals` / `agents` / `presence` messages from the in-process bus (`lib/bus.ts`, the seam for Redis later). A human's open events socket is also their presence session (`lib/sessions.ts`). A socket is authenticated once, when it opens, so losing access reaches it over the bus: `workspace.deleted` is forwarded and then the socket closes with 4404; `access.revoked` is server-only and closes just that person's sockets with 4403; `role.changed` is server-only and makes their doc sockets reconnect with the new role.
 
-Data model (`server/src/db/schema.ts`, created on boot from `DDL`): `users`, `workspaces` (goal, plan), `memberships` (role: owner | member), `agents` (token, scopes), `events`, `proposals`, `docs` (text projection + `ystate` bytea), `sessions` (who was present, from which client, when), `activity` (sign-ups, sign-ins including failed ones, sign-outs, with email, IP and user agent).
+Websocket credentials never go in the URL. Browsers send them as subprotocols, `new WebSocket(url, ["wam.auth", token])`; native clients send `Authorization: Bearer`. The session cookie is deliberately not accepted on sockets, because it would need origin checks against cross-site websocket hijacking. Viewers' and read-only agents' doc updates are dropped on the server, so `/ws/doc` can't be used to skip the approval gate.
+
+Data model (`server/src/db/schema.ts`, created on boot from `DDL`): `users`, `workspaces` (goal, plan), `memberships` (role: owner | member | viewer), `invites` (token hash, role, expiry), `agents` (token hash and prefix, scopes, trust), `events`, `proposals`, `docs` (text projection + `ystate` bytea), `sessions` (who was present, from which client, when), `activity` (sign-ups, sign-ins including failed ones, sign-outs, with email, IP and user agent).
 
 Privacy (`server/src/lib/deletion.ts`, `web/src/pages/Legal.tsx`): owners can delete a workspace; users can delete their account (solo workspaces go, shared ones keep their activity as "Deleted user" and pass to the earliest member); any member can export a workspace as JSON (`GET /api/workspaces/:id/export`). The privacy policy and terms are `/privacy` and `/terms`.
 
@@ -72,7 +75,7 @@ Privacy (`server/src/lib/deletion.ts`, `web/src/pages/Legal.tsx`): owners can de
 
 These are the product. Don't break them, and check `npm run smoke` after touching auth, proposals, events, or deletion.
 
-1. **Approval gate.** Agents with the default `read,propose` scopes cannot change shared state. `POST /api/agent/proposals` only queues. The doc changes only in `decide()` (`routes/workspaces.ts`) when a member approves, or through `POST /api/agent/doc` for an agent explicitly granted `write`.
+1. **Approval gate.** Agents with the default `read,propose` scopes and `gated` trust cannot change shared state. `POST /api/agent/proposals` only queues. The doc changes only in `decide()` (`lib/proposals.ts`) when a member approves, through `POST /api/agent/doc` or `/ws/doc` for an agent explicitly granted `write`, or in `autoApprove()` for an append by an agent a member set to `auto-append`. Replacements always need a person or the `write` scope.
 2. **Gapless event log.** Every meaningful action calls `appendEvent()` (`lib/events.ts`), which allocates `seq` in a transaction holding a per-workspace advisory lock (`pg_advisory_xact_lock(hashtext(workspaceId))`). Never insert into `events` directly. The one sanctioned write to an existing event is the redaction in `lib/deletion.ts`: deleting an account rewrites the names copied into payloads, in place. Rows are never removed from a living workspace, so the log stays gapless.
 3. **Attribution.** Agent actions record both `agentId` and the owning `userId`. A human decision on an agent's proposal records both the decider and the proposing agent. After an account is deleted its ids stay on its events, pointing at nothing, and render as "Deleted user" / "Deleted agent". Never give `events.actor_*` a cascading foreign key: that would delete teammates' history.
 4. **One write path for docs.** All doc mutations go through `applyAction()` (`lib/ydocs.ts`) on the shared server-side `Y.Doc`, so connected clients watch the change arrive. Don't write `docs.text` directly.
@@ -81,7 +84,7 @@ These are the product. Don't break them, and check `npm run smoke` after touchin
 ## Conventions
 
 - TypeScript, ESM (`"type": "module"`), strict. Server imports use `.js` suffixes on relative paths. Run with `tsx`; only `mcp` and `desktop` compile with `tsc`. `server/src/env.ts` loads the root `.env` and must be imported first.
-- Validate request bodies with `zod` `safeParse`, then return `400 { error }`. Errors are `{ error: string }` JSON. Express 4 doesn't catch rejected promises, so async handlers that can throw wrap their body and call `next(err)`.
+- Validate request bodies with `zod` `safeParse`, then return `400 { error }`. Errors are `{ error: string }` JSON. Express 4 doesn't catch rejected promises, and an unhandled rejection ends the process, so async handlers that can throw wrap their body and call `next(err)`, or use `guarded()` from `lib/auth.ts`.
 - IDs are `randomUUID()` (`db/index.ts` `id`), timestamps are ISO strings (`now`), kept as text so every client parses the same strings.
 - The schema is applied with `CREATE TABLE IF NOT EXISTS`, which won't alter an existing table: a new column on an existing table also needs `ALTER TABLE … ADD COLUMN IF NOT EXISTS …` in `DDL`.
 - New event types must be added to the `EventType` union in `lib/events.ts`, and to `LABELS` in `web/src/components/Timeline.tsx`.
@@ -105,10 +108,10 @@ These are the product. Don't break them, and check `npm run smoke` after touchin
 
 ## Config
 
-Root `.env` (copy `.env.example`): `DATABASE_URL` (required, `postgres://`), `JWT_SECRET`, `PORT` (4000), `WEB_ORIGIN` (comma-separated CORS origins), `HOST`, and `NSEMBLE_API_TARGET` (where Vite proxies `/api` and `/ws`, default `http://localhost:4000`). Agent clients use `WAM_URL` + `WAM_AGENT_TOKEN`. Deployment: the server on Render (`render.yaml`), the database on Neon, the web build optionally on Vercel (`web/vercel.json`).
+Root `.env` (copy `.env.example`): `DATABASE_URL` (required, `postgres://`), `JWT_SECRET` (required outside `NODE_ENV=development`, and the `.env.example` placeholder is refused), `PORT` (4000), `WEB_ORIGIN` (comma-separated CORS origins), `HOST`, `TRUST_PROXY` (proxy hops, for per-IP limits), `RATE_LIMIT_*` (see `lib/limits.ts`), and `NSEMBLE_API_TARGET` (where Vite proxies `/api` and `/ws`, default `http://localhost:4000`). Agent clients use `WAM_URL` + `WAM_AGENT_TOKEN`. Deployment: the server on Render (`render.yaml`), the database on Neon, the web build optionally on Vercel (`web/vercel.json`).
 
 ## Known MVP shortcuts (intentional, don't "fix" silently)
 
-Agent tokens are stored in plaintext. WS auth passes the JWT as a query param. Anyone with a workspace id can join. Each workspace effectively has one doc (`notes`). Proposal actions are only `doc.append` / `doc.replace`. The privacy policy discloses the first three; fixing one means updating it too.
+Each workspace effectively has one doc (`notes`). Proposal actions are only `doc.append` / `doc.replace`. Rate limit counters are per process, so a multi-node deployment needs them in Redis. Sign-in tokens live in `localStorage`, and the privacy policy discloses that; fixing it means updating the policy too.
 
 The design doc (`docs/design-document/*.tex`) mentions FastAPI, Flask, and DynamoDB. The code is the source of truth: Node/Express/Postgres.
