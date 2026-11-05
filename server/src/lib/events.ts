@@ -10,11 +10,13 @@ export type EventType =
   | "member.role_changed"
   | "agent.attached"
   | "agent.connected"
+  | "agent.trust_changed"
   | "goal.set"
   | "plan.set"
   | "message.posted"
   | "proposal.created"
   | "proposal.approved"
+  | "proposal.auto_approved"
   | "proposal.rejected"
   | "doc.updated"
   | "workspace.exported";

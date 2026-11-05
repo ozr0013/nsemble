@@ -627,7 +627,94 @@ check(
   talkLog.slice(0, 300)
 );
 
-/* 17. size limits */
+/* 17. batch decisions and trust levels */
+const batchWs = await call("/api/workspaces", { token: hernanToken, method: "POST", body: { name: "Batch session" } });
+const batchId = batchWs.json.workspace.id;
+const crew = { email: `crew+${unique}@wam.test`, password: "password123", name: "Crew" };
+const crewToken = (await call("/api/auth/register", { method: "POST", body: crew })).json.token;
+await invite(batchId, hernanToken, crewToken);
+const crewId = (await call(`/api/workspaces/${batchId}`, { token: crewToken })).json.workspace.members.find((m) => m.name === crew.name).id;
+const batchAgents = [];
+for (const name of ["First", "Second", "Third"]) {
+  batchAgents.push(await call(`/api/workspaces/${batchId}/agents`, { token: crewToken, method: "POST", body: { name } }));
+}
+const proposeIn = (agent, title, kind = "doc.append", content = title) =>
+  call("/api/agent/proposals", { agentToken: agent.json.token, method: "POST", body: { title, action: { kind, content } } });
+const batchDoc = async () => (await call(`/api/workspaces/${batchId}/doc`, { token: hernanToken })).json.text;
+const batchLog = async () => (await call(`/api/workspaces/${batchId}/events`, { token: hernanToken })).json.events;
+
+const queued = [];
+for (const [i, agent] of batchAgents.entries()) queued.push((await proposeIn(agent, `line ${i}`)).json.proposal.id);
+const toReject = (await proposeIn(batchAgents[0], "unwanted")).json.proposal.id;
+const already = (await proposeIn(batchAgents[1], "decided earlier")).json.proposal.id;
+await call(`/api/workspaces/${batchId}/proposals/${already}/reject`, { token: hernanToken, method: "POST" });
+
+const batchApprove = await call(`/api/workspaces/${batchId}/proposals/decide`, {
+  token: hernanToken,
+  method: "POST",
+  body: { ids: [...[...queued].reverse(), already, "not-a-proposal"], decision: "approve" },
+});
+const batchResults = batchApprove.json.results ?? [];
+check(
+  "one action approves a batch across agents",
+  batchApprove.status === 200 && queued.every((id) => batchResults.find((r) => r.id === id)?.ok),
+  JSON.stringify(batchApprove.json)
+);
+check("a batch reports what it couldn't decide", batchResults.filter((r) => !r.ok).length === 2);
+check("a batch applies oldest first, whatever order it was sent in", (await batchDoc()) === "line 0\nline 1\nline 2", await batchDoc());
+const batchReject = await call(`/api/workspaces/${batchId}/proposals/decide`, { token: hernanToken, method: "POST", body: { ids: [toReject], decision: "reject" } });
+check("a batch can reject, and writes nothing", batchReject.json.results?.[0]?.ok && !(await batchDoc()).includes("unwanted"));
+const repeat = await call(`/api/workspaces/${batchId}/proposals/decide`, { token: hernanToken, method: "POST", body: { ids: queued, decision: "approve" } });
+check("repeating a batch doesn't apply it twice", repeat.json.results?.every((r) => !r.ok) && (await batchDoc()).split("\n").length === 3);
+
+const simultaneous = (await proposeIn(batchAgents[2], "only once")).json.proposal.id;
+await Promise.all([1, 2, 3].map(() => call(`/api/workspaces/${batchId}/proposals/${simultaneous}/approve`, { token: hernanToken, method: "POST" })));
+check("deciding the same proposal at once applies it one time", (await batchDoc()).split("only once").length === 2, await batchDoc());
+
+const trusted = batchAgents[0];
+const trustedId = trusted.json.agent.id;
+const trustUrl = `/api/workspaces/${batchId}/agents/${trustedId}`;
+const outsiderTrust = await call(trustUrl, { token: guestToken, method: "PATCH", body: { trust: "auto-append" } });
+check("a non-member cannot change an agent's trust", outsiderTrust.status === 403);
+const memberAgent = await call(`/api/workspaces/${batchId}/agents`, { token: hernanToken, method: "POST", body: { name: "Owner's" } });
+const crewOnOwners = await call(`/api/workspaces/${batchId}/agents/${memberAgent.json.agent.id}`, { token: crewToken, method: "PATCH", body: { trust: "auto-append" } });
+check("a member cannot change someone else's agent's trust", crewOnOwners.status === 403);
+const badTrust = await call(trustUrl, { token: crewToken, method: "PATCH", body: { trust: "everything" } });
+check("an unknown trust level is refused", badTrust.status === 400);
+
+const gatedAppend = await proposeIn(trusted, "still gated");
+check("an agent starts gated", gatedAppend.json.proposal?.status === "pending" && !(await batchDoc()).includes("still gated"));
+
+const raised = await call(trustUrl, { token: crewToken, method: "PATCH", body: { trust: "auto-append" } });
+check("an agent's owner can raise its trust", raised.status === 200);
+const autoAppend = await proposeIn(trusted, "landed without a click");
+const autoId = autoAppend.json.proposal?.id;
+check("a trusted agent's append lands by itself", autoAppend.json.proposal?.status === "approved" && (await batchDoc()).includes("landed without a click"), JSON.stringify(autoAppend.json));
+const autoReplace = await proposeIn(trusted, "rewrite everything", "doc.replace", "gone");
+check("a trusted agent's replace still waits", autoReplace.json.proposal?.status === "pending" && !(await batchDoc()).startsWith("gone"), JSON.stringify(autoReplace.json));
+
+const autoEvents = (await batchLog()).filter((e) => e.payload.proposalId === autoId);
+check(
+  "an auto-approval leaves a complete, attributed trail",
+  ["proposal.created", "proposal.auto_approved", "doc.updated"].every((t) => autoEvents.some((e) => e.type === t)) &&
+    autoEvents.every((e) => e.actor.kind === "agent" && e.actor.id === trustedId) &&
+    autoEvents.find((e) => e.type === "proposal.auto_approved").payload.policy === "auto-append",
+  JSON.stringify(autoEvents.map((e) => [e.type, e.actor.kind]))
+);
+const autoShown = (await call(`/api/workspaces/${batchId}/proposals`, { token: hernanToken })).json.proposals.find((p) => p.id === autoId);
+check("it reads as approved with no human decider", autoShown?.status === "approved" && autoShown?.decidedBy === null);
+check("the trust change is logged", (await batchLog()).some((e) => e.type === "agent.trust_changed" && e.actor.name === crew.name));
+
+const lowered = await call(trustUrl, { token: hernanToken, method: "PATCH", body: { trust: "gated" } });
+const gatedAgain = await proposeIn(trusted, "gated again");
+check("the workspace owner can rein any agent in", lowered.status === 200 && gatedAgain.json.proposal?.status === "pending");
+
+const readOnlyMember = await call(`/api/workspaces/${batchId}/members/${crewId}`, { token: hernanToken, method: "PATCH", body: { role: "viewer" } });
+const viewerBatch = await call(`/api/workspaces/${batchId}/proposals/decide`, { token: crewToken, method: "POST", body: { ids: [gatedAgain.json.proposal?.id], decision: "approve" } });
+const viewerTrust = await call(`/api/workspaces/${batchId}/agents/${memberAgent.json.agent.id}`, { token: crewToken, method: "PATCH", body: { trust: "auto-append" } });
+check("viewers can't batch or change trust", readOnlyMember.status === 200 && viewerBatch.status === 403 && viewerTrust.status === 403);
+
+/* 18. size limits */
 const huge = "x".repeat(200_001);
 const proposeRaw = (agent, content) =>
   call("/api/agent/proposals", {
@@ -660,7 +747,7 @@ const stuckDecision = await call(`/api/workspaces/${rolesId}/proposals/${stuck.j
 const stuckState = (await call(`/api/workspaces/${rolesId}/proposals`, { token: hernanToken })).json.proposals.find((p) => p.id === stuck.json.proposal?.id);
 check("a proposal that can't fit stays pending", stuckDecision.status === 413 && stuckState?.status === "pending");
 
-/* 18. rate limits */
+/* 19. rate limits */
 const statuses = async (n, send) => {
   const seen = [];
   for (let i = 0; i < n; i++) seen.push(await send());
@@ -719,7 +806,7 @@ if (process.env.DATABASE_URL) {
   check("too many sign-ins from one IP get a 429", fromOneIp.join() === "401,401,401,429", fromOneIp.join());
 }
 
-/* 19. a server with no signing secret must not start */
+/* 20. a server with no signing secret must not start */
 if (process.env.DATABASE_URL) {
   const boot = (env) =>
     spawnSync("npx", ["tsx", "server/src/index.ts"], {

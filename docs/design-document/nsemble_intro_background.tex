@@ -207,6 +207,23 @@ Agents will attach through custom Model Context Protocol (MCP) servers. Because 
 
 \term{Known gap} Desktop builds are not yet code-signed, so operating systems show a security warning when users install them. This is fine for class demos but would need to be fixed before a public release.
 
+\subsection{Approval Policy}
+
+Every agent write passes through an approval gate, but a gate that fires on every write stops being read. Oversight has a limited capacity, and reviewers facing a steady stream of small approvals drift toward approving them without looking (\emph{Oversight Has a Capacity}, arXiv:2606.08919). \product{} therefore spends human attention on the writes that can do damage and removes clicks from the rest, without giving up the audit trail. It does this in two ways.
+
+\term{Batch decisions.} A member can select several pending proposals and approve or reject them in one action. They are applied oldest first, and each stands alone: one that fails, for example because a teammate already decided it, does not stop the others. Conflict warnings are shown above the batch, so that a replacement that would overwrite another proposal is seen before it is approved.
+
+\term{Per-agent trust levels.} Each agent has one of two levels, and starts at the first:
+
+\begin{itemize}
+  \item \texttt{gated}: every proposal waits for a person.
+  \item \texttt{auto-append}: proposals that append to a document land immediately. Proposals that replace a document still wait for a person.
+\end{itemize}
+
+The line falls between appends and replacements because an append cannot destroy existing work, and is undone by deleting the added text, whereas a replacement can erase the team's work in one step. \product{} has no notion of a section yet, so an append is trusted wherever it lands in the document; per-document scopes are the natural next step once a workspace can hold several documents. An agent's owner may set its trust level, as may the workspace owner, so that one member's agent can be reined in. Viewers may do neither. This grants nothing new, since an owner can already give their agent the stronger \texttt{write} scope when attaching it.
+
+\term{Auditability.} An auto-approved write is not a silent one. It records \texttt{proposal.created}, \texttt{proposal.auto\_approved} naming the policy, and \texttt{doc.updated}, all attributed to the agent and its owner, and it has no human decider, which is how it is told apart from a person's approval. Changes to an agent's trust level are logged as well. A replay of the log therefore shows every write and why it was allowed.
+
 \subsection{Conclusions and Initial Decisions}
 
 We have each run experiments on multiplayer AI and what is possible. We are able to have one user plug in Claude Code and a separate user plug in Codex, and we achieved communication between the two agents. Open questions remain around file overwrites and avoiding merge conflicts. Our biggest question is whether we can find a consistent way to control this.

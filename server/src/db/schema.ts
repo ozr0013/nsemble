@@ -52,6 +52,8 @@ export const agents = pgTable("agents", {
   ownerId: text("owner_id").notNull(),
   workspaceId: text("workspace_id").notNull(),
   scopes: text("scopes").notNull().default("read,propose"),
+  /** How much of its work needs a person: gated (all of it) | auto-append (replacements only). */
+  trust: text("trust").notNull().default("gated"),
   lastSeenAt: text("last_seen_at"),
   revokedAt: text("revoked_at"),
   createdAt: text("created_at").notNull(),
@@ -112,6 +114,7 @@ export const proposals = pgTable(
     /** JSON: { kind: "doc.append" | "doc.replace", docKey, content } */
     action: text("action").notNull(),
     status: text("status").notNull().default("pending"), // pending | approved | rejected
+    /** Null on an approved proposal means the agent's trust level approved it. */
     decidedById: text("decided_by_id"),
     decidedAt: text("decided_at"),
     createdAt: text("created_at").notNull(),
@@ -210,6 +213,7 @@ CREATE TABLE IF NOT EXISTS agents (
   owner_id TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
   scopes TEXT NOT NULL DEFAULT 'read,propose',
+  trust TEXT NOT NULL DEFAULT 'gated',
   last_seen_at TEXT,
   revoked_at TEXT,
   created_at TEXT NOT NULL
@@ -218,6 +222,7 @@ CREATE TABLE IF NOT EXISTS agents (
 -- agents keep working, then drop the plaintext column.
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_hash TEXT;
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_prefix TEXT NOT NULL DEFAULT '';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS trust TEXT NOT NULL DEFAULT 'gated';
 DO $$
 BEGIN
   IF EXISTS (

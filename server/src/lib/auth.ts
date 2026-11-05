@@ -39,6 +39,7 @@ export type SessionAgent = {
   ownerId: string;
   workspaceId: string;
   scopes: string[];
+  trust: string;
 };
 
 declare global {
@@ -171,6 +172,7 @@ export async function agentFromToken(token: string): Promise<SessionAgent | null
     ownerId: agent.ownerId,
     workspaceId: agent.workspaceId,
     scopes: agent.scopes.split(",").map((s) => s.trim()).filter(Boolean),
+    trust: agent.trust,
   };
 }
 

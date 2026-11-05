@@ -7,6 +7,7 @@ import { requireAgent, requireScope } from "../lib/auth.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { mentionsIn, messagesFor, type Mention } from "../lib/mentions.js";
+import { autoApprove, canAutoApprove } from "../lib/proposals.js";
 import { applyAction, fitsInDoc, readDoc, type DocAction } from "../lib/ydocs.js";
 import {
   agentCalls,
@@ -55,7 +56,7 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
 
   res.json({
     workspace: { id: workspace.id, name: workspace.name, goal: workspace.goal, plan: workspace.plan },
-    you: { agentId: req.agent!.id, name: req.agent!.name, scopes: req.agent!.scopes },
+    you: { agentId: req.agent!.id, name: req.agent!.name, scopes: req.agent!.scopes, trust: req.agent!.trust },
     members: memberRows.map((m) => m.name),
     agents: agentRows.map((a) => a.name),
     pendingProposals: Number(pending[0]?.n ?? 0),
@@ -111,7 +112,7 @@ agentRouter.post("/proposals", requireScope("propose"), limitWrites, async (req,
     return res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join("; ") });
   }
 
-  const { workspaceId, id: agentId, ownerId } = req.agent!;
+  const { workspaceId, id: agentId, ownerId, trust } = req.agent!;
   const proposal = {
     id: newId(),
     workspaceId,
@@ -133,6 +134,14 @@ agentRouter.post("/proposals", requireScope("propose"), limitWrites, async (req,
     { agentId, userId: ownerId }
   );
   publish({ type: "proposals", workspaceId });
+
+  const action = parsed.data.action as DocAction;
+  if (canAutoApprove(trust, action) && (await autoApprove(proposal.id, workspaceId, req.agent!, proposal.title, action))) {
+    return res.json({
+      proposal: { id: proposal.id, status: "approved" },
+      note: "Approved automatically by your trust level, and written to the shared doc.",
+    });
+  }
 
   res.json({
     proposal: { id: proposal.id, status: proposal.status },

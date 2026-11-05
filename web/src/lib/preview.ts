@@ -111,7 +111,22 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
     } else if (resource === "agents" && method === "DELETE") {
       room.detail.agents = room.detail.agents.filter((agent) => agent.id !== itemId);
       result = { ok: true };
+    } else if (resource === "agents" && method === "PATCH") {
+      room.detail.agents = room.detail.agents.map((agent) => agent.id === itemId ? { ...agent, trust: body.trust } : agent);
+      result = { ok: true };
     } else if (resource === "proposals" && method === "GET") result = { proposals: room.proposals };
+    else if (resource === "proposals" && itemId === "decide") {
+      const status = body.decision === "approve" ? "approved" : "rejected";
+      const decided = room.proposals.filter((item) => body.ids.includes(item.id) && item.status === "pending");
+      for (const proposal of decided) {
+        proposal.status = status;
+        proposal.decidedAt = now();
+        proposal.decidedBy = { id: previewUser.id, name: previewUser.name };
+        if (status === "approved") room.doc = proposal.action.kind === "doc.replace" ? proposal.action.content : room.doc + proposal.action.content;
+        addEvent(room, `proposal.${status}`, { title: proposal.title });
+      }
+      result = { results: decided.map((proposal) => ({ id: proposal.id, ok: true })) };
+    }
     else if (resource === "proposals" && method === "POST" && (decision === "approve" || decision === "reject")) {
       const proposal = room.proposals.find((item) => item.id === itemId);
       if (!proposal || proposal.status !== "pending") throw new Error("This preview proposal has already been decided.");

@@ -287,6 +287,7 @@ enum EventLabels {
         case "agent.connected": return "connected"
         case "proposal.created": return "proposed"
         case "proposal.approved": return "approved"
+        case "proposal.auto_approved": return "had this auto-approved"
         case "proposal.rejected": return "rejected"
         case "doc.updated": return "updated the doc"
         case "session.created": return "opened the session"
@@ -298,7 +299,7 @@ enum EventLabels {
     static func tone(_ type: String) -> Color {
         switch type {
         case "proposal.created": return .orange
-        case "proposal.approved": return .green
+        case "proposal.approved", "proposal.auto_approved": return .green
         case "proposal.rejected": return .red
         case "doc.updated": return .blue
         case "agent.connected": return Brand.red
@@ -317,7 +318,7 @@ enum EventLabels {
         case "agent.attached", "agent.connected":
             let scopes = p["scopes"]?.arrayValue?.compactMap(\.stringValue).joined(separator: ", ") ?? ""
             return [p["agentName"]?.stringValue, scopes.isEmpty ? nil : "(\(scopes))"].compactMap { $0 }.joined(separator: " ")
-        case "proposal.created", "proposal.approved", "proposal.rejected": return p["title"]?.stringValue
+        case "proposal.created", "proposal.approved", "proposal.auto_approved", "proposal.rejected": return p["title"]?.stringValue
         case "doc.updated": return "\(p["docKey"]?.stringValue ?? "notes") (\(p["via"]?.stringValue ?? "edit"))"
         case "session.created": return p["name"]?.stringValue
         case "member.joined": return p["name"]?.stringValue

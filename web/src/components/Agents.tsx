@@ -13,6 +13,7 @@ export default function Agents({
   events,
   onChanged,
   readOnly = false,
+  isOwner = false,
 }: {
   workspaceId: string;
   agents: AgentInfo[];
@@ -20,6 +21,8 @@ export default function Agents({
   events: WamEvent[];
   onChanged: () => void;
   readOnly?: boolean;
+  /** Whether I own the workspace, which lets me change any agent's trust. */
+  isOwner?: boolean;
 }) {
   const [name, setName] = useState("");
   const [canWrite, setCanWrite] = useState(false);
@@ -125,6 +128,16 @@ export default function Agents({
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   {a.scopes.includes("write") && <span className="pill-amber">can write</span>}
+                  {a.trust === "auto-append" && <span className="pill-amber" title="Appends land without review. Replacements still wait.">auto-appends</span>}
+                  {!readOnly && (a.ownerId === meId || isOwner) && (
+                    <button
+                      className="btn-link opacity-0 transition group-hover:opacity-100 focus:opacity-100"
+                      title={a.trust === "auto-append" ? "Review every change this agent proposes" : "Let this agent's appends land without review. Replacements still wait."}
+                      onClick={async () => { await api.setAgentTrust(workspaceId, a.id, a.trust === "auto-append" ? "gated" : "auto-append"); onChanged(); }}
+                    >
+                      {a.trust === "auto-append" ? "gate all" : "trust appends"}
+                    </button>
+                  )}
                   {a.ownerId === meId && (
                     <button className="btn-link opacity-0 transition group-hover:opacity-100 focus:opacity-100" onClick={async () => { await api.revokeAgent(workspaceId, a.id); onChanged(); }}>revoke</button>
                   )}

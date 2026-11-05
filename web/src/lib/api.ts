@@ -7,6 +7,7 @@ export type AgentInfo = {
   name: string;
   ownerId: string;
   scopes: string[];
+  trust?: string;
   /** The token's first few characters, e.g. `wam_ab12`. The token itself can't be read back. */
   tokenPrefix?: string;
   lastSeenAt: string | null;
@@ -175,6 +176,18 @@ export const api = {
   reject: (id: string, proposalId: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}/proposals/${proposalId}/reject`, { method: "POST" }),
 
+  /** Decides several at once. Each result stands alone, so some can fail. */
+  decideProposals: (id: string, ids: string[], decision: "approve" | "reject") =>
+    request<{ results: { id: string; ok: boolean; error?: string }[] }>(`/api/workspaces/${id}/proposals/decide`, {
+      method: "POST",
+      body: JSON.stringify({ ids, decision }),
+    }),
+
+  setAgentTrust: (id: string, agentId: string, trust: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/agents/${agentId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ trust }),
+    }),
   createAgent: (id: string, name: string, scopes: string[]) =>
     request<{ agent: AgentInfo; token: string }>(`/api/workspaces/${id}/agents`, {
       method: "POST",

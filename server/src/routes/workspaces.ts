@@ -17,6 +17,7 @@ import {
 } from "../db/index.js";
 import {
   hashAgentToken,
+  isMember,
   issueAgentToken,
   issueInviteToken,
   requireEditor,
@@ -28,6 +29,7 @@ import { deleteWorkspace } from "../lib/deletion.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { mentionsIn } from "../lib/mentions.js";
+import { decide } from "../lib/proposals.js";
 import { applyAction, fitsInDoc, readDoc, type DocAction } from "../lib/ydocs.js";
 import { MAX_MESSAGE } from "../lib/limits.js";
 
@@ -175,6 +177,7 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
       name: agents.name,
       ownerId: agents.ownerId,
       scopes: agents.scopes,
+      trust: agents.trust,
       tokenPrefix: agents.tokenPrefix,
       lastSeenAt: agents.lastSeenAt,
     })
@@ -193,6 +196,7 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
         name: a.name,
         ownerId: a.ownerId,
         scopes: a.scopes.split(","),
+        trust: a.trust,
         tokenPrefix: a.tokenPrefix,
         lastSeenAt: a.lastSeenAt,
       })),
@@ -538,6 +542,35 @@ workspacesRouter.post("/:workspaceId/agents", requireEditor, async (req, res) =>
   });
 });
 
+/**
+ * How much of an agent's work needs a person. Its owner decides, as they do
+ * when granting the write scope, which goes further than this; the workspace
+ * owner can too, so one member's agent can be reined in.
+ */
+workspacesRouter.patch("/:workspaceId/agents/:agentId", requireEditor, async (req, res) => {
+  const parsed = z.object({ trust: z.enum(["gated", "auto-append"]) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "trust must be gated or auto-append" });
+
+  const { workspaceId, agentId } = req.params;
+  const rows = await db.select().from(agents).where(eq(agents.id, agentId)).limit(1);
+  const agent = rows[0];
+  if (!agent || agent.workspaceId !== workspaceId || agent.revokedAt) {
+    return res.status(404).json({ error: "no such agent" });
+  }
+  const me = await isMember(req.user!.id, workspaceId);
+  if (agent.ownerId !== req.user!.id && me?.role !== "owner") {
+    return res.status(403).json({ error: "only the agent's owner or the workspace owner can change this" });
+  }
+  await db.update(agents).set({ trust: parsed.data.trust }).where(eq(agents.id, agentId));
+  await appendEvent(
+    workspaceId,
+    "agent.trust_changed",
+    { agentId, agentName: agent.name, trust: parsed.data.trust },
+    { userId: req.user!.id }
+  );
+  res.json({ ok: true });
+});
+
 workspacesRouter.delete("/:workspaceId/agents/:agentId", requireMember, async (req, res) => {
   const rows = await db.select().from(agents).where(eq(agents.id, req.params.agentId)).limit(1);
   const agent = rows[0];
@@ -609,53 +642,35 @@ async function shapedProposals(workspaceId: string) {
   });
 }
 
-async function decide(
-  proposalId: string,
-  workspaceId: string,
-  decider: { id: string; name: string },
-  decision: "approved" | "rejected"
-): Promise<{ ok: true } | { error: string; code: number }> {
-  const rows = await db.select().from(proposals).where(eq(proposals.id, proposalId)).limit(1);
-  const proposal = rows[0];
-  if (!proposal || proposal.workspaceId !== workspaceId) return { error: "no such proposal", code: 404 };
-  if (proposal.status !== "pending") return { error: `already ${proposal.status}`, code: 409 };
-  // Before the status changes, so a write that can't land stays pending.
-  if (decision === "approved" && !(await fitsInDoc(workspaceId, JSON.parse(proposal.action) as DocAction))) {
-    return { error: "the document would be too large", code: 413 };
+/**
+ * Decides several proposals in one action, oldest first, the order they would
+ * be read in. Each stands alone: one that's already decided or won't fit
+ * doesn't stop the rest, and comes back with its error.
+ */
+workspacesRouter.post("/:workspaceId/proposals/decide", requireEditor, async (req, res) => {
+  const parsed = z
+    .object({ ids: z.array(z.string()).min(1).max(100), decision: z.enum(["approve", "reject"]) })
+    .safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "ids and decision are required" });
+
+  const { workspaceId } = req.params;
+  const rows = await db
+    .select({ id: proposals.id })
+    .from(proposals)
+    .where(and(eq(proposals.workspaceId, workspaceId), inArray(proposals.id, parsed.data.ids)))
+    .orderBy(proposals.createdAt);
+  const known = new Set(rows.map((r) => r.id));
+  const missing = parsed.data.ids.filter((id) => !known.has(id));
+
+  const decision = parsed.data.decision === "approve" ? "approved" : "rejected";
+  const results: { id: string; ok: boolean; error?: string }[] = [];
+  for (const { id } of rows) {
+    const result = await decide(id, workspaceId, req.user!, decision);
+    results.push("error" in result ? { id, ok: false, error: result.error } : { id, ok: true });
   }
-
-  await db
-    .update(proposals)
-    .set({ status: decision, decidedById: decider.id, decidedAt: now() })
-    .where(eq(proposals.id, proposalId));
-
-  if (decision === "approved") {
-    const action = JSON.parse(proposal.action) as DocAction;
-    await applyAction(workspaceId, action);
-    await appendEvent(
-      workspaceId,
-      "proposal.approved",
-      { proposalId, title: proposal.title, decidedBy: decider.name },
-      { userId: decider.id, agentId: proposal.agentId }
-    );
-    await appendEvent(
-      workspaceId,
-      "doc.updated",
-      { docKey: action.docKey || "notes", via: "proposal", proposalId },
-      { userId: decider.id, agentId: proposal.agentId }
-    );
-  } else {
-    await appendEvent(
-      workspaceId,
-      "proposal.rejected",
-      { proposalId, title: proposal.title, decidedBy: decider.name },
-      { userId: decider.id, agentId: proposal.agentId }
-    );
-  }
-
-  publish({ type: "proposals", workspaceId });
-  return { ok: true as const };
-}
+  for (const id of missing) results.push({ id, ok: false, error: "no such proposal" });
+  res.json({ results });
+});
 
 workspacesRouter.post("/:workspaceId/proposals/:id/approve", requireEditor, async (req, res) => {
   const result = await decide(req.params.id, req.params.workspaceId, req.user!, "approved");

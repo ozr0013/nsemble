@@ -67,7 +67,9 @@ export function createServer(binding: Binding): McpServer {
     "wam_propose",
     "Propose a change to a shared document. This does NOT write anything: the " +
       "proposal appears in the workspace for a human teammate to approve, edit, " +
-      "or reject. This is the only way to change shared state without the write scope.",
+      "or reject, unless your owner has set your trust level to auto-approve appends. " +
+      "The response says which happened. This is the only way to change shared state " +
+      "without the write scope.",
     {
       title: z.string().min(1).describe("One line describing the change"),
       rationale: z.string().default("").describe("Why this change, for the human reviewing it"),

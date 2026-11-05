@@ -111,7 +111,7 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "event") {
         setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
         const t = msg.event.type as string;
-        if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "member.left" || t === "member.removed" || t === "member.role_changed" || t === "plan.set" || t === "goal.set") void loadDetail();
+        if (t === "agent.attached" || t === "agent.connected" || t === "agent.trust_changed" || t === "member.joined" || t === "member.left" || t === "member.removed" || t === "member.role_changed" || t === "plan.set" || t === "goal.set") void loadDetail();
       } else if (msg.type === "proposals") void loadProposals();
       else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
       else if (msg.type === "presence") setPresence(msg.participants);
@@ -252,7 +252,7 @@ export default function Workspace({ me }: { me: User }) {
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   {!readOnly && <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}
-                  <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} />
+                  <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
                   <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
                   <div className="flex items-center justify-between gap-3 px-4 pb-4 pt-3">
                     <button className="btn-link" disabled={exporting} onClick={() => void exportData()} title="Everything in this workspace as a JSON file">

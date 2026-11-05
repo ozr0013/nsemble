@@ -15,7 +15,9 @@ const LABELS: Record<string, string> = {
   "message.posted": "said",
   "proposal.created": "proposed",
   "proposal.approved": "approved",
+  "proposal.auto_approved": "had this auto-approved",
   "proposal.rejected": "rejected",
+  "agent.trust_changed": "changed an agent's trust",
   "doc.updated": "wrote to the doc",
   "workspace.exported": "downloaded a copy of the workspace",
 };
@@ -23,6 +25,7 @@ const LABELS: Record<string, string> = {
 const TONE: Record<string, string> = {
   "proposal.created": "text-amber-300",
   "proposal.approved": "text-app-accent",
+  "proposal.auto_approved": "text-app-accent",
   "proposal.rejected": "text-red-400",
   "agent.connected": "text-app-accent",
   "doc.updated": "text-app-text underline decoration-app-accent decoration-2 underline-offset-2",
@@ -34,7 +37,8 @@ export function detail(e: WamEvent) {
   if (e.type === "goal.set") return p.goal;
   if (e.type === "plan.set") return p.plan;
   if (e.type === "agent.attached") return p.agentName;
-  if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.rejected") return p.title;
+  if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.auto_approved" || e.type === "proposal.rejected") return p.title;
+  if (e.type === "agent.trust_changed") return `${p.agentName}: ${p.trust === "gated" ? "every change needs review" : "appends are auto-approved"}`;
   if (e.type === "doc.updated") return p.docKey ?? "notes";
   if (e.type === "session.created") return p.name;
   if (e.type === "member.removed") return p.name;
@@ -47,7 +51,10 @@ export function detail(e: WamEvent) {
  * An approved proposal logs both "approved" and "wrote to the doc". The
  * second says nothing new, so the timeline shows only direct edits.
  */
-const shown = (e: WamEvent) => !(e.type === "doc.updated" && (e.payload as { via?: string }).via === "proposal");
+const shown = (e: WamEvent) => {
+  const via = (e.payload as { via?: string }).via;
+  return !(e.type === "doc.updated" && (via === "proposal" || via === "auto-approval"));
+};
 
 /** A message's text with its @mentions picked out. */
 function MessageText({ text, mentions }: { text: string; mentions?: Participant[] }) {
@@ -164,7 +171,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
             </li>
           ) : (
             <li key={e.id} className="flex items-start gap-3 border-b border-white/[.05] py-3 last:border-0">
-              <span aria-hidden="true" className={`mt-0.5 text-[13px] ${TONE[e.type] ?? "text-app-muted"}`}>{e.type === "proposal.approved" ? "✓" : "·"}</span>
+              <span aria-hidden="true" className={`mt-0.5 text-[13px] ${TONE[e.type] ?? "text-app-muted"}`}>{e.type === "proposal.approved" || e.type === "proposal.auto_approved" ? "✓" : "·"}</span>
               <div className="min-w-0 flex-1">
                 <p className="text-[12px] leading-relaxed"><span className="font-medium text-app-text">{e.actor.name}</span> <span className={TONE[e.type] ?? "text-app-muted"}>{LABELS[e.type] ?? e.type}</span></p>
                 {d && <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-app-muted">{d}</p>}
