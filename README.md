@@ -76,6 +76,29 @@ To run everything from a single process:
 npm run build && npm start   # serves the built UI from :4000
 ```
 
+### Preview the UI without a database
+
+```sh
+npm install
+npm run dev:preview
+```
+
+For the same preview in the desktop app, run `npm run desktop:preview` instead.
+It builds Electron, starts or reuses the preview server, and opens the sample
+workspace with a separate `nsemble-preview` desktop profile.
+
+Opens [the sample workspace](http://localhost:5174/w/preview-workspace) on a
+separate Vite server. No Postgres, `.env`, API server, or real login is needed.
+The preview bar links to the landing page, login, workspace list, and shared
+workspace. Edit notes, save a plan, send messages, review a proposal, or try
+agent setup with sample data. All changes stay in memory and reset on reload;
+agent connections use placeholder tokens and do not run models.
+
+Edit the existing files in `web/src/` to change the UI; Vite updates the
+preview as you save. Sample data lives in `web/src/lib/preview.ts`. This mode
+is available only during development; regular `npm run dev` and production
+builds use the real API.
+
 ## Connecting an agent
 
 The workspace acts as the MCP server and each assistant is a client.

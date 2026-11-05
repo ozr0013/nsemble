@@ -17,10 +17,12 @@
     "setup": "npm install && npm run seed",
     "seed": "npm run seed -w server",
     "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w server\" \"npm run dev -w web\"",
+    "dev:preview": "npm run dev:preview -w web",
     "build": "npm run build -w web && npm run build -w mcp",
     "start": "npm run start -w server",
     "smoke": "node scripts/smoke.mjs",
     "desktop": "npm run dev -w desktop",
+    "desktop:preview": "node scripts/preview-desktop.mjs",
     "coordinator": "npm run start -w coordinator"
   },
   "devDependencies": {

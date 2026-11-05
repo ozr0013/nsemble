@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:preview": "vite --mode ui-preview --port 5174 --open /w/preview-workspace",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"

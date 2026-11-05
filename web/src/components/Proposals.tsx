@@ -19,6 +19,7 @@ export default function Proposals({
   onDecided,
   className = "",
   history = true,
+  compact = false,
 }: {
   workspaceId: string;
   proposals: Proposal[];
@@ -26,6 +27,7 @@ export default function Proposals({
   className?: string;
   /** Show recently decided proposals under the pending ones. */
   history?: boolean;
+  compact?: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -83,9 +85,11 @@ export default function Proposals({
                   {attribution(p)} · {clock(p.createdAt)}
                 </p>
               </div>
-              <span className="pill shrink-0">{p.action.kind === "doc.replace" ? "rewrites" : "adds to"} {p.action.docKey ?? "notes"}</span>
+              {!compact && <span className="pill shrink-0">{p.action.kind === "doc.replace" ? "rewrites" : "adds to"} {p.action.docKey ?? "notes"}</span>}
             </div>
-            {p.rationale && <p className="mt-2 truncate text-[12.5px] text-app-muted" title={p.rationale}>{p.rationale}</p>}
+            {compact && <button className="mt-2 text-[12px] text-app-muted hover:text-app-text" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? "Hide proposed change ▴" : "View proposed change ▾"}</button>}
+            {(!compact || open === p.id) && <>
+            {p.rationale && <p className="mt-2 text-[12.5px] leading-relaxed text-app-muted">{p.rationale}</p>}
             <pre
               onClick={() => setOpen(open === p.id ? null : p.id)}
               className={`mono-block scroll mt-2 cursor-pointer whitespace-pre-wrap ${open === p.id ? "max-h-72 overflow-auto" : "max-h-20 overflow-hidden"}`}
@@ -93,6 +97,7 @@ export default function Proposals({
             >
               {p.action.content}
             </pre>
+            </>}
             <div className="mt-2.5 flex gap-2">
               <button className="btn-go" disabled={busy === p.id} onClick={() => decide(p.id, "approve")}>✓ Approve</button>
               <button className="btn-quiet" disabled={busy === p.id} onClick={() => decide(p.id, "reject")}>✕ Reject</button>

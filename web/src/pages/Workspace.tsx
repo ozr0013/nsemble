@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import {
   api,
   getToken,
@@ -20,10 +20,10 @@ import MasterAgent from "../components/MasterAgent";
 import AgentChannel from "../components/AgentChannel";
 import Members from "../components/Members";
 import Onboarding from "../components/Onboarding";
+import { isUIPreview } from "../lib/preview-mode";
+import { WorkspaceLocation, workspaceSection, workspaceSections, type WorkspaceSection } from "../lib/workspace-navigation";
 
 type Presence = { kind: string; id: string; name: string };
-
-type SideTab = "activity" | "team" | "console";
 
 /**
  * One workspace on one screen, kept to two things: the shared document, and
@@ -39,8 +39,11 @@ export default function Workspace({ me }: { me: User }) {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [presence, setPresence] = useState<Presence[]>([]);
   const [goalDraft, setGoalDraft] = useState("");
-  const [tab, setTab] = useState<SideTab>("activity");
-  const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop ? "console" : "notes");
+  const [params, setParams] = useSearchParams();
+  const tab = workspaceSection(params.get("view"));
+  const setTab = (value: WorkspaceSection) => setParams((current) => { const next = new URLSearchParams(current); next.set("view", value); return next; });
+  const setWorkspaceLocation = useContext(WorkspaceLocation);
+  const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop || isUIPreview ? "console" : "notes");
   const [copied, setCopied] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   // Re-render every 15s so the "agents active" pill ages out without new events.
@@ -68,6 +71,23 @@ export default function Workspace({ me }: { me: User }) {
 
   // Live event stream: replay on connect, then append as things happen.
   useEffect(() => {
+    if (isUIPreview) {
+      let alive = true;
+      let unsubscribe: (() => void) | undefined;
+      void import("../lib/preview").then(({ previewSnapshot, subscribePreview }) => {
+        if (!alive) return;
+        const update = () => {
+          const snapshot = previewSnapshot(id);
+          setEvents(snapshot.events);
+          setPresence(snapshot.detail.members.map((member) => ({ kind: "user", id: member.id, name: member.name })));
+          void loadDetail();
+          void loadProposals();
+        };
+        update();
+        unsubscribe = subscribePreview(update);
+      });
+      return () => { alive = false; unsubscribe?.(); };
+    }
     const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}&token=${encodeURIComponent(getToken() ?? "")}`);
     wsRef.current = ws;
 
@@ -88,7 +108,8 @@ export default function Workspace({ me }: { me: User }) {
 
   useEffect(() => {
     if (detail) desktop?.session({ token: getToken(), workspaceId: id, workspaceName: detail.name });
-  }, [id, detail?.name]);
+    if (detail) setWorkspaceLocation({ id: detail.id, name: detail.name });
+  }, [id, detail?.name, setWorkspaceLocation]);
 
   async function send(text: string) {
     await api.postMessage(id, text);
@@ -117,15 +138,18 @@ export default function Workspace({ me }: { me: User }) {
   const isOnline = (userId: string) => presence.some((p) => p.kind === "user" && p.id === userId);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-4 pt-1">
+    <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 pb-5 pt-5">
       {/* title row */}
-      <div className="flex shrink-0 items-center gap-4 px-2">
-        <h1 className="shrink-0 text-[26px] font-semibold leading-none tracking-[-0.03em]">{detail.name}</h1>
+      <div className="flex shrink-0 items-start gap-4">
+        <div className="min-w-0 flex-1">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+        <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em]">{detail.name}</h1>
         {activeAgents > 0 && (
           <span className="pill-live shrink-0">
             {activeAgents} {activeAgents === 1 ? "agent" : "agents"} active
           </span>
         )}
+        </div>
         <form
           className="flex min-w-0 flex-1 items-center gap-2"
           onSubmit={async (e) => {
@@ -133,14 +157,16 @@ export default function Workspace({ me }: { me: User }) {
             await api.setGoal(id, goalDraft);
           }}
         >
-          <input
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-app-muted outline-none placeholder:text-app-faint focus:text-app-text"
+          <label htmlFor="workspace-goal" className="shrink-0 text-[12px] text-app-muted">Goal</label>
+          <input id="workspace-goal"
+            className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-[13px] text-app-muted outline-none placeholder:text-app-faint hover:border-white/15 focus:border-white/25 focus:bg-white/[.04] focus:text-app-text"
             value={goalDraft}
             placeholder="What is this session for?"
             onChange={(e) => setGoalDraft(e.target.value)}
           />
           {goalDraft !== detail.goal && <button className="btn-quiet py-1">Save goal</button>}
         </form>
+        </div>
         <button className="no-drag flex shrink-0 items-center gap-2" onClick={() => setTab("team")} title="People and agents in this workspace">
           <span className="flex -space-x-1.5">
             {detail.members.slice(0, 4).map((m) => (
@@ -157,15 +183,15 @@ export default function Workspace({ me }: { me: User }) {
           </span>
         </button>
         <button className="btn-quiet no-drag select-all py-1" onClick={() => void copyId()} title="Copy the workspace id for a teammate">
-          {copied ?? "Invite"}
+          {copied ?? "Copy workspace ID"}
         </button>
       </div>
 
       {/* the board */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_22rem] gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
         <SharedDoc workspaceId={id} me={me.name} />
 
-        <div className="flex min-h-0 flex-col gap-4">
+        <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
           <Onboarding
             hasPlan={detail.plan.trim().length > 0}
             hasAgent={detail.agents.length > 0}
@@ -173,24 +199,22 @@ export default function Workspace({ me }: { me: User }) {
             onOpenTeam={() => setTab("team")}
           />
           {pending > 0 && (
-            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} className="max-h-[55%] shrink-0" />
+            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact className="max-h-[35%] min-h-[12.5rem] shrink-0" />
           )}
-          <section className="panel flex-1">
-            <div className="panel-head">
-              <div className="flex items-center gap-1">
-                <TabButton active={tab === "activity"} onClick={() => setTab("activity")}>Activity</TabButton>
-                <TabButton active={tab === "team"} onClick={() => setTab("team")}>Team &amp; plan</TabButton>
-                <TabButton active={tab === "console"} onClick={() => setTab("console")}>Console</TabButton>
-              </div>
+          <section className="panel min-h-[22rem] flex-1 shrink-0">
+            <div className="flex shrink-0 flex-col border-b border-white/[.08] px-3 pt-2">
+              <nav className="flex items-center gap-1" aria-label="Workspace sections">
+                {(Object.keys(workspaceSections) as WorkspaceSection[]).map((section) => <TabButton key={section} active={tab === section} onClick={() => setTab(section)}>{workspaceSections[section]}</TabButton>)}
+              </nav>
               {tab === "console" && (
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 border-t border-white/[.06] py-1">
                   <TabButton active={consoleTab === "console"} onClick={() => setConsoleTab("console")}>Run</TabButton>
                   <TabButton active={consoleTab === "notes"} onClick={() => setConsoleTab("notes")}>Notes</TabButton>
                 </div>
               )}
             </div>
             <FlatPanels.Provider value={true}>
-              {tab === "activity" && <Timeline events={events} onSend={send} className="flex-1" />}
+              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} className="flex-1" />}
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
@@ -215,8 +239,9 @@ export default function Workspace({ me }: { me: User }) {
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
+      aria-pressed={active}
       onClick={onClick}
-      className={`label rounded-full px-2 py-0.5 transition ${active ? "bg-white/[.08] text-app-text" : "hover:text-app-muted"}`}
+      className={`border-b-2 px-2.5 py-2.5 text-[12px] font-medium transition ${active ? "border-app-accent text-app-text" : "border-transparent text-app-muted hover:border-white/15 hover:text-app-text"}`}
     >
       {children}
     </button>

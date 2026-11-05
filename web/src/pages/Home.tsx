@@ -1,27 +1,30 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, type WorkspaceSummary } from "../lib/api";
 import Panel from "../components/Panel";
 
 export default function Home() {
+  const navigate = useNavigate();
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [joinId, setJoinId] = useState("");
   const [error, setError] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const load = () => api.workspaces().then(({ workspaces }) => setWorkspaces(workspaces));
-  useEffect(() => {
-    void load();
-  }, []);
+  useEffect(() => { void load().catch((err) => setCreateError(err.message)); }, []);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
-    await api.createWorkspace(name.trim(), goal.trim());
-    setName("");
-    setGoal("");
-    await load();
+    if (!name.trim() || busy) return;
+    setBusy(true); setCreateError("");
+    try {
+      const { workspace } = await api.createWorkspace(name.trim(), goal.trim());
+      navigate(`/w/${workspace.id}`);
+    } catch (err) { setCreateError((err as Error).message); }
+    finally { setBusy(false); }
   }
 
   async function join(e: React.FormEvent) {
@@ -29,55 +32,62 @@ export default function Home() {
     setError("");
     try {
       await api.joinWorkspace(joinId.trim());
-      setJoinId("");
-      await load();
-    } catch (err) {
-      setError((err as Error).message);
-    }
+      navigate(`/w/${joinId.trim()}`);
+    } catch (err) { setError((err as Error).message); }
   }
 
   return (
-    <div className="scroll mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-8 overflow-y-auto px-6 pb-10 pt-[8vh]">
+    <div className="scroll mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-7 overflow-y-auto px-6 py-10">
       <div>
-        <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-app-muted">Workspaces</p>
-        <h1 className="mt-3 text-[clamp(2.2rem,4.4vw,3.6rem)] font-semibold leading-[1] tracking-[-0.035em]">Pick up where you left off.</h1>
+        <h1 className="text-[30px] font-semibold tracking-[-0.03em]">Your workspaces</h1>
+        <p className="mt-2 text-[14px] text-app-muted">Open a workspace to continue with your team and agents.</p>
       </div>
-
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Panel label={`Your workspaces · ${workspaces.length}`}>
-          {workspaces.length === 0 && <p className="p-4 text-[13px] text-app-muted">No workspaces yet. Open one on the right.</p>}
-          <ul className="divide-y divide-white/[.06]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <Panel label={`${workspaces.length} workspace${workspaces.length === 1 ? "" : "s"}`}>
+          {workspaces.length === 0 && <p className="p-5 text-[13px] text-app-muted">Your workspaces will appear here. Create one to get started.</p>}
+          <ul className="divide-y divide-white/[.08]">
             {workspaces.map((w) => (
               <li key={w.id}>
-                <Link to={`/w/${w.id}`} className="block px-5 py-4 transition hover:bg-white/[.05]">
-                  <div className="flex items-baseline justify-between gap-4">
-                    <span className="truncate text-[16px] font-medium tracking-[-0.01em]">{w.name}</span>
-                    <span className="shrink-0 font-mono text-[10.5px] text-app-faint">
-                      {w.counts.members} {w.counts.members === 1 ? "person" : "people"} · {w.counts.agents} agent{w.counts.agents === 1 ? "" : "s"}
-                    </span>
+                <Link to={`/w/${w.id}`} className="group flex items-start gap-4 px-5 py-6 transition hover:bg-white/[.05]">
+                  <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[.04] text-app-muted">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" /></svg>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-[17px] font-medium tracking-[-0.02em] group-hover:text-white">{w.name}</h2>
+                    {w.goal && <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">{w.goal}</p>}
+                    <p className="mt-3 text-[12px] text-app-muted">{w.counts.members} {w.counts.members === 1 ? "person" : "people"} <span aria-hidden="true" className="mx-1.5 text-app-faint">·</span> {w.counts.agents} agent{w.counts.agents === 1 ? "" : "s"}</p>
+                    <span className="mt-4 inline-flex items-center gap-2 text-[13px] font-medium text-app-text group-hover:text-app-accent">Open workspace <span aria-hidden="true">→</span></span>
                   </div>
-                  {w.goal && <p className="mt-1 truncate text-[13px] text-app-muted">{w.goal}</p>}
                 </Link>
               </li>
             ))}
           </ul>
         </Panel>
-
-        <div className="flex flex-col gap-4">
-          <Panel label="New workspace" bodyClassName="p-4">
-            <form onSubmit={create} className="space-y-2.5">
-              <input className="field" placeholder="What are you working on?" value={name} onChange={(e) => setName(e.target.value)} />
-              <input className="field" placeholder="Goal (optional)" value={goal} onChange={(e) => setGoal(e.target.value)} />
-              <button className="btn-go" disabled={!name.trim()}>Create</button>
+        <div className="flex flex-col gap-5">
+          <Panel label="Create a workspace" bodyClassName="p-5">
+            <p className="mb-4 text-[12.5px] leading-relaxed text-app-muted">Give your team a shared place to work on one goal.</p>
+            <form onSubmit={create} className="space-y-4">
+              <label className="block text-[12px] text-app-muted">Workspace name
+                <input className="field mt-1.5" placeholder="e.g. Website redesign" value={name} onChange={(e) => setName(e.target.value)} required />
+              </label>
+              <label className="block text-[12px] text-app-muted">Goal <span className="text-app-faint">(optional)</span>
+                <input className="field mt-1.5" placeholder="What should you achieve?" value={goal} onChange={(e) => setGoal(e.target.value)} />
+              </label>
+              {createError && <p role="alert" className="text-[12px] text-red-300">{createError}</p>}
+              <button className="btn-go w-full py-2.5" disabled={busy || !name.trim()}>{busy ? "Creating…" : "Create workspace"}<span aria-hidden="true">→</span></button>
             </form>
           </Panel>
-          <Panel label="Join a teammate" bodyClassName="p-4">
-            <form onSubmit={join} className="space-y-2.5">
-              <input className="field font-mono text-[12px]" placeholder="Workspace ID" value={joinId} onChange={(e) => setJoinId(e.target.value)} />
-              {error && <p className="text-[12.5px] text-red-400">{error}</p>}
-              <button className="btn-quiet" disabled={!joinId.trim()}>Join</button>
+          <details className="rounded-xl border border-white/10 bg-app-surface/60 p-4">
+            <summary className="cursor-pointer text-[13px] font-medium text-app-text">Join an existing workspace</summary>
+            <p className="mt-3 text-[12px] leading-relaxed text-app-muted">Ask a teammate to copy the workspace ID from their workspace.</p>
+            <form onSubmit={join} className="mt-3 space-y-3">
+              <label className="block text-[12px] text-app-muted">Workspace ID
+                <input className="field mt-1.5 font-mono text-[12px]" placeholder="Paste the workspace ID" value={joinId} onChange={(e) => setJoinId(e.target.value)} required />
+              </label>
+              {error && <p role="alert" className="text-[12px] text-red-300">{error}</p>}
+              <button className="btn-quiet" disabled={!joinId.trim()}>Join workspace</button>
             </form>
-          </Panel>
+          </details>
         </div>
       </div>
     </div>

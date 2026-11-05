@@ -3,6 +3,8 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { getToken, wsBase } from "../lib/api";
 import Panel, { LiveDot } from "./Panel";
+import { isUIPreview } from "../lib/preview-mode";
+import DocumentContent from "./DocumentContent";
 
 /**
  * The shared document, backed by a Yjs CRDT over the workspace websocket.
@@ -15,8 +17,33 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
   const ref = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState("connecting");
   const [peers, setPeers] = useState(0);
+  const [content, setContent] = useState("");
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => { if (editing) ref.current?.focus(); }, [editing]);
+  useEffect(() => { setEditing(false); }, [workspaceId]);
 
   useEffect(() => {
+    if (isUIPreview) {
+      let alive = true;
+      let cleanup: (() => void) | undefined;
+      void import("../lib/preview").then(({ previewSnapshot, setPreviewDoc, subscribePreview }) => {
+        if (!alive) return;
+        const el = ref.current!;
+        const render = () => {
+          const next = previewSnapshot(workspaceId).doc;
+          if (el.value !== next) el.value = next;
+          setContent(next);
+        };
+        render();
+        setStatus("local preview");
+        const onInput = () => setPreviewDoc(workspaceId, el.value);
+        el.addEventListener("input", onInput);
+        const unsubscribe = subscribePreview(render);
+        cleanup = () => { el.removeEventListener("input", onInput); unsubscribe(); };
+      });
+      return () => { alive = false; cleanup?.(); };
+    }
     const doc = new Y.Doc();
     const text = doc.getText("content");
     const provider = new WebsocketProvider(`${wsBase()}/ws`, "doc", doc, {
@@ -33,6 +60,7 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
     const render = () => {
       applyingRemote = true;
       const next = text.toString();
+      setContent(next);
       if (el.value !== next) {
         const start = el.selectionStart;
         const end = el.selectionEnd;
@@ -79,25 +107,35 @@ export default function SharedDoc({ workspaceId, me, className = "" }: { workspa
 
   return (
     <Panel
-      label="Shared doc"
+      label={<span className="font-display text-[13px] font-medium normal-case tracking-normal text-app-text">Shared document</span>}
       className={className}
-      bodyClassName="flex"
+      bodyClassName="flex flex-col"
       right={
-        <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-app-faint">
-          <LiveDot on={status === "connected"} />
-          {status}
-          {peers > 1 && ` · ${peers} here`}
-        </span>
+        <div className="flex gap-1 rounded-lg border border-white/10 bg-black/15 p-0.5" aria-label="Document mode">
+          <button aria-pressed={!editing} onClick={() => setEditing(false)} className={`rounded-md px-3 py-1.5 text-[12px] ${!editing ? "bg-white/[.1] text-app-text" : "text-app-muted hover:text-app-text"}`}>Read</button>
+          <button aria-pressed={editing} onClick={() => setEditing(true)} className={`rounded-md px-3 py-1.5 text-[12px] ${editing ? "bg-white/[.1] text-app-text" : "text-app-muted hover:text-app-text"}`}>Edit</button>
+        </div>
       }
     >
-      <textarea
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[.06] px-5 py-2.5 text-[11.5px] text-app-muted">
+        <span>{editing ? "Editing · changes sync as you type" : "Shared notes for your team and agents"}</span>
+        <span className="flex shrink-0 items-center gap-2"><LiveDot on={status === "connected"} />{isUIPreview ? "Preview" : status === "connected" ? "Live" : status}{peers > 1 && ` · ${peers} here`}</span>
+      </div>
+      <div className="scroll min-h-0 flex-1 overflow-y-auto bg-app-surface/50">
+        {!editing && <article aria-label="Shared document content" className="workspace-document mx-auto w-full max-w-[72ch] px-8 py-8 lg:px-10">
+          {content ? <DocumentContent text={content} /> : <div className="py-12 text-center"><h2>Make room for your team's ideas.</h2><p>Add shared notes, questions, or context for your agents.</p><button className="btn-quiet mt-3" onClick={() => setEditing(true)}>Start writing</button></div>}
+        </article>}
+      <textarea aria-label="Edit shared document"
         ref={ref}
         spellCheck={false}
-        placeholder="Everyone in this workspace edits this together. Approved agent writes land here too."
-        // A readable measure in the middle of a wide panel; the padding (not a
-        // max-width) centers it, so the scrollbar stays at the panel's edge.
-        className="scroll min-h-0 flex-1 resize-none bg-transparent px-[max(1.5rem,calc((100%-44rem)/2))] py-6 font-sans text-[14.5px] leading-7 text-app-text/95 outline-none placeholder:text-app-faint"
+        placeholder="Write shared notes, questions, and context here…"
+        className={`scroll mx-auto h-full min-h-64 w-full max-w-[80ch] resize-none bg-transparent px-8 py-8 font-mono text-[13px] leading-[1.8] text-app-text outline-none placeholder:text-app-muted lg:px-10 ${editing ? "block" : "hidden"}`}
       />
+      </div>
+      <div className="flex shrink-0 items-center justify-between border-t border-white/[.06] px-5 py-2.5 text-[11px] text-app-muted">
+        <span>{content.trim() ? content.trim().split(/\s+/).length : 0} words</span>
+        {editing ? <button className="font-medium text-app-text hover:underline" onClick={() => setEditing(false)}>Done editing →</button> : <span>Agent changes are reviewed before they appear here.</span>}
+      </div>
     </Panel>
   );
 }
