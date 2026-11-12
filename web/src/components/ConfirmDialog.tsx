@@ -54,8 +54,10 @@ export default function ConfirmDialog({
   return createPortal(
     // no-drag: in the desktop app the title strip drags the window and would
     // otherwise swallow clicks on the part of the dialog that covers it.
+    // `app`: the portal sits outside the app's root, and the theme's panel,
+    // button and text rules are scoped to `.app`; the overlay colour still wins.
     <div
-      className="no-drag fixed inset-0 z-50 grid place-items-center bg-black/55 px-4 font-display text-app-text backdrop-blur-[2px]"
+      className="app no-drag fixed inset-0 z-50 grid place-items-center bg-black/55 px-4 font-display text-app-text backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
@@ -71,7 +73,7 @@ export default function ConfirmDialog({
           <div id={bodyId} className="mt-2 text-[13px] leading-relaxed text-app-muted">
             {children}
           </div>
-          {error && <p className="mt-3 text-[12.5px] text-red-400">{error}</p>}
+          {error && <p className="mt-3 text-[12.5px] text-app-danger">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <button ref={cancelRef} className="btn-quiet" disabled={busy} onClick={onClose}>
               Cancel

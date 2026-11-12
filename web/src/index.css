@@ -4,6 +4,49 @@
 
 :root {
   color-scheme: light;
+  /* App palette as rgb channels (see tailwind.config.js). Dark is the default. */
+  --app-bg: 14 14 16;
+  --app-surface: 22 22 24;
+  --app-raised: 32 32 35;
+  --app-text: 243 241 234;
+  --app-muted: 169 166 158;
+  --app-faint: 117 114 107;
+  --app-accent: 255 107 71;
+  --app-accent-strong: 248 70 35;
+  --app-line: 255 255 255;
+  --app-danger: 252 165 165;
+  /* Landing palette (tailwind `night`). */
+  --night-bg: 18 20 18;
+  --night-surface: 26 29 26;
+  --night-raised: 34 38 34;
+  --night-text: 243 241 234;
+  --night-muted: 163 167 159;
+  --night-faint: 111 116 109;
+  --night-line: 255 255 255;
+}
+
+/* Light theme for the app: cream #F3EEE3 ground, ink #111111, burnt orange
+   #D9541E as the one accent. Muted and faint are the ink thinned toward the
+   cream, so every grey on the page stays warm. */
+:root[data-theme="light"] {
+  --app-bg: 243 238 227;
+  --app-surface: 250 247 240;
+  --app-raised: 233 227 214;
+  --app-text: 17 17 17;
+  --app-muted: 72 69 62;
+  --app-faint: 138 132 120;
+  --app-accent: 217 84 30;
+  --app-accent-strong: 184 68 24;
+  --app-line: 17 17 17;
+  --app-danger: 180 35 24;
+  /* Landing: cream paper, white cards, ink. */
+  --night-bg: 243 238 227;
+  --night-surface: 255 253 249;
+  --night-raised: 250 247 240;
+  --night-text: 17 17 17;
+  --night-muted: 72 69 62;
+  --night-faint: 138 132 120;
+  --night-line: 17 17 17;
 }
 
 body {
@@ -161,7 +204,7 @@ body {
 }
 
 .app :is(button, a, summary):focus-visible {
-  outline: 2px solid #ff6b47;
+  outline: 2px solid rgb(var(--app-accent));
   outline-offset: 3px;
 }
 
@@ -296,4 +339,144 @@ body {
   @apply bg-app-accent;
   outline-color: rgba(255, 255, 255, 0.15);
 }
+}
+
+/* ---------------------------------------------------------------------------
+   Light theme: colours only. Cream #F3EEE3 paper, ink #111111, white cards
+   lifted by a soft shadow, burnt orange #D9541E for the primary action.
+   Type, sizes, spacing and shapes are the dark theme's, unchanged, so the
+   toggle never moves anything. Dark is untouched.
+   ------------------------------------------------------------------------- */
+:root[data-theme="light"] .app { color-scheme: light; }
+
+/* Paper: the photo and its veil go; the cream is the whole ground. */
+:root[data-theme="light"] .app .app-backdrop { background: #f3eee3; }
+:root[data-theme="light"] .app .app-backdrop > * { display: none; }
+
+:root[data-theme="light"] .app :is(h1, h2) { color: #111; }
+
+/* Cards: solid white on cream, a hairline edge, a soft shadow beneath. */
+:root[data-theme="light"] .app :is(.panel, .glass, .matte) {
+  background: #fffdf9;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    0 0 0 1px rgba(17, 17, 17, 0.07),
+    0 1px 2px rgba(17, 17, 17, 0.04),
+    0 18px 40px -20px rgba(60, 40, 20, 0.22);
+}
+:root[data-theme="light"] .app .panel-head { border-color: rgba(17, 17, 17, 0.07); }
+
+/* The top bar sits on the paper itself, divided by a hairline. */
+:root[data-theme="light"] .app .app-bar {
+  background: #f3eee3;
+  border-color: rgba(17, 17, 17, 0.08);
+}
+
+/* Controls. */
+:root[data-theme="light"] .app .field {
+  background-color: #f7f3ea;
+  --tw-ring-color: rgba(17, 17, 17, 0.1);
+}
+:root[data-theme="light"] .app .field:focus {
+  background-color: #fff;
+  --tw-ring-color: #d9541e;
+  box-shadow: 0 0 0 4px rgba(217, 84, 30, 0.12);
+}
+/* Primary: burnt orange, filled. */
+:root[data-theme="light"] .app .btn-go {
+  background-color: #d9541e;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+:root[data-theme="light"] .app .btn-go:hover:not(:disabled) { background-color: #c24a19; }
+:root[data-theme="light"] .app .btn-go:disabled { background-color: #d9541e; color: #fff; opacity: 0.35; box-shadow: none; }
+/* Secondary: an ink outline that fills on hover. */
+:root[data-theme="light"] .app .btn-quiet {
+  background-color: transparent;
+  color: #111;
+  --tw-ring-color: rgba(17, 17, 17, 0.25);
+}
+:root[data-theme="light"] .app .btn-quiet:hover:not(:disabled) { background-color: #111; color: #f3eee3; }
+:root[data-theme="light"] .app .pill { background-color: rgba(17, 17, 17, 0.06); }
+:root[data-theme="light"] .app .mono-block { background-color: #f7f3ea; }
+:root[data-theme="light"] .app .pill-amber { color: #b45309; }
+:root[data-theme="light"] .app select.field option { background: #fffdf9; color: #111; }
+:root[data-theme="light"] .app .scroll { scrollbar-color: rgba(17, 17, 17, 0.18) transparent; }
+:root[data-theme="light"] .app .scroll::-webkit-scrollbar-thumb { background: rgba(17, 17, 17, 0.18); }
+
+/* Ink tiles for icons, like a filled check: the strongest mark on a card. */
+:root[data-theme="light"] .app .ink-tile {
+  background: #111;
+  border-color: #111;
+  color: #f3eee3;
+}
+:root[data-theme="light"] .app .group:hover .ink-tile { background: #d9541e; border-color: #d9541e; color: #fff; }
+
+
+/* ---------------------------------------------------------------------------
+   Landing page, both themes. Colours come from the `night` variables; these
+   rules cover the few materials that aren't a colour token.
+   ------------------------------------------------------------------------- */
+.landing { color-scheme: dark; }
+/* A recessed well for code and doc snippets inside a card. */
+.well { background-color: rgb(0 0 0 / 0.3); }
+
+/* Light: the same page, colours only: cream paper, white cards, a
+   black-and-white photo, and burnt orange #D9541E as the one accent. */
+:root[data-theme="light"] .landing { color-scheme: light; }
+:root[data-theme="light"] .landing .hero-glow { display: none; }
+:root[data-theme="light"] .landing .well { background-color: #f3eee3; }
+
+/* Photo sections: the team photo in black and white, washed into the paper. */
+:root[data-theme="light"] .landing .photo-bg { filter: grayscale(1) contrast(1.1); opacity: 0.45; }
+
+/* Glass becomes white card stock. */
+:root[data-theme="light"] .landing .glass {
+  background: rgba(255, 253, 249, 0.82);
+  box-shadow:
+    0 0 0 1px rgba(17, 17, 17, 0.08),
+    0 10px 30px -12px rgba(60, 40, 20, 0.2);
+}
+:root[data-theme="light"] .landing .glass-panel {
+  background: #fffdf9;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    0 0 0 1px rgba(17, 17, 17, 0.07),
+    0 30px 70px -30px rgba(60, 40, 20, 0.35);
+}
+/* Cards on the paper get the same soft lift as the app's. */
+:root[data-theme="light"] .landing :is(.bg-night-surface) {
+  box-shadow:
+    0 0 0 1px rgba(17, 17, 17, 0.07),
+    0 18px 40px -20px rgba(60, 40, 20, 0.22);
+}
+
+/* One orange: the logo's lighter orange and the gradient button go burnt. */
+:root[data-theme="light"] .landing .text-landing-accent-light { color: #d9541e; }
+:root[data-theme="light"] .landing .bg-landing-accent { background-color: #d9541e; }
+:root[data-theme="light"] .landing .agent-dot-dark { background-color: #d9541e; outline-color: rgba(17, 17, 17, 0.15); }
+:root[data-theme="light"] .landing .btn-accent {
+  background: #d9541e;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.12), 0 8px 20px -8px rgba(217, 84, 30, 0.5);
+}
+:root[data-theme="light"] .landing .outline-num { -webkit-text-stroke-color: #a8a192; }
+:root[data-theme="light"] .landing .field-pill {
+  background: #fffdf9;
+  --tw-ring-color: rgba(17, 17, 17, 0.12);
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.04);
+}
+:root[data-theme="light"] .landing .field-pill:focus { --tw-ring-color: #d9541e; box-shadow: 0 0 0 4px rgba(217, 84, 30, 0.12); }
+:root[data-theme="light"] .landing .ghost-pill { background: transparent; --tw-ring-color: rgba(17, 17, 17, 0.3); }
+:root[data-theme="light"] .landing .ghost-pill:hover { background: #111; color: #f3eee3; }
+
+/* Matte finish over a photo (with the img's grayscale and low contrast):
+   a heavy grain for the paper tooth, a cream wash that lifts the blacks to
+   charcoal and dulls the whites, so it reads as printed rather than glossy.
+   Same in both themes. */
+.matte-photo {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.43 0 0 0 0 0.4 0 0 0 .38 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    rgba(236, 229, 214, 0.24);
 }

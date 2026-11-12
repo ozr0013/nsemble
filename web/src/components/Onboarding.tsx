@@ -32,7 +32,7 @@ export default function Onboarding({
             >
               <span
                 className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border text-[9px] ${
-                  s.done ? "border-app-accent/60 text-app-accent" : "border-white/20"
+                  s.done ? "border-app-accent/60 text-app-accent" : "border-app-line/25"
                 }`}
               >
                 {s.done ? "✓" : ""}

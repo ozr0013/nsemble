@@ -75,7 +75,7 @@ function Glyph({ name, x, y }: { name: IconName; x: number; y: number }) {
 function SideBox({ x, y, label, icon }: { x: number; y: number; label: string; icon: IconName }) {
   return (
     <g>
-      <rect x={x} y={y} width="290" height="78" rx="16" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.14)" />
+      <rect x={x} y={y} width="290" height="78" rx="16" style={{ fill: "rgb(var(--night-line) / .05)", stroke: "rgb(var(--night-line) / .14)" }} />
       <Glyph name={icon} x={x + 30} y={y + 27} />
       <text x={x + 76} y={y + 46} fontSize="20" fontWeight="500" fill="currentColor">
         {label}
@@ -87,8 +87,8 @@ function SideBox({ x, y, label, icon }: { x: number; y: number; label: string; i
 function Chip({ cx, y, label, width }: { cx: number; y: number; label: string; width: number }) {
   return (
     <g>
-      <rect x={cx - width / 2} y={y} width={width} height="44" rx="22" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.14)" />
-      <text x={cx} y={y + 28} fontSize="16" textAnchor="middle" fill="rgba(243,241,234,.78)">
+      <rect x={cx - width / 2} y={y} width={width} height="44" rx="22" style={{ fill: "rgb(var(--night-line) / .05)", stroke: "rgb(var(--night-line) / .14)" }} />
+      <text x={cx} y={y + 28} fontSize="16" textAnchor="middle" style={{ fill: "rgb(var(--night-text) / .78)" }}>
         {label}
       </text>
     </g>
@@ -108,10 +108,11 @@ const BOTTOM_CHIPS: [number, number][] = [
 ];
 
 export default function ConceptMap() {
-  const line = { stroke: "rgba(255,255,255,.3)", strokeWidth: 1.5, fill: "none" };
+  // Inline style, not attributes: SVG attributes can't read the theme's CSS variables.
+  const line = { style: { stroke: "rgb(var(--night-line) / .3)", strokeWidth: 1.5, fill: "none" } };
 
   return (
-    <div className="relative overflow-hidden rounded-[28px] ring-1 ring-white/[.1] md:aspect-[16/9]">
+    <div className="relative overflow-hidden rounded-[28px] ring-1 ring-night-line/[.1] md:aspect-[16/9]">
       <img src="/coast.jpg" alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
 
       {/* On wide screens the panel is pinned over the artwork's own panel (a hair larger, so the frosted edge meets real landscape). */}
@@ -158,13 +159,13 @@ export default function ConceptMap() {
           ))}
 
           {/* centre node */}
-          <rect x="440" y="180" width="440" height="120" rx="22" fill="rgba(18,20,18,.88)" stroke="rgba(255,255,255,.22)" />
+          <rect x="440" y="180" width="440" height="120" rx="22" fill="rgba(17,17,17,.9)" stroke="rgba(255,255,255,.22)" />
           <path
             transform="translate(530 215) scale(0.13)"
             fill="#ff6b47"
             d="M0 352V115A115 115 0 0 1 115 0C155 0 175 15 193 35L225 80C173 90 115 132 115 217V237A115 115 0 0 1 0 352ZM225 80C323 99 392 147 392 237V383C293 377 225 317 225 247Z"
           />
-          <text x="600" y="256" fontFamily="Outfit, Inter, sans-serif" fontSize="46" fontWeight="700" letterSpacing="-1" fill="currentColor">
+          <text x="600" y="256" fontFamily="Outfit, Inter, sans-serif" fontSize="46" fontWeight="700" letterSpacing="-1" fill="#f3f1ea">
             nsemble
           </text>
         </svg>
@@ -180,7 +181,7 @@ export default function ConceptMap() {
               <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-night-muted">{title as string}</p>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {(items as string[]).map((t) => (
-                  <span key={t} className="rounded-full bg-white/[.06] px-3 py-1.5 text-[13px] text-night-text ring-1 ring-white/[.1]">
+                  <span key={t} className="rounded-full bg-night-line/[.06] px-3 py-1.5 text-[13px] text-night-text ring-1 ring-night-line/[.1]">
                     {t}
                   </span>
                 ))}

@@ -10,6 +10,8 @@ export default {
         display: ["Inter", "'IBM Plex Sans'", "ui-sans-serif", "system-ui", "sans-serif"],
         // The wordmark: Outfit Bold is the closest match to the logo's lettering.
         brand: ["Outfit", "Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+        // The italic accent word in a headline.
+        accent: ["'Instrument Serif'", "'New York'", "ui-serif", "Georgia", "serif"],
       },
       colors: {
         landing: {
@@ -29,23 +31,33 @@ export default {
         // cream type and frosted panels on a neutral ground, with the logo's orange
         // as the one accent for "live" and "approved". Pending stays amber.
         app: {
-          bg: "#0e0e10",
-          surface: "#161618",
-          raised: "#202023",
-          text: "#f3f1ea",
-          muted: "#a9a69e",
-          faint: "#75726b",
-          accent: "#ff6b47",
-          "accent-strong": "#f84623",
+          // CSS variables (rgb channels) so a light theme can override them in
+          // index.css; dark values are the defaults on :root.
+          bg: "rgb(var(--app-bg) / <alpha-value>)",
+          surface: "rgb(var(--app-surface) / <alpha-value>)",
+          raised: "rgb(var(--app-raised) / <alpha-value>)",
+          text: "rgb(var(--app-text) / <alpha-value>)",
+          muted: "rgb(var(--app-muted) / <alpha-value>)",
+          faint: "rgb(var(--app-faint) / <alpha-value>)",
+          accent: "rgb(var(--app-accent) / <alpha-value>)",
+          "accent-strong": "rgb(var(--app-accent-strong) / <alpha-value>)",
+          // Hairlines and hover tints: white on dark, ink on light. Always used
+          // with a low alpha, e.g. border-app-line/10.
+          line: "rgb(var(--app-line) / <alpha-value>)",
+          danger: "rgb(var(--app-danger) / <alpha-value>)",
         },
-        // Dark palette for the landing page: warm near-black, cream type.
+        // The landing page palette: warm near-black and cream type by default,
+        // cream paper and ink in light mode. CSS variables (rgb channels, set in
+        // index.css) so the theme switch reaches it the same way as `app`.
         night: {
-          bg: "#121412",
-          surface: "#1a1d1a",
-          raised: "#222622",
-          text: "#f3f1ea",
-          muted: "#a3a79f",
-          faint: "#6f746d",
+          bg: "rgb(var(--night-bg) / <alpha-value>)",
+          surface: "rgb(var(--night-surface) / <alpha-value>)",
+          raised: "rgb(var(--night-raised) / <alpha-value>)",
+          text: "rgb(var(--night-text) / <alpha-value>)",
+          muted: "rgb(var(--night-muted) / <alpha-value>)",
+          faint: "rgb(var(--night-faint) / <alpha-value>)",
+          // Hairlines and tints: white on dark, ink on light; always low alpha.
+          line: "rgb(var(--night-line) / <alpha-value>)",
         },
       },
       fontSize: {

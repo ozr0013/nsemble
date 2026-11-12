@@ -10,6 +10,7 @@ import Account from "./pages/Account";
 import { Privacy, Terms } from "./pages/Legal";
 import { LogoMark } from "./components/Logo";
 import { isUIPreview } from "./lib/preview-mode";
+import ThemeToggle from "./components/ThemeToggle";
 import { WorkspaceLocation, workspaceSection, workspaceSections } from "./lib/workspace-navigation";
 
 /**
@@ -18,9 +19,9 @@ import { WorkspaceLocation, workspaceSection, workspaceSections } from "./lib/wo
  */
 function Backdrop() {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+    <div aria-hidden="true" className="app-backdrop pointer-events-none fixed inset-0 -z-10 overflow-hidden">
       <img src="/hero.jpg" alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-40 blur-3xl saturate-[.6]" />
-      <div className="absolute inset-0 bg-gradient-to-b from-app-bg/70 via-app-bg/65 to-app-bg/90" />
+      <div className="app-backdrop-veil absolute inset-0 bg-gradient-to-b from-app-bg/70 via-app-bg/65 to-app-bg/90" />
     </div>
   );
 }
@@ -37,7 +38,7 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
   return (
     <div className={`app relative isolate flex flex-col font-display ${isUIPreview ? "h-[calc(100dvh-2.5rem)]" : "h-screen"}`}>
       <Backdrop />
-      <header className={`drag flex h-16 shrink-0 items-center gap-6 border-b border-white/[.08] bg-app-bg/50 px-5 ${isDesktop ? "pl-24" : ""}`}>
+      <header className={`app-bar drag flex h-16 shrink-0 items-center gap-6 border-b border-app-line/[.08] bg-app-bg/50 px-5 ${isDesktop ? "pl-24" : ""}`}>
           <Link to="/" aria-label="nsemble home" className="no-drag flex shrink-0 items-center gap-2.5 text-left">
             <LogoMark className="h-[18px] w-[18px] text-app-accent" />
             <span className="font-brand text-[16px] font-bold leading-none tracking-[-0.02em]">nsemble</span>
@@ -53,18 +54,19 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
               </> : <li className="text-app-muted">{pageName ?? (user ? "All workspaces" : "Sign in")}</li>}
             </ol>
           </nav>
+          <ThemeToggle className="no-drag text-app-muted hover:bg-app-line/[.07] hover:text-app-text" />
           {user ? (
             <details className="no-drag relative shrink-0">
-              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-app-muted hover:bg-white/[.06] hover:text-app-text">
-                <span className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-app-raised text-[11px] font-medium text-app-text">{user.name.slice(0, 1)}</span>
+              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-app-muted hover:bg-app-line/[.06] hover:text-app-text">
+                <span className="grid h-7 w-7 place-items-center rounded-full border border-app-line/15 bg-app-raised text-[11px] font-medium text-app-text">{user.name.slice(0, 1)}</span>
                 {user.name}<span aria-hidden="true">⌄</span>
               </summary>
-              <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-white/15 bg-app-surface p-2 shadow-xl">
+              <div className="matte absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-app-line/15 bg-app-surface p-2 shadow-xl">
                 <p className="truncate px-2 py-2 text-[12px] text-app-muted">{user.email}</p>
-              <Link to="/account" className="block w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]">
+              <Link to="/account" className="block w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-app-line/[.08]">
                 Account
               </Link>
-              <button className="w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]" onClick={onSignOut}>
+              <button className="w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-app-line/[.08]" onClick={onSignOut}>
                 Sign out
               </button>
               </div>

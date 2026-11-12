@@ -50,17 +50,17 @@ export default function Home() {
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Panel label={`${workspaces.length} workspace${workspaces.length === 1 ? "" : "s"}`}>
           {workspaces.length === 0 && <p className="p-5 text-[13px] text-app-muted">Your workspaces will appear here. Create one to get started.</p>}
-          <ul className="divide-y divide-white/[.08]">
+          <ul className="divide-y divide-app-line/[.08]">
             {workspaces.map((w) => (
               // The highlight and `group` are on the row, not the link, so they
               // hold while the pointer is on the delete button beside the link.
-              <li key={w.id} className="group relative transition hover:bg-white/[.05]">
+              <li key={w.id} className="group relative transition hover:bg-app-line/[.04]">
                 <Link to={`/w/${w.id}`} className="flex items-start gap-4 py-6 pl-5 pr-14">
-                  <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[.04] text-app-muted">
+                  <span aria-hidden="true" className="ink-tile grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-app-line/10 bg-app-line/[.04] text-app-muted transition group-hover:border-app-accent/30 group-hover:bg-app-accent/10 group-hover:text-app-accent">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" /></svg>
                   </span>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-[17px] font-medium tracking-[-0.02em] group-hover:text-white">{w.name}</h2>
+                    <h2 className="text-[17px] font-medium tracking-[-0.02em] group-hover:text-app-text">{w.name}</h2>
                     {w.goal && <p className="mt-1.5 text-[13px] leading-relaxed text-app-muted">{w.goal}</p>}
                     <p className="mt-3 text-[12px] text-app-muted">{w.counts.members} {w.counts.members === 1 ? "person" : "people"} <span aria-hidden="true" className="mx-1.5 text-app-faint">·</span> {w.counts.agents} agent{w.counts.agents === 1 ? "" : "s"}</p>
                     <span className="mt-4 inline-flex items-center gap-2 text-[13px] font-medium text-app-text group-hover:text-app-accent">Open workspace <span aria-hidden="true">→</span></span>
@@ -71,7 +71,7 @@ export default function Home() {
                     onClick={() => setDeleting(w)}
                     aria-label={`Delete ${w.name}`}
                     title="Delete workspace"
-                    className="absolute right-4 top-5 grid h-7 w-7 place-items-center rounded-full text-[11px] text-app-faint opacity-0 transition hover:bg-white/[.08] hover:text-red-300 focus-visible:opacity-100 group-hover:opacity-100"
+                    className="absolute right-4 top-5 grid h-7 w-7 place-items-center rounded-full text-[11px] text-app-faint opacity-0 transition hover:bg-app-line/[.08] hover:text-app-danger focus-visible:opacity-100 group-hover:opacity-100"
                   >
                     ✕
                   </button>
@@ -90,18 +90,18 @@ export default function Home() {
               <label className="block text-[12px] text-app-muted">Goal <span className="text-app-faint">(optional)</span>
                 <input className="field mt-1.5" placeholder="What should you achieve?" value={goal} onChange={(e) => setGoal(e.target.value)} />
               </label>
-              {createError && <p role="alert" className="text-[12px] text-red-300">{createError}</p>}
+              {createError && <p role="alert" className="text-[12px] text-app-danger">{createError}</p>}
               <button className="btn-go w-full py-2.5" disabled={busy || !name.trim()}>{busy ? "Creating…" : "Create workspace"}<span aria-hidden="true">→</span></button>
             </form>
           </Panel>
-          <details className="rounded-xl border border-white/10 bg-app-surface/60 p-4">
+          <details className="matte rounded-xl border border-app-line/10 bg-app-surface/60 p-4">
             <summary className="cursor-pointer text-[13px] font-medium text-app-text">Join an existing workspace</summary>
             <p className="mt-3 text-[12px] leading-relaxed text-app-muted">Ask a teammate to copy the workspace ID from their workspace.</p>
             <form onSubmit={join} className="mt-3 space-y-3">
               <label className="block text-[12px] text-app-muted">Workspace ID
                 <input className="field mt-1.5 font-mono text-[12px]" placeholder="Paste the workspace ID" value={joinId} onChange={(e) => setJoinId(e.target.value)} required />
               </label>
-              {error && <p role="alert" className="text-[12px] text-red-300">{error}</p>}
+              {error && <p role="alert" className="text-[12px] text-app-danger">{error}</p>}
               <button className="btn-quiet" disabled={!joinId.trim()}>Join workspace</button>
             </form>
           </details>
