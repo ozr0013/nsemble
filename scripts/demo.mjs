@@ -99,7 +99,10 @@ await waitFor(`http://127.0.0.1:${PORT}/api/health`, 60, "the server");
 
 // --- tunnel ------------------------------------------------------------------
 log("opening a public tunnel…");
-const tunnel = start("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://localhost:${PORT}`], {
+// HTTP/2 over TCP 7844 rather than the default QUIC (UDP): it gets through
+// campus and hotel networks that drop UDP, and it recovers from a Wi-Fi switch.
+const METRICS = `127.0.0.1:${PORT + 10}`;
+const tunnel = start("cloudflared", ["tunnel", "--no-autoupdate", "--protocol", "http2", "--metrics", METRICS, "--url", `http://localhost:${PORT}`], {
   stdio: ["ignore", "pipe", "pipe"],
 });
 tunnel.on("exit", (code) => fail(`the tunnel closed (exit ${code})`));
@@ -117,6 +120,32 @@ const publicUrl = await new Promise((resolve) => {
 });
 // A fresh quick-tunnel hostname takes a few seconds to resolve.
 await waitFor(`${publicUrl}/api/health`, 90, "the public URL");
+
+// --- watchdog ----------------------------------------------------------------
+// cloudflared keeps running when it loses Cloudflare (a sleep, a network
+// switch) and the link just stops answering. Say so loudly instead.
+let down = 0;
+setInterval(async () => {
+  let ready = false;
+  try {
+    const r = await fetch(`http://${METRICS}/ready`, { signal: AbortSignal.timeout(3000) });
+    ready = r.ok;
+  } catch {
+    /* metrics not answering counts as down */
+  }
+  if (ready) {
+    if (down >= 2) log("the tunnel is back. The link works again.");
+    down = 0;
+    return;
+  }
+  down += 1;
+  if (down === 2) {
+    console.error(
+      "\x1b[31m[demo] the tunnel lost its connection to Cloudflare, so the link isn't working.\n" +
+        "       It may come back on its own; if it doesn't within a minute, press Ctrl-C and run npm run demo again.\x1b[0m"
+    );
+  }
+}, 15_000).unref();
 
 // --- keep awake, share -------------------------------------------------------
 if (process.platform === "darwin") {

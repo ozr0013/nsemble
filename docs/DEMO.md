@@ -52,6 +52,9 @@ If port 4400 is taken: `DEMO_PORT=4500 npm run demo`. If you've just built:
 
 - **Link doesn't load:** the quick tunnel occasionally fails to come up. Ctrl-C
   and run `npm run demo -- --no-build` for a fresh link.
+- **Terminal says "the tunnel lost its connection":** this happens after a
+  laptop sleep or a Wi-Fi switch. Give it a minute; if it doesn't say it's back,
+  Ctrl-C and rerun. The link changes, so everyone re-adds Claude Code with it.
 - **Claude Code says the server failed / 401:** the token was mistyped or the
   link changed since it was added. Re-add with a fresh token:
   `claude mcp remove nsemble -s user`, then paste the new command.
