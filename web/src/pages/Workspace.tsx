@@ -101,28 +101,55 @@ export default function Workspace({ me }: { me: User }) {
       });
       return () => { alive = false; unsubscribe?.(); };
     }
-    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}&token=${encodeURIComponent(getToken() ?? "")}`);
-    wsRef.current = ws;
+    // The events socket reconnects whenever it drops for any reason other than
+    // lost access: a network blip, a laptop waking up, or a proxy cutting a quiet
+    // connection. Each (re)open gets a fresh replay, and the detail and proposals
+    // are reloaded, so anything announced while it was down still shows up.
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
 
-    ws.onmessage = (raw) => {
-      const msg = JSON.parse(raw.data as string);
-      if (msg.type === "replay") setEvents(msg.events);
-      else if (msg.type === "event") {
-        setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
-        const t = msg.event.type as string;
-        if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "member.left" || t === "plan.set" || t === "goal.set") void loadDetail();
-      } else if (msg.type === "proposals") void loadProposals();
-      else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
-      else if (msg.type === "presence") setPresence(msg.participants);
-      else if (msg.type === "workspace.deleted") leaveDeleted();
-    };
-    // 4403: this account lost access (deleted in another tab or device). A full
-    // reload re-checks the session and lands on sign-in.
-    ws.onclose = (e) => {
-      if (e.code === 4403) window.location.assign("/");
-    };
+    const connect = () => {
+      const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}&token=${encodeURIComponent(getToken() ?? "")}`);
+      wsRef.current = ws;
 
-    return () => ws.close();
+      ws.onopen = () => {
+        if (attempt > 0) {
+          void loadDetail();
+          void loadProposals();
+        }
+        attempt = 0;
+      };
+      ws.onmessage = (raw) => {
+        const msg = JSON.parse(raw.data as string);
+        if (msg.type === "replay") setEvents(msg.events);
+        else if (msg.type === "event") {
+          setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
+          const t = msg.event.type as string;
+          if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "member.left" || t === "plan.set" || t === "goal.set") void loadDetail();
+        } else if (msg.type === "proposals") void loadProposals();
+        else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
+        else if (msg.type === "presence") setPresence(msg.participants);
+        else if (msg.type === "workspace.deleted") leaveDeleted();
+      };
+      ws.onclose = (e) => {
+        if (stopped) return;
+        // 4403: this account lost access (deleted in another tab or device). A
+        // full reload re-checks the session and lands on sign-in.
+        if (e.code === 4403) return window.location.assign("/");
+        // 4404: the workspace is gone; the workspace.deleted message handles it.
+        if (e.code === 4404) return;
+        attempt += 1;
+        retry = setTimeout(connect, Math.min(1000 * 2 ** (attempt - 1), 10_000));
+      };
+    };
+    connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      wsRef.current?.close();
+    };
   }, [id, loadProposals, loadDetail, leaveDeleted]);
 
   useEffect(() => {

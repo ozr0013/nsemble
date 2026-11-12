@@ -20,6 +20,7 @@
     "dev:preview": "npm run dev:preview -w web",
     "build": "npm run build -w web && npm run build -w mcp",
     "start": "npm run start -w server",
+    "demo": "node scripts/demo.mjs",
     "smoke": "node scripts/smoke.mjs",
     "desktop": "npm run dev -w desktop",
     "desktop:preview": "node scripts/preview-desktop.mjs",

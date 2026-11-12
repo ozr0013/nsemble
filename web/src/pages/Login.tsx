@@ -74,7 +74,8 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
           <button className="btn-link" onClick={() => setMode(mode === "login" ? "register" : "login")}>
             {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
           </button>
-          <span className="font-mono text-[10.5px] text-app-faint">{isUIPreview ? "preview · use any sample email and password" : "demo · omar@wam.dev / password123"}</span>
+          {/* No seeded credentials here: this page may be served on a public URL. */}
+          {isUIPreview && <span className="font-mono text-[10.5px] text-app-faint">preview · use any sample email and password</span>}
         </div>
       </div>
     </div>

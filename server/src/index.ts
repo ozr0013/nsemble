@@ -13,9 +13,13 @@ import { workspacesRouter } from "./routes/workspaces.js";
 import { agentRouter } from "./routes/agent.js";
 import { attachRealtime } from "./lib/realtime.js";
 import { startSessionUpkeep } from "./lib/sessions.js";
+import { mcpHttpHandler } from "../../mcp/src/http-handler.js";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
+// Node binds every interface (dual-stack) by default, so a LAN client reaches
+// the server at http://<this machine's ip>:PORT. Set HOST to narrow that.
+const HOST = process.env.HOST;
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? "http://localhost:5173";
 
 // Several UIs may talk to one server (local Vite, the Vercel build, a LAN
@@ -31,13 +35,21 @@ app.use("/api/auth", authRouter);
 app.use("/api/workspaces", workspacesRouter);
 app.use("/api/agent", agentRouter);
 
+// MCP over Streamable HTTP at /mcp/<agent token>, so one public URL serves the
+// web app and every agent (`claude mcp add --transport http …`). The handler is
+// an agent client of this same server: it calls /api/agent over loopback with
+// the agent's own token, so scopes and the approval gate apply unchanged.
+const selfUrl = `http://${HOST && HOST !== "0.0.0.0" && HOST !== "::" ? HOST : "127.0.0.1"}:${PORT}`;
+const mcp = mcpHttpHandler(selfUrl);
+app.all(["/mcp", "/mcp/*"], (req, res) => void mcp(req, res, req.method === "POST" ? req.body : undefined));
+
 // Serve the built frontend when it exists, so `npm run build && npm start`
 // gives a single-process deployment.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDist = path.resolve(here, "../../web/dist");
 if (fs.existsSync(webDist)) {
   app.use(express.static(webDist));
-  app.get(/^(?!\/api|\/ws).*/, (_req, res) => res.sendFile(path.join(webDist, "index.html")));
+  app.get(/^(?!\/api|\/ws|\/mcp).*/, (_req, res) => res.sendFile(path.join(webDist, "index.html")));
 }
 
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -49,9 +61,6 @@ const server = http.createServer(app);
 attachRealtime(server);
 await startSessionUpkeep();
 
-// Node binds every interface (dual-stack) by default, so a LAN client reaches
-// the server at http://<this machine's ip>:PORT. Set HOST to narrow that.
-const HOST = process.env.HOST;
 const onListening = () => {
   console.log(`[wam] api + ws listening on http://${HOST ?? "localhost"}:${PORT}`);
   if (!fs.existsSync(webDist)) console.log(`[wam] frontend dev server expected at ${WEB_ORIGIN}`);

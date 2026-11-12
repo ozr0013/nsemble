@@ -27,6 +27,7 @@ export default defineConfig(({ mode }) => {
       proxy: preview ? undefined : {
         "/api": { target: apiTarget, changeOrigin: true },
         "/ws": { target: wsTarget, ws: true },
+        "/mcp": { target: apiTarget, changeOrigin: true },
       },
     },
   };

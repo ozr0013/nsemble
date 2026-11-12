@@ -17,6 +17,7 @@ npm run dev                 # server :4000 (tsx watch) + web :5173 (Vite, proxie
 npm run dev:preview         # UI only on :5174 with sample data from web/src/lib/preview.ts; no DB or server
 npm run desktop:preview     # the same preview inside Electron, with its own profile
 npm run build && npm start  # single process: server also serves web/dist on :4000
+npm run demo                # build + server on :4400 + public Cloudflare quick tunnel (needs cloudflared); see docs/DEMO.md
 npm run coordinator         # resident coordinator agent (needs WAM_AGENT_TOKEN, see coordinator/README.md)
 npm run typecheck -w <server|web|mcp|coordinator|desktop>   # no root typecheck script
 ```
@@ -47,7 +48,7 @@ Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN de
 | --- | --- |
 | `server/` | Express API, WebSockets, Yjs rooms, event log, Postgres via Drizzle (`node-postgres`). The only process that touches the DB. |
 | `web/` | Vite + React + Tailwind client. `pages/Workspace.tsx` is the main screen; its sections live in the `?view=` query (`lib/workspace-navigation.ts`). `lib/preview.ts` fakes the API for `dev:preview`. |
-| `mcp/` | The "bring your own agent" bridge. `tools.ts` defines the six `wam_*` tools; `index.ts` serves them over stdio and `http.ts` over Streamable HTTP (`/mcp/<token>`). |
+| `mcp/` | The "bring your own agent" bridge. `tools.ts` defines the six `wam_*` tools; `index.ts` serves them over stdio; `http-handler.ts` serves them over Streamable HTTP (`/mcp/<token>`), mounted by the server itself and by the standalone `http.ts`. Either way it is an agent client of `/api/agent`. |
 | `coordinator/` | Long-running "master agent" that polls the event log and proposes plans. Engines: `api` (in-process MCP + `desktop/src/llm.ts`) or `claude-code` (`claude -p` with the stdio bridge). |
 | `desktop/` | Electron shell around the web app: tray approvals, notifications, agent console. `llm.ts` is the multi-provider model client (OpenAI, xAI, Anthropic, Ollama); `codex.ts` runs the Codex CLI as a child process and `chatgpt-auth.ts` verifies the ChatGPT sign-in for it; `mcp-entry.ts` bundles the MCP bridge into the installed app. |
 | `mac/` | Native SwiftUI Mac client (xcodegen `project.yml`). Talks to the same human and agent APIs as the web app. |
