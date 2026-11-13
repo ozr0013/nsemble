@@ -218,6 +218,8 @@ document changes become proposals for human approval. See the
 
 **No hidden LLM.** Ensemble itself never calls a model. Every agent action comes from a real assistant connected over MCP, which keeps attribution honest.
 
+**Why MCP.** Agents reach the workspace over MCP; A2A would be a later adapter on the same agent API, not a replacement. See [ADR 0001](docs/adr/0001-transport.md).
+
 ## Testing
 
 Point these at a throwaway database, since they create users and delete workspaces. Start the server, then run:
@@ -242,7 +244,7 @@ desktop/       Electron shell: tray approvals, notifications, agent console
 mac/           Native SwiftUI client
 coordinator/   Resident agent that keeps a workspace on one plan
 scripts/       smoke, CRDT, and MCP checks; desktop preview; Windows helpers
-docs/          Design document, threat model, and Windows server guide
+docs/          Design document, decision records (adr/), threat model, Windows server guide
 ```
 
 **Data model:** `users`, `workspaces`, `memberships`, `invites`, `agents`, `events`, `proposals`, `docs`, `sessions`, `activity`, in Postgres. Schema lives in `server/src/db/schema.ts` and is applied at boot. Deleting a workspace or an account goes through `server/src/lib/deletion.ts`; the privacy policy (`/privacy`) describes what is stored and what deletion removes.
