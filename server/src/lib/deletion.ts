@@ -74,6 +74,7 @@ const NAME_COPYING_TYPES: EventType[] = [
   "agent.attached",
   "agent.connected",
   "agent.trust_changed",
+  "agent.controlled",
   "message.posted",
 ];
 
@@ -105,7 +106,9 @@ function scrubbed(
     if (type === "agent.attached" || type === "agent.connected") swap("agentName", DELETED_AGENT);
   }
   // Events by others that name them or their agents.
-  if (type === "agent.trust_changed" && by.agentIds.has(String(next.agentId))) swap("agentName", DELETED_AGENT);
+  if ((type === "agent.trust_changed" || type === "agent.controlled") && by.agentIds.has(String(next.agentId))) {
+    swap("agentName", DELETED_AGENT);
+  }
   if (type === "message.posted" && by.agentIds.has(String(next.toAgentId))) swap("toAgentName", DELETED_AGENT);
   if (type === "member.left" && next.newOwnerId === by.userId) swap("newOwnerName", DELETED_USER);
   if ((type === "member.removed" || type === "member.role_changed") && next.userId === by.userId) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AgentInfo, type WamEvent } from "../lib/api";
+import { api, type AgentInfo, type ControlAction, type WamEvent } from "../lib/api";
 import { desktop } from "../lib/desktop";
 import Panel, { clock } from "./Panel";
 import { detail as describe } from "./Timeline";
@@ -31,7 +31,22 @@ export default function Agents({
   const [issuedFor, setIssuedFor] = useState<{ name: string; at: number } | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The agent being given a new task, and the task as typed.
+  const [redirecting, setRedirecting] = useState<string | null>(null);
+  const [instruction, setInstruction] = useState("");
+  const [controlError, setControlError] = useState<{ agentId: string; message: string } | null>(null);
   const [, tick] = useState(0);
+
+  async function control(agentId: string, action: ControlAction, text?: string) {
+    setControlError(null);
+    try {
+      await api.controlAgent(workspaceId, agentId, action, text);
+      if (action === "redirect") { setRedirecting(null); setInstruction(""); }
+      onChanged();
+    } catch (err) {
+      setControlError({ agentId, message: err instanceof Error ? err.message : String(err) });
+    }
+  }
 
   // "active now" ages out without a server event.
   useEffect(() => {
@@ -118,13 +133,16 @@ export default function Agents({
         {agents.map((a) => {
           const act = activity(a);
           const last = lastAction(a);
+          const held = a.control && a.control.state !== "running" ? a.control.state : null;
+          const mine = a.ownerId === meId;
           return (
             <li key={a.id} className="group rounded-lg px-1.5 py-1 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2">
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-app-accent shadow-[0_0_0_3px_rgba(255,107,71,.22)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />
                   <span className="truncate font-medium">{a.name}</span>
-                  {act === "live" && <span className="pill-live">active</span>}
+                  {act === "live" && !held && <span className="pill-live">active</span>}
+                  {held && <span className="pill-amber">{held === "paused" ? "paused" : "stopped"}</span>}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   {a.scopes.includes("write") && <span className="pill-amber">can write</span>}
@@ -146,6 +164,34 @@ export default function Agents({
               <p className="mt-0.5 truncate pl-3.5 font-mono text-[10.5px] text-app-faint">
                 {a.tokenPrefix && `${a.tokenPrefix}… · `}{last ? `${describe(last) || last.type} · ${clock(last.createdAt)}` : a.lastSeenAt ? `last call ${clock(a.lastSeenAt)}` : "token issued, never connected"}
               </p>
+              {/* Interrupting it mid-task. Anyone who can edit may stop it; starting it again or giving it a new task is its owner's call. */}
+              {!readOnly && (act !== "never" || held) && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-3.5 text-[11.5px]">
+                  {held ? (
+                    <>
+                      <span className="text-app-muted">{a.control!.acknowledged ? "It has seen this." : "It will see this on its next call."}</span>
+                      {(mine || isOwner) && <button className="btn-link" onClick={() => void control(a.id, "resume")}>resume</button>}
+                    </>
+                  ) : (
+                    <>
+                      <button className="btn-link" title="It stops at its next call and can't propose until resumed" onClick={() => void control(a.id, "pause")}>pause</button>
+                      <button className="btn-link" title="It drops its current task at its next call" onClick={() => void control(a.id, "cancel")}>stop</button>
+                      {a.control?.action === "redirect" && !a.control.acknowledged && <span className="text-app-muted">New task sent; it will see it on its next call.</span>}
+                    </>
+                  )}
+                  {mine && redirecting !== a.id && <button className="btn-link" onClick={() => { setRedirecting(a.id); setInstruction(""); }}>new task</button>}
+                </div>
+              )}
+              {redirecting === a.id && (
+                <form className="mt-1.5 space-y-1.5 pl-3.5" onSubmit={(e) => { e.preventDefault(); if (instruction.trim()) void control(a.id, "redirect", instruction.trim()); }}>
+                  <textarea className="field min-h-[2.4rem] text-[12px]" rows={2} autoFocus placeholder="What should it do instead? It drops its current task." value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+                  <div className="flex gap-2">
+                    <button className="btn-go py-1" disabled={!instruction.trim()}>Send new task</button>
+                    <button type="button" className="btn-link" onClick={() => setRedirecting(null)}>cancel</button>
+                  </div>
+                </form>
+              )}
+              {controlError?.agentId === a.id && <p role="alert" className="mt-1 pl-3.5 text-[12px] text-red-300">{controlError.message}</p>}
             </li>
           );
         })}

@@ -63,6 +63,20 @@ test('workspace attachment is scoped; conversations resume, stream, stop, and pe
   state = await service.snapshot('workspace-1'); assert.equal(state.threadId, thread);
   assert.equal(state.items.some((i) => i.kind === 'error' && i.body === 'Stopped.'), true);
   assert.equal(state.items.filter((i) => i.kind === 'done').length, 1);
+  // A teammate's pause, seen in a tool result, ends the run.
+  await service.run('workspace-1', 'pause-me', 'fixture-model');
+  await waitFor(() => events.at(-1).snapshot.items.some((i) => i.title === 'Run stopped' || i.title === 'Paused by a teammate') && events.at(-1).snapshot.running === false);
+  state = await service.snapshot('workspace-1');
+  assert.equal(state.items.some((i) => i.title === 'Paused by a teammate'), true);
+  // A redirect ends the run and starts the owner's instruction in the same conversation.
+  const finished = () => events.at(-1).snapshot.items.filter((i) => i.title === 'Done').length;
+  const before = finished();
+  await service.run('workspace-1', 'redirect-me', 'fixture-model');
+  await waitFor(() => finished() === before + 1 && events.at(-1).snapshot.running === false);
+  state = await service.snapshot('workspace-1');
+  assert.equal(state.threadId, thread);
+  assert.equal(state.items.some((i) => i.kind === 'user' && i.title === 'New task from you' && i.body === 'Summarize the plan'), true);
+  assert.equal(state.items.some((i) => i.title === 'Redirected'), true);
   service.close(); service = new CodexService(options);
   state = await service.snapshot('workspace-1'); assert.equal(state.threadId, thread); assert.equal(state.running, false);
   assert.equal(agents.length, 1);

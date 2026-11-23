@@ -11,6 +11,15 @@ export type AgentInfo = {
   /** The token's first few characters, e.g. `wam_ab12`. The token itself can't be read back. */
   tokenPrefix?: string;
   lastSeenAt: string | null;
+  /** What a member last told it to do mid-task, and whether it has seen that yet. */
+  control?: AgentControl;
+};
+export type ControlAction = "pause" | "resume" | "cancel" | "redirect";
+export type AgentControl = {
+  state: "running" | "paused" | "cancelled";
+  action: ControlAction;
+  instruction: string | null;
+  acknowledged: boolean;
 };
 export type Actor = { kind: "user" | "agent" | "system"; id: string; name: string };
 export type Invite = { id: string; role: string; tokenPrefix: string; expiresAt: string; createdAt: string };
@@ -201,4 +210,21 @@ export const api = {
     }),
   revokeAgent: (id: string, agentId: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}/agents/${agentId}`, { method: "DELETE" }),
+  /** Pause, cancel, resume or redirect an agent mid-task. It hears on its next call. */
+  controlAgent: (id: string, agentId: string, action: ControlAction, instruction?: string) =>
+    request<{ ok: true; state?: string }>(`/api/workspaces/${id}/agents/${agentId}/control`, {
+      method: "POST",
+      body: JSON.stringify(instruction ? { action, instruction } : { action }),
+    }),
+
+  /** The log after `since`, oldest first, up to 500 events a page. */
+  eventsSince: (id: string, since: number) =>
+    request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events?since=${since}`),
+  /** A recorded session up to `until`, optionally one actor's events (`kind:id`). Logged like an export. */
+  exportSession: (id: string, until?: number, actor?: string) => {
+    const query = new URLSearchParams();
+    if (until !== undefined) query.set("until", String(until));
+    if (actor) query.set("actor", actor);
+    return request<Record<string, unknown>>(`/api/workspaces/${id}/session-export?${query}`);
+  },
 };

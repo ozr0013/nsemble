@@ -26,6 +26,7 @@ import {
   requireOwner,
   requireUser,
 } from "../lib/auth.js";
+import { STATE_AFTER, isUnacknowledged, lastAction } from "../lib/control.js";
 import { deleteWorkspace } from "../lib/deletion.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
@@ -185,6 +186,10 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
       ownerId: agents.ownerId,
       scopes: agents.scopes,
       trust: agents.trust,
+      control: agents.control,
+      controlNote: agents.controlNote,
+      controlSeq: agents.controlSeq,
+      controlAckSeq: agents.controlAckSeq,
       tokenPrefix: agents.tokenPrefix,
       lastSeenAt: agents.lastSeenAt,
     })
@@ -204,6 +209,13 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
         ownerId: a.ownerId,
         scopes: a.scopes.split(","),
         trust: a.trust,
+        control: {
+          state: a.control,
+          action: lastAction(a),
+          instruction: a.controlNote,
+          // Whether the agent has made a call since, and so been told.
+          acknowledged: !isUnacknowledged(a),
+        },
         tokenPrefix: a.tokenPrefix,
         lastSeenAt: a.lastSeenAt,
       })),
@@ -275,7 +287,8 @@ workspacesRouter.post("/:workspaceId/doc", requireEditor, async (req, res) => {
   await appendEvent(
     workspaceId,
     "doc.updated",
-    { docKey: parsed.data.docKey, via: "human" },
+    // The action rides along so session replay can rebuild the doc from the log.
+    { docKey: parsed.data.docKey, via: "human", action: parsed.data },
     { userId: req.user!.id }
   );
   res.json({ ok: true, text });
@@ -389,6 +402,46 @@ workspacesRouter.get("/:workspaceId/export", requireMember, async (req, res) => 
   res.setHeader("Content-Disposition", `attachment; filename="nsemble-${slug}-${exportedAt.slice(0, 10)}.json"`);
   res.type("json").send(JSON.stringify(bundle, null, 2));
 });
+
+/**
+ * A recorded session from the replay view: the log from the start up to
+ * `until`, optionally only one actor's events. Members can read all of it
+ * already; like the full export, taking a copy is logged.
+ */
+workspacesRouter.get("/:workspaceId/session-export", requireMember, guarded(async (req, res) => {
+  const parsed = z
+    .object({
+      until: z.coerce.number().int().min(0).optional(),
+      actor: z.string().regex(/^(user|agent|system):[\w-]+$/, "actor is kind:id").optional(),
+    })
+    .safeParse(req.query);
+  if (!parsed.success) return void res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join("; ") });
+
+  const { workspaceId } = req.params;
+  const rows = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+  if (!rows[0]) return void res.status(404).json({ error: "no such workspace" });
+
+  const { until, actor } = parsed.data;
+  const log = (await allEvents(workspaceId)).filter(
+    (e) => (until === undefined || e.seq <= until) && (!actor || `${e.actor.kind}:${e.actor.id}` === actor)
+  );
+  const exportedAt = now();
+  await appendEvent(
+    workspaceId,
+    "workspace.exported",
+    { scope: "session", ...(until !== undefined ? { until } : {}), ...(actor ? { actor } : {}) },
+    { userId: req.user!.id }
+  );
+  res.json({
+    format: "nsemble.session",
+    version: 1,
+    exportedAt,
+    exportedBy: { id: req.user!.id, name: req.user!.name },
+    workspace: { id: workspaceId, name: rows[0].name },
+    filter: { until: until ?? null, actor: actor ?? null },
+    events: log,
+  });
+}));
 
 /* --------------------------------- invites -------------------------------- */
 
@@ -581,6 +634,69 @@ workspacesRouter.patch("/:workspaceId/agents/:agentId", requireEditor, guarded(a
     { userId: req.user!.id }
   );
   res.json({ ok: true });
+}));
+
+/**
+ * Interrupts or redirects a running agent (lib/control.ts). Stopping is always
+ * safe, so any member who can edit may pause or cancel any agent. Starting it
+ * again is its owner's call, or the workspace owner's. A redirect is an
+ * instruction, and an agent takes instructions only from the person who runs
+ * it, so only its owner may redirect it.
+ */
+workspacesRouter.post("/:workspaceId/agents/:agentId/control", requireEditor, guarded(async (req, res) => {
+  const parsed = z
+    .object({
+      action: z.enum(["pause", "resume", "cancel", "redirect"]),
+      instruction: z.string().trim().max(MAX_MESSAGE).optional(),
+    })
+    .refine((v) => v.action !== "redirect" || Boolean(v.instruction), "a redirect needs an instruction")
+    .safeParse(req.body);
+  if (!parsed.success) {
+    return void res.status(400).json({ error: parsed.error.issues.map((i) => i.message).join("; ") });
+  }
+  const { action } = parsed.data;
+  const instruction = action === "redirect" ? parsed.data.instruction! : null;
+
+  const { workspaceId, agentId } = req.params;
+  const rows = await db
+    .select({
+      name: agents.name,
+      ownerId: agents.ownerId,
+      workspaceId: agents.workspaceId,
+      revokedAt: agents.revokedAt,
+      control: agents.control,
+    })
+    .from(agents)
+    .where(eq(agents.id, agentId))
+    .limit(1);
+  const agent = rows[0];
+  if (!agent || agent.workspaceId !== workspaceId || agent.revokedAt) {
+    return void res.status(404).json({ error: "no such agent" });
+  }
+  const isAgentOwner = agent.ownerId === req.user!.id;
+  if (action === "redirect" && !isAgentOwner) {
+    return void res.status(403).json({ error: "only the agent's owner can give it a new task" });
+  }
+  if (action === "resume" && !isAgentOwner && (await isMember(req.user!.id, workspaceId))?.role !== "owner") {
+    return void res.status(403).json({ error: "only the agent's owner or the workspace owner can resume it" });
+  }
+  const state = STATE_AFTER[action];
+  // Nothing to tell it: resuming a running agent, or pausing a paused one.
+  if (action !== "redirect" && state === agent.control) return void res.json({ ok: true, unchanged: true });
+
+  const event = await appendEvent(
+    workspaceId,
+    "agent.controlled",
+    { agentId, agentName: agent.name, action, ...(instruction ? { instruction } : {}) },
+    { userId: req.user!.id }
+  );
+  // The directive is the event: its seq is what the agent acknowledges.
+  await db
+    .update(agents)
+    .set({ control: state, controlNote: instruction, controlSeq: event.seq })
+    .where(eq(agents.id, agentId));
+  publish({ type: "agents", workspaceId });
+  res.json({ ok: true, state, seq: event.seq });
 }));
 
 workspacesRouter.delete("/:workspaceId/agents/:agentId", requireMember, async (req, res) => {

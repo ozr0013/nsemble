@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { db, id as newId, now, agents, memberships, proposals, users, workspaces } from "../db/index.js";
 import { guarded, requireAgent, requireScope } from "../lib/auth.js";
+import { deliverControl, requireRunning } from "../lib/control.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, forAgents, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { mentionsIn, messagesFor, type Mention } from "../lib/mentions.js";
@@ -75,6 +76,8 @@ async function namedPassages(workspaceId: string, key: string) {
   }));
 }
 agentRouter.use(rateLimit(agentCalls, (req) => req.agent!.id));
+// After the rate limit, so a refused call doesn't count as the agent having seen a directive.
+agentRouter.use(deliverControl);
 const limitWrites = rateLimit(agentWrites, (req) => req.agent!.id);
 
 /** Compact orientation payload — deliberately small to stay context-cheap. */
@@ -151,7 +154,7 @@ const actionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("doc.replace"), docKey: z.string().default("notes"), content: z.string().max(MAX_PROPOSAL_CONTENT, "content is too long") }),
 ]);
 
-agentRouter.post("/proposals", requireScope("propose"), limitWrites, guarded(async (req, res) => {
+agentRouter.post("/proposals", requireScope("propose"), requireRunning, limitWrites, guarded(async (req, res) => {
   const parsed = z
     .object({
       title: z.string().min(1).max(MAX_TITLE, "title is too long"),
@@ -237,7 +240,7 @@ agentRouter.get("/proposals", requireScope("read"), async (req, res) => {
 });
 
 /** Direct write, only for an agent a member explicitly granted the write scope. */
-agentRouter.post("/doc", requireScope("write"), limitWrites, async (req, res) => {
+agentRouter.post("/doc", requireScope("write"), requireRunning, limitWrites, async (req, res) => {
   const parsed = actionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "invalid action" });
   if (!(await fitsInDoc(req.agent!.workspaceId, parsed.data as DocAction))) {
@@ -248,7 +251,8 @@ agentRouter.post("/doc", requireScope("write"), limitWrites, async (req, res) =>
   await appendEvent(
     req.agent!.workspaceId,
     "doc.updated",
-    { docKey: parsed.data.docKey, via: "direct-write" },
+    // The action rides along so session replay can rebuild the doc from the log.
+    { docKey: parsed.data.docKey, via: "direct-write", action: parsed.data },
     { agentId: req.agent!.id, userId: req.agent!.ownerId }
   );
   res.json({ ok: true, text });

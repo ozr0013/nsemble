@@ -45,6 +45,11 @@ export type SessionAgent = {
   workspaceId: string;
   scopes: string[];
   trust: string;
+  /** Set by members mid-task; see lib/control.ts. */
+  control: "running" | "paused" | "cancelled";
+  controlNote: string | null;
+  controlSeq: number | null;
+  controlAckSeq: number | null;
 };
 
 declare global {
@@ -178,6 +183,10 @@ export async function agentFromToken(token: string): Promise<SessionAgent | null
     workspaceId: agent.workspaceId,
     scopes: agent.scopes.split(",").map((s) => s.trim()).filter(Boolean),
     trust: agent.trust,
+    control: agent.control === "paused" || agent.control === "cancelled" ? agent.control : "running",
+    controlNote: agent.controlNote,
+    controlSeq: agent.controlSeq,
+    controlAckSeq: agent.controlAckSeq,
   };
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Participant, WamEvent } from "../lib/api";
 import Panel, { clock } from "./Panel";
 
-const LABELS: Record<string, string> = {
+export const LABELS: Record<string, string> = {
   "session.created": "opened the workspace",
   "member.joined": "joined",
   "member.left": "left",
@@ -18,6 +18,8 @@ const LABELS: Record<string, string> = {
   "proposal.auto_approved": "had this auto-approved",
   "proposal.rejected": "rejected",
   "agent.trust_changed": "changed an agent's trust",
+  "agent.controlled": "directed an agent",
+  "agent.acknowledged": "acknowledged",
   "doc.updated": "wrote to the doc",
   "workspace.exported": "downloaded a copy of the workspace",
 };
@@ -28,8 +30,12 @@ const TONE: Record<string, string> = {
   "proposal.auto_approved": "text-app-accent",
   "proposal.rejected": "text-red-400",
   "agent.connected": "text-app-accent",
+  "agent.controlled": "text-amber-300",
   "doc.updated": "text-app-text underline decoration-app-accent decoration-2 underline-offset-2",
 };
+
+const CONTROL_VERBS: Record<string, string> = { pause: "Paused", resume: "Resumed", cancel: "Stopped", redirect: "Gave a new task to" };
+const CONTROL_NOUNS: Record<string, string> = { pause: "pause", resume: "resume", cancel: "stop", redirect: "new task" };
 
 export function detail(e: WamEvent) {
   const p = e.payload as Record<string, string>;
@@ -39,6 +45,11 @@ export function detail(e: WamEvent) {
   if (e.type === "agent.attached") return p.agentName;
   if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.auto_approved" || e.type === "proposal.rejected") return p.title;
   if (e.type === "agent.trust_changed") return `${p.agentName}: ${p.trust === "gated" ? "every change needs review" : "appends are auto-approved"}`;
+  if (e.type === "agent.controlled") {
+    const what = CONTROL_VERBS[p.action] ?? p.action;
+    return p.instruction ? `${what} ${p.agentName}: ${p.instruction}` : `${what} ${p.agentName}`;
+  }
+  if (e.type === "agent.acknowledged") return `the ${CONTROL_NOUNS[p.action] ?? "directive"}`;
   if (e.type === "doc.updated") return p.docKey ?? "notes";
   if (e.type === "session.created") return p.name;
   if (e.type === "member.removed") return p.name;

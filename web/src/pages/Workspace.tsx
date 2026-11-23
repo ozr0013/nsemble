@@ -22,6 +22,7 @@ import MasterAgent from "../components/MasterAgent";
 import AgentChannel from "../components/AgentChannel";
 import Members from "../components/Members";
 import Onboarding from "../components/Onboarding";
+import { ReplayControls, ReplayDocument, useReplay } from "../components/Replay";
 import { isUIPreview } from "../lib/preview-mode";
 import { WorkspaceLocation, workspaceSection, workspaceSections, type WorkspaceSection } from "../lib/workspace-navigation";
 import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
@@ -52,6 +53,7 @@ export default function Workspace({ me }: { me: User }) {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
+  const replay = useReplay(id, tab === "replay");
   // Re-render every 15s so the "agents active" pill ages out without new events.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -111,7 +113,7 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "event") {
         setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
         const t = msg.event.type as string;
-        if (t === "agent.attached" || t === "agent.connected" || t === "agent.trust_changed" || t === "member.joined" || t === "member.left" || t === "member.removed" || t === "member.role_changed" || t === "plan.set" || t === "goal.set") void loadDetail();
+        if (t === "agent.attached" || t === "agent.connected" || t === "agent.trust_changed" || t === "agent.controlled" || t === "agent.acknowledged" ||t === "member.joined" || t === "member.left" || t === "member.removed" || t === "member.role_changed" || t === "plan.set" || t === "goal.set") void loadDetail();
       } else if (msg.type === "proposals") void loadProposals();
       else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
       else if (msg.type === "presence") setPresence(msg.participants);
@@ -223,7 +225,9 @@ export default function Workspace({ me }: { me: User }) {
 
       {/* the board */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-        <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} />
+        {/* The live doc stays mounted under the replay, so leaving it doesn't reconnect. */}
+        {tab === "replay" && <ReplayDocument replay={replay} onExit={() => setTab("chat")} />}
+        <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} className={tab === "replay" ? "hidden" : ""} />
 
         <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
           {!readOnly && (
@@ -251,6 +255,7 @@ export default function Workspace({ me }: { me: User }) {
             </div>
             <FlatPanels.Provider value={true}>
               {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" />}
+              {tab === "replay" && <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />}
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   {!readOnly && <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}

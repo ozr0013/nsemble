@@ -17,10 +17,17 @@ export async function agentCall(binding: Binding, path: string, init: RequestIni
       ...(init.headers ?? {}),
     },
   });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? `nsemble returned ${res.status}`);
-  return body as Record<string, unknown>;
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  // A call refused because a member stopped the agent still has to reach the
+  // model with its `control` field, or the model only sees an error and retries.
+  if (!res.ok && !body.control) throw new Error((body.error as string | undefined) ?? `nsemble returned ${res.status}`);
+  return body;
 }
+
+/** Said once, in the tool the agent is told to call first. */
+const CONTROL_NOTE =
+  " Any response may carry a `control` field: a member has paused, cancelled or redirected you. " +
+  "It overrides your current task; follow its message before doing anything else.";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -34,7 +41,8 @@ export function createServer(binding: Binding): McpServer {
     "wam_context",
     "Orient yourself in the shared nsemble workspace: the goal, the plan, who else is here, " +
       "how many proposals are waiting, messages addressed to you (mentionsOfYou), and the last " +
-      "25 events. Call this first.",
+      "25 events. Call this first." +
+      CONTROL_NOTE,
     {},
     async () => text(await call("/context"))
   );

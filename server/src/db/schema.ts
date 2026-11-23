@@ -54,6 +54,20 @@ export const agents = pgTable("agents", {
   scopes: text("scopes").notNull().default("read,propose"),
   /** How much of its work needs a person: gated (all of it) | auto-append (replacements only). */
   trust: text("trust").notNull().default("gated"),
+  /**
+   * What a member last told this agent to do mid-task: running | paused |
+   * cancelled. Paused and cancelled agents can read but not change anything.
+   */
+  control: text("control").notNull().default("running"),
+  /** A redirect's new instruction, delivered with the directive. */
+  controlNote: text("control_note"),
+  /**
+   * The log seq of the latest directive, and of the one the agent has been
+   * shown. A directive rides along on the agent's next call until it is
+   * acknowledged, and the acknowledgment is logged.
+   */
+  controlSeq: integer("control_seq"),
+  controlAckSeq: integer("control_ack_seq"),
   lastSeenAt: text("last_seen_at"),
   revokedAt: text("revoked_at"),
   createdAt: text("created_at").notNull(),
@@ -214,6 +228,10 @@ CREATE TABLE IF NOT EXISTS agents (
   workspace_id TEXT NOT NULL,
   scopes TEXT NOT NULL DEFAULT 'read,propose',
   trust TEXT NOT NULL DEFAULT 'gated',
+  control TEXT NOT NULL DEFAULT 'running',
+  control_note TEXT,
+  control_seq INTEGER,
+  control_ack_seq INTEGER,
   last_seen_at TEXT,
   revoked_at TEXT,
   created_at TEXT NOT NULL
@@ -223,6 +241,10 @@ CREATE TABLE IF NOT EXISTS agents (
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_hash TEXT;
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_prefix TEXT NOT NULL DEFAULT '';
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS trust TEXT NOT NULL DEFAULT 'gated';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control TEXT NOT NULL DEFAULT 'running';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_note TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_seq INTEGER;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_ack_seq INTEGER;
 DO $$
 BEGIN
   IF EXISTS (

@@ -41,7 +41,7 @@ example.proposals.push({
   status: "pending", createdAt: now(), decidedAt: null, decidedBy: null,
   agent: { id: sampleAgent.id, name: sampleAgent.name, owner: { id: previewUser.id, name: previewUser.name } },
 });
-addEvent(example, "proposal.created", { title: example.proposals[0].title }, { kind: "agent", id: sampleAgent.id, name: sampleAgent.name });
+addEvent(example, "proposal.created", { proposalId: example.proposals[0].id, title: example.proposals[0].title, action: example.proposals[0].action }, { kind: "agent", id: sampleAgent.id, name: sampleAgent.name });
 
 function roomFor(id: string) {
   const room = rooms.get(id);
@@ -82,7 +82,9 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
   } else if (path === "/api/workspaces/join") {
     result = { ok: true, workspaceId: [...rooms.keys()][0] };
   } else {
-    const [, id, resource, itemId, decision] = path.match(/^\/api\/workspaces\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/) ?? [];
+    const [route, search = ""] = path.split("?");
+    const query = new URLSearchParams(search);
+    const [, id, resource, itemId, decision] = route.match(/^\/api\/workspaces\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/) ?? [];
     const room = roomFor(id);
     if (!resource) {
       if (method === "PATCH") {
@@ -90,7 +92,13 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
         if (typeof body.plan === "string") { room.detail.plan = body.plan; addEvent(room, "plan.set", { plan: body.plan }); }
       }
       result = { workspace: room.detail, doc: room.doc };
-    } else if (resource === "events") result = { events: room.events };
+    } else if (resource === "events") result = { events: room.events.filter((e) => e.seq > Number(query.get("since") ?? -1)) };
+    else if (resource === "session-export") {
+      const until = query.get("until");
+      const actor = query.get("actor");
+      const events = room.events.filter((e) => (until === null || e.seq <= Number(until)) && (!actor || `${e.actor.kind}:${e.actor.id}` === actor));
+      result = { format: "nsemble.session", version: 1, exportedAt: now(), workspace: { id: room.detail.id, name: room.detail.name }, filter: { until, actor }, events };
+    }
     else if (resource === "messages" && method === "POST") result = { event: addEvent(room, "message.posted", body) };
     else if (resource === "invites" && method === "GET") result = { invites: [] };
     else if (resource === "invites" && method === "POST") {
@@ -111,6 +119,13 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
     } else if (resource === "agents" && method === "DELETE") {
       room.detail.agents = room.detail.agents.filter((agent) => agent.id !== itemId);
       result = { ok: true };
+    } else if (resource === "agents" && method === "POST" && decision === "control") {
+      const state = body.action === "pause" ? "paused" : body.action === "cancel" ? "cancelled" : "running";
+      const agent = room.detail.agents.find((item) => item.id === itemId);
+      if (!agent) throw new Error("No such preview agent.");
+      agent.control = { state, action: body.action, instruction: body.instruction ?? null, acknowledged: false };
+      addEvent(room, "agent.controlled", { agentId: agent.id, agentName: agent.name, action: body.action, ...(body.instruction ? { instruction: body.instruction } : {}) });
+      result = { ok: true, state };
     } else if (resource === "agents" && method === "PATCH") {
       room.detail.agents = room.detail.agents.map((agent) => agent.id === itemId ? { ...agent, trust: body.trust } : agent);
       result = { ok: true };
@@ -123,7 +138,7 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
         proposal.decidedAt = now();
         proposal.decidedBy = { id: previewUser.id, name: previewUser.name };
         if (status === "approved") room.doc = proposal.action.kind === "doc.replace" ? proposal.action.content : room.doc + proposal.action.content;
-        addEvent(room, `proposal.${status}`, { title: proposal.title });
+        addEvent(room, `proposal.${status}`, { proposalId: proposal.id, title: proposal.title });
       }
       result = { results: decided.map((proposal) => ({ id: proposal.id, ok: true })) };
     }
@@ -134,7 +149,7 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
       proposal.decidedAt = now();
       proposal.decidedBy = { id: previewUser.id, name: previewUser.name };
       if (decision === "approve") room.doc = proposal.action.kind === "doc.replace" ? proposal.action.content : room.doc + proposal.action.content;
-      addEvent(room, `proposal.${proposal.status}`, { title: proposal.title });
+      addEvent(room, `proposal.${proposal.status}`, { proposalId: proposal.id, title: proposal.title });
       result = { ok: true };
     } else throw new Error(`Unsupported preview action: ${method} ${path}`);
   }
