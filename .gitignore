@@ -16,3 +16,6 @@ mac/nsemble.xcodeproj/xcuserdata/
 desktop/dist/
 desktop/release/
 coordinator/.state/
+
+# npm run check: server log from the e2e stage
+.check/

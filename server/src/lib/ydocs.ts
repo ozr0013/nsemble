@@ -33,11 +33,30 @@ async function findDoc(workspaceId: string, key: string) {
   return rows[0] ?? null;
 }
 
-export async function getRoom(workspaceId: string, key = "notes"): Promise<Room> {
+/** Rooms still loading from the database, so concurrent callers share one load. */
+const loading = new Map<string, Promise<Room>>();
+
+/**
+ * The live room for a doc, loaded from the database on first use. Anyone who
+ * asks while it is loading waits for that same load. Without this, two people
+ * opening a cold doc at the same moment each got their own Y.Doc, and the
+ * edits made in the one that lost the race to `rooms` were silently dropped
+ * (scripts/crdt-check.mjs checks the server's copy for exactly this).
+ */
+export function getRoom(workspaceId: string, key = "notes"): Promise<Room> {
   const rid = roomId(workspaceId, key);
   const existing = rooms.get(rid);
-  if (existing) return existing;
+  if (existing) return Promise.resolve(existing);
 
+  let pending = loading.get(rid);
+  if (!pending) {
+    pending = loadRoom(workspaceId, key, rid).finally(() => loading.delete(rid));
+    loading.set(rid, pending);
+  }
+  return pending;
+}
+
+async function loadRoom(workspaceId: string, key: string, rid: string): Promise<Room> {
   const doc = new Y.Doc();
   const record = await findDoc(workspaceId, key);
 

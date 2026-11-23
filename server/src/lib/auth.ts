@@ -1,17 +1,16 @@
 import type { NextFunction, Request, Response } from "express";
 import { and, eq } from "drizzle-orm";
-import jwt from "jsonwebtoken";
-import bcrypt from "bcryptjs";
 
 import { db, now, agents, memberships, users } from "../db/index.js";
+import { readToken, type SessionUser } from "./tokens.js";
 import { appendEvent } from "./events.js";
 import { publish } from "./bus.js";
 import { AGENT_IDLE_MS, touchAgentSession } from "./sessions.js";
 
-const SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
 export const COOKIE = "wam_session";
 
-export type SessionUser = { id: string; email: string; name: string };
+// Token and password helpers live in tokens.ts (database-free, unit tested).
+export { hashPassword, readToken, signToken, verifyPassword, type SessionUser } from "./tokens.js";
 export type SessionAgent = {
   id: string;
   name: string;
@@ -27,23 +26,6 @@ declare global {
       user?: SessionUser;
       agent?: SessionAgent;
     }
-  }
-}
-
-export const hashPassword = (plain: string) => bcrypt.hash(plain, 10);
-export const verifyPassword = (plain: string, hash: string) => bcrypt.compare(plain, hash);
-
-export function signToken(user: SessionUser) {
-  return jwt.sign({ sub: user.id, email: user.email, name: user.name }, SECRET, { expiresIn: "30d" });
-}
-
-export function readToken(token: string): SessionUser | null {
-  try {
-    const p = jwt.verify(token, SECRET) as jwt.JwtPayload;
-    if (!p.sub) return null;
-    return { id: String(p.sub), email: String(p.email), name: String(p.name) };
-  } catch {
-    return null;
   }
 }
 

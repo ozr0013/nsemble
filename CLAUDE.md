@@ -18,17 +18,24 @@ npm run dev:preview         # UI only on :5174 with sample data from web/src/lib
 npm run desktop:preview     # the same preview inside Electron, with its own profile
 npm run build && npm start  # single process: server also serves web/dist on :4000
 npm run coordinator         # resident coordinator agent (needs WAM_AGENT_TOKEN, see coordinator/README.md)
-npm run typecheck -w <server|web|mcp|coordinator|desktop>   # no root typecheck script
 ```
 
-The server tests are end-to-end scripts against a running server. Point them at a throwaway database: the smoke test registers users and deletes workspaces and an account.
+Checks. `npm run check` (`scripts/check.mjs`) runs everything CI runs, in the same stages, so run it before pushing. It needs no database setup.
 
 ```bash
-npm run smoke                                                       # 57 checks: API, approval gate, export, deletion
-node scripts/crdt-check.mjs <userToken> <workspaceId> <agentToken>  # concurrent Yjs editing + persistence
-node scripts/mcp-check.mjs <agentToken>                             # MCP bridge end to end
-npm test -w desktop                                                 # node:test unit tests for the Codex and ChatGPT sign-in code
+npm run check                          # hygiene, typecheck, unit, build, e2e (about a minute)
+npm run check -- --only unit,e2e       # some stages
+npm run typecheck                      # every workspace (or -w <server|web|mcp|coordinator|desktop>)
+npm test                               # every workspace's unit tests (or -w <name>)
 ```
+
+- **hygiene:** no merge-conflict markers, `wam_` agent tokens or private keys in tracked or new files.
+- **unit:** `node:test` through `tsx`, in `*.test.ts` files next to the code (`desktop/tests/*.test.cjs` for desktop, which needs `npm run build -w desktop` first; its `npm test` does that).
+- **e2e:** starts the server on a throwaway Postgres and runs `scripts/smoke.mjs` (57 checks: API, approval gate, export, deletion), `crdt-check.mjs` (concurrent Yjs editing, the server's own copy, persistence), `mcp-check.mjs` (the stdio bridge) and `deletion-check.mjs` (database-level: nothing of a deleted account is left in any text column). The database is `CHECK_DATABASE_URL` if set (CI sets it), otherwise an embedded Postgres 17 (the `embedded-postgres` dev dependency) in a temp folder, deleted afterwards. It never reads `DATABASE_URL`, which may be a real database: these checks register users and delete workspaces and an account. The server's log is `.check/server.log`.
+
+The e2e scripts also run on their own against a running server (`WAM_URL`, default `http://localhost:4000`): `npm run smoke`, `node scripts/crdt-check.mjs <userToken> <workspaceId> <agentToken>`, `node scripts/mcp-check.mjs <agentToken>`, and `deletion-check.mjs` (also needs `DATABASE_URL` and the server's `JWT_SECRET`). Point them at a throwaway database.
+
+CI (`.gitlab-ci.yml`) runs the same stages as jobs on merge requests and branch pushes, with a `postgres:17-alpine` service for e2e. There is no deploy (CD) stage yet; it comes with the AWS work.
 
 The Go CLI (`cli/`, its own module, Go 1.21+) is outside the npm workspaces, and lives on the `cli-test` branch until it is merged into main. Run its commands from `cli/`:
 
@@ -52,7 +59,8 @@ Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN de
 | `desktop/` | Electron shell around the web app: tray approvals, notifications, agent console. `llm.ts` is the multi-provider model client (OpenAI, xAI, Anthropic, Ollama); `codex.ts` runs the Codex CLI as a child process and `chatgpt-auth.ts` verifies the ChatGPT sign-in for it; `mcp-entry.ts` bundles the MCP bridge into the installed app. |
 | `mac/` | Native SwiftUI Mac client (xcodegen `project.yml`). Talks to the same human and agent APIs as the web app. |
 | `cli/` | (`cli-test` branch) Go + Cobra + Bubble Tea terminal client in the style of Claude Code: connect to a session, set up an agent, send prompts. A UI frontend over a placeholder API for now. See `cli/README.md`. |
-| `scripts/` | Smoke, CRDT, and MCP check scripts; desktop preview launcher; Windows helpers. |
+| `scripts/` | `check.mjs` (every check, as CI runs them); the smoke, CRDT, MCP and deletion check scripts; desktop preview launcher; Windows helpers. |
+| `.gitlab-ci.yml` | CI: the `check.mjs` stages as jobs, with a Postgres service for e2e. |
 | `docs/` | Design document (LaTeX) and `WINDOWS_SERVER.md`. |
 
 ## Architecture
@@ -70,12 +78,12 @@ Privacy (`server/src/lib/deletion.ts`, `web/src/pages/Legal.tsx`): owners can de
 
 ## Invariants
 
-These are the product. Don't break them, and check `npm run smoke` after touching auth, proposals, events, or deletion.
+These are the product. Don't break them, and run `npm run check` after touching auth, proposals, events, docs, or deletion.
 
 1. **Approval gate.** Agents with the default `read,propose` scopes cannot change shared state. `POST /api/agent/proposals` only queues. The doc changes only in `decide()` (`routes/workspaces.ts`) when a member approves, or through `POST /api/agent/doc` for an agent explicitly granted `write`.
 2. **Gapless event log.** Every meaningful action calls `appendEvent()` (`lib/events.ts`), which allocates `seq` in a transaction holding a per-workspace advisory lock (`pg_advisory_xact_lock(hashtext(workspaceId))`). Never insert into `events` directly. The one sanctioned write to an existing event is the redaction in `lib/deletion.ts`: deleting an account rewrites the names copied into payloads, in place. Rows are never removed from a living workspace, so the log stays gapless.
 3. **Attribution.** Agent actions record both `agentId` and the owning `userId`. A human decision on an agent's proposal records both the decider and the proposing agent. After an account is deleted its ids stay on its events, pointing at nothing, and render as "Deleted user" / "Deleted agent". Never give `events.actor_*` a cascading foreign key: that would delete teammates' history.
-4. **One write path for docs.** All doc mutations go through `applyAction()` (`lib/ydocs.ts`) on the shared server-side `Y.Doc`, so connected clients watch the change arrive. Don't write `docs.text` directly.
+4. **One write path for docs.** All doc mutations go through `applyAction()` (`lib/ydocs.ts`) on the shared server-side `Y.Doc`, so connected clients watch the change arrive. Don't write `docs.text` directly. Get a doc's room only through `getRoom()`, which makes callers that arrive while a doc is loading share that one load: two `Y.Doc`s for one doc means one of them's edits are silently lost (`crdt-check.mjs` checks the server's copy).
 5. **No hidden LLM in the server.** The server never calls a model. Model calls live in agent clients (desktop main process, coordinator), and those clients use only the agent API.
 
 ## Conventions
@@ -85,12 +93,13 @@ These are the product. Don't break them, and check `npm run smoke` after touchin
 - IDs are `randomUUID()` (`db/index.ts` `id`), timestamps are ISO strings (`now`), kept as text so every client parses the same strings.
 - The schema is applied with `CREATE TABLE IF NOT EXISTS`, which won't alter an existing table: a new column on an existing table also needs `ALTER TABLE … ADD COLUMN IF NOT EXISTS …` in `DDL`.
 - New event types must be added to the `EventType` union in `lib/events.ts`, and to `LABELS` in `web/src/components/Timeline.tsx`.
-- **Deletion.** All data removal goes through `lib/deletion.ts`. The schema has no foreign keys, so nothing cascades: a new table with a `workspace_id` column must be added to `WORKSPACE_TABLES`, or its rows outlive the workspace. A new event type that copies a person's or agent's name into its payload must be added to `NAME_COPYING_TYPES` with a rule in `scrubbed()`, or account deletion leaves the name behind.
+- **Deletion.** All data removal goes through `lib/deletion.ts`. The schema has no foreign keys, so nothing cascades: a new table with a `workspace_id` column must be added to `WORKSPACE_TABLES`, or its rows outlive the workspace. A new event type that copies a person's or agent's name into its payload must be added to `NAME_COPYING_TYPES` with a rule in `scrubbed()` (both in `lib/anonymize.ts`, with tests in `anonymize.test.ts`), or account deletion leaves the name behind.
+- **Testable code stays off the database.** Importing `db/index.ts` connects to Postgres, so pure logic lives in modules that don't import it, and can be unit tested: `lib/anonymize.ts` (deleted-account rules), `lib/tokens.ts` (JWT and password hashing, re-exported by `auth.ts`), `lib/bus.ts`. Keep new pure logic the same way.
 - **Personal data.** Anything new that stores data about a person must be cleared by `deleteAccount()` and described in the privacy policy (`web/src/pages/Legal.tsx`). The policy states facts about the code; when the code changes, change the policy, and keep its `BACKUP_RETENTION_DAYS` / `HOSTING` constants true for the deployment.
 - **Secrets stay out of responses.** Queries that feed an API response or the export name their columns instead of `select()`, so agent tokens and password hashes can't ride along when a table grows.
 - `requireUser` looks the user up on every request, so a deleted account's still-valid JWT gets a 401.
 - Comments explain *why* (see the existing doc comments); match that density.
-- Agent tools are defined in three places that must stay in sync: `mcp/src/tools.ts` (canonical), `web/src/lib/agent.ts` (desktop console, hand-written JSON schemas), and the allowlist in `coordinator/src/brain.ts`. The provider table is duplicated between `desktop/src/llm.ts` and `web/src/lib/agent.ts`.
+- Agent tools are defined in three places that must stay in sync: `mcp/src/tools.ts` (canonical), `web/src/lib/agent-tools.ts` (desktop console, hand-written JSON schemas, re-exported by `agent.ts`), and `COORDINATOR_TOOLS` in `coordinator/src/brain.ts`. The provider table is duplicated between `desktop/src/llm.ts` and `web/src/lib/agent-tools.ts`. `coordinator/src/contracts.test.ts` fails when a copy drifts (tool names, argument names, required arguments, `wam_propose` kinds, providers).
 - The coordinator imports other workspaces by relative source path (`../../mcp/src/tools.js`, `../../desktop/src/llm.js`) rather than through package names.
 
 ## CLI (`cli/`, on the `cli-test` branch)

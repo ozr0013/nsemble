@@ -37,6 +37,20 @@ const CLAUDE_TIMEOUT_MS = 5 * 60 * 1000;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mcpEntry = path.resolve(here, "../../mcp/src/index.ts");
 
+/**
+ * The tools the claude-code engine may call: exactly the nsemble MCP tools,
+ * nothing on the machine it runs on. contracts.test.ts checks this matches
+ * mcp/src/tools.ts.
+ */
+export const COORDINATOR_TOOLS = [
+  "wam_context",
+  "wam_read_doc",
+  "wam_read_events",
+  "wam_post_message",
+  "wam_propose",
+  "wam_list_proposals",
+] as const;
+
 export async function createBrain(cfg: BrainConfig, binding: Binding): Promise<Brain> {
   return cfg.engine === "api" ? apiBrain(cfg, binding) : claudeCodeBrain(cfg, binding);
 }
@@ -103,9 +117,7 @@ async function claudeCodeBrain(cfg: Extract<BrainConfig, { engine: "claude-code"
   const configPath = path.join(cfg.stateDir, "claude-mcp.json");
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
 
-  const allowed = ["wam_context", "wam_read_doc", "wam_read_events", "wam_post_message", "wam_propose", "wam_list_proposals"]
-    .map((t) => `mcp__nsemble__${t}`)
-    .join(",");
+  const allowed = COORDINATOR_TOOLS.map((t) => `mcp__nsemble__${t}`).join(",");
 
   return {
     describe: `Claude Code${cfg.model ? ` ${cfg.model}` : ""}`,

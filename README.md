@@ -195,7 +195,24 @@ document changes become proposals for human approval. See the
 
 ## Testing
 
-Start the server, then run:
+One command runs everything CI runs. It needs no database setup: it starts a throwaway Postgres, uses it, and deletes it.
+
+```bash
+npm run check                       # about a minute
+npm run check -- --only unit        # or just some stages: hygiene, typecheck, unit, build, e2e
+```
+
+| Stage | What it checks |
+| --- | --- |
+| hygiene | No merge-conflict markers, agent tokens or private keys in the repo |
+| typecheck | Every workspace (`npm run typecheck`) |
+| unit | Every workspace's unit tests (`npm test`), including a contract test that the agent tools and model providers copied across packages still match |
+| build | The web app and the MCP bridge |
+| e2e | The real server on a throwaway database: the smoke suite, the realtime (CRDT) check, the MCP bridge check, and a database-level deletion check |
+
+The same stages run in GitLab CI (`.gitlab-ci.yml`) on every merge request. Never point the checks at a real database: they register users and delete workspaces and an account.
+
+The end-to-end scripts also run on their own against a server you started:
 
 ```bash
 npm run smoke                                                        # 57 API, approval gate, export, and deletion checks

@@ -2,7 +2,8 @@ import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 
 import { db, activity, agents, events, memberships, sessions, users } from "../db/index.js";
 import { publish } from "./bus.js";
-import { appendEvent, DELETED_AGENT, DELETED_USER, type EventType } from "./events.js";
+import { appendEvent } from "./events.js";
+import { NAME_COPYING_TYPES, scrubbed } from "./anonymize.js";
 import { dropRooms } from "./ydocs.js";
 
 /**
@@ -59,54 +60,8 @@ export async function deleteWorkspace(workspaceId: string) {
 
 /* ------------------------------ accounts ---------------------------------- */
 
-/**
- * Event types whose payload copies a person's or an agent's name, and so
- * need rewriting when that account is deleted. If a new event type copies a
- * name into its payload, add it here and give it a rule in `scrubbed`.
- */
-const NAME_COPYING_TYPES: EventType[] = [
-  "member.joined",
-  "member.left",
-  "proposal.approved",
-  "proposal.rejected",
-  "agent.attached",
-  "agent.connected",
-  "message.posted",
-];
-
-/**
- * The payload with the deleted account's names replaced, or null if it named
- * neither them nor their agents. One rule per type, not a find-and-replace on
- * the name: a workspace or a message can share someone's name by chance.
- */
-function scrubbed(
-  type: string,
-  payload: Record<string, unknown>,
-  by: { theirs: boolean; userId: string; agentIds: Set<string> }
-): Record<string, unknown> | null {
-  const next = { ...payload };
-  let changed = false;
-  const swap = (key: string, value: string) => {
-    if (key in next && next[key] !== value) {
-      next[key] = value;
-      changed = true;
-    }
-  };
-
-  // Events they or their agents made. Agent actions carry the owner's userId
-  // too (attribution invariant), so `theirs` covers both.
-  if (by.theirs) {
-    if (type === "member.joined") swap("name", DELETED_USER);
-    if (type === "proposal.approved" || type === "proposal.rejected") swap("decidedBy", DELETED_USER);
-    // Only an agent's owner attaches it, and only its own calls connect it.
-    if (type === "agent.attached" || type === "agent.connected") swap("agentName", DELETED_AGENT);
-  }
-  // Events by others that name them or their agents.
-  if (type === "message.posted" && by.agentIds.has(String(next.toAgentId))) swap("toAgentName", DELETED_AGENT);
-  if (type === "member.left" && next.newOwnerId === by.userId) swap("newOwnerName", DELETED_USER);
-
-  return changed ? next : null;
-}
+// Which event types name people, and how each is rewritten, live in
+// anonymize.ts (NAME_COPYING_TYPES, scrubbed) so they can be unit tested.
 
 /**
  * Rewrites names in the given workspaces' logs. Call inside a transaction.

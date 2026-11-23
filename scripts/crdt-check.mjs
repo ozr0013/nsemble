@@ -51,6 +51,21 @@ check("clients converged to identical text", aText === bText, `A=${JSON.stringif
 check("client A's concurrent edit survived", aText.includes("A: checked the viewport init path."));
 check("client B's concurrent edit survived", aText.includes("HEADER"));
 
+// Two providers in one process also sync with each other directly (y-websocket's
+// BroadcastChannel), so converging above doesn't prove the server got both
+// edits. Ask the server: two clients opening a cold doc at the same moment
+// must land in one shared room, not one room each.
+const serverText = await fetch(`${BASE}/api/workspaces/${workspaceId}/doc`, {
+  headers: { authorization: `Bearer ${userToken}` },
+})
+  .then((r) => r.json())
+  .then((j) => j.text ?? "");
+check(
+  "the server's copy holds both clients' edits",
+  serverText.includes("HEADER") && serverText.includes("A: checked the viewport init path."),
+  JSON.stringify(serverText)
+);
+
 // Now a server-side write, the path an approved proposal takes.
 if (agentToken) {
   const proposal = await fetch(`${BASE}/api/agent/proposals`, {

@@ -5,7 +5,7 @@
     "node": ">=22.13"
   },
   "version": "0.1.0",
-  "description": "WAM \u2014 a multiplayer workspace for teams and the AI agents they already use.",
+  "description": "WAM — a multiplayer workspace for teams and the AI agents they already use.",
   "workspaces": [
     "server",
     "web",
@@ -21,11 +21,15 @@
     "build": "npm run build -w web && npm run build -w mcp",
     "start": "npm run start -w server",
     "smoke": "node scripts/smoke.mjs",
+    "check": "node scripts/check.mjs",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test --workspaces --if-present",
     "desktop": "npm run dev -w desktop",
     "desktop:preview": "node scripts/preview-desktop.mjs",
     "coordinator": "npm run start -w coordinator"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "embedded-postgres": "17.12.0-beta.19"
   }
 }
