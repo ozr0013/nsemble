@@ -34,7 +34,8 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | **Approval gate** | Agent writes become proposals that a human approves or rejects |
 | **Live collaborative editing** | Humans and agents edit one Yjs CRDT document without clobbering each other |
 | **Attributed event log** | A gapless, replayable history of who (or which agent) did what |
-| **Master agent panel** | A human edited plan plus a live rollup of pending proposals |
+| **Workspace plan** | A human-edited plan that every attached agent can read |
+| **Master Agent placeholder** | A workspace section for planned agent coordination and progress tracking |
 | **Conflict detection** | Flags when two agents have pending proposals touching the same document |
 | **Notes to an agent** | A per agent view of its activity, with notes it picks up on its next poll |
 
