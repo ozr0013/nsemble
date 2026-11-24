@@ -19,6 +19,7 @@ import Proposals from "../components/Proposals";
 import Agents from "../components/Agents";
 import AgentConsole from "../components/AgentConsole";
 import MasterAgent from "../components/MasterAgent";
+import WorkspacePlan from "../components/WorkspacePlan";
 import AgentChannel from "../components/AgentChannel";
 import Members from "../components/Members";
 import Onboarding from "../components/Onboarding";
@@ -258,7 +259,8 @@ export default function Workspace({ me }: { me: User }) {
               {tab === "replay" && <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />}
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  {!readOnly && <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}
+                  {!readOnly && <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}
+                  <MasterAgent />
                   <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
                   <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
                   <div className="flex items-center justify-between gap-3 px-4 pb-4 pt-3">

@@ -36,9 +36,12 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | **Agent trust levels** | Let an agent's appends land without review, while replacements still wait |
 | **Live collaborative editing** | Humans and agents edit one Yjs CRDT document without clobbering each other |
 | **Attributed event log** | A gapless, replayable history of who (or which agent) did what |
-| **Master agent panel** | A human edited plan plus a live rollup of pending proposals |
+| **Workspace plan** | A human-edited plan that every attached agent can read |
+| **Master Agent placeholder** | A workspace section for planned agent coordination and progress tracking |
 | **Secret warnings** | Reviewers are warned when a proposal looks like it contains a credential |
 | **Provenance** | Agents can see who wrote each passage, and unreviewed text stays out of what they read by default |
+| **Interrupt an agent** | Pause, stop or give a new task to a running agent; it hears on its next tool call |
+| **Session replay** | Scrub through the log and watch the document and proposals rebuild, then export the session |
 | **Conflict detection** | Flags when two agents have pending proposals touching the same document |
 | **Mentions and notes** | @mention a teammate or an agent in chat, or leave an agent a note it picks up on its next poll |
 
