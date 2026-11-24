@@ -16,6 +16,7 @@ import { FlatPanels } from "../components/Panel";
 import SharedDoc from "../components/SharedDoc";
 import Timeline from "../components/Timeline";
 import Proposals from "../components/Proposals";
+import { dismissProposalToasts, ProposalToaster, showProposalToast } from "../components/ProposalToasts";
 import Agents from "../components/Agents";
 import AgentConsole from "../components/AgentConsole";
 import MasterAgent from "../components/MasterAgent";
@@ -43,6 +44,7 @@ export default function Workspace({ me }: { me: User }) {
   const [detail, setDetail] = useState<WorkspaceDetail | null>(null);
   const [events, setEvents] = useState<WamEvent[]>([]);
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [reviewId, setReviewId] = useState<string | null>(null);
   const [presence, setPresence] = useState<Presence[]>([]);
   const [goalDraft, setGoalDraft] = useState("");
   const [params, setParams] = useSearchParams();
@@ -86,15 +88,33 @@ export default function Workspace({ me }: { me: User }) {
     void loadProposals();
   }, [loadDetail, loadProposals]);
 
+  useEffect(() => {
+    setReviewId(null);
+    return () => dismissProposalToasts(id);
+  }, [id]);
+
   // Live event stream: replay on connect, then append as things happen.
   useEffect(() => {
+    const notified = new Set<string>();
+    function notify(event: WamEvent) {
+      if (!event.type.startsWith("proposal.") || notified.has(event.id)) return;
+      notified.add(event.id);
+      showProposalToast(id, event, setReviewId);
+    }
+
     if (isUIPreview) {
       let alive = true;
+      let lastSequence: number | undefined;
       let unsubscribe: (() => void) | undefined;
       void import("../lib/preview").then(({ previewSnapshot, subscribePreview }) => {
         if (!alive) return;
         const update = () => {
           const snapshot = previewSnapshot(id);
+          if (lastSequence !== undefined) {
+            const previous = lastSequence;
+            snapshot.events.filter((event) => event.seq > previous).forEach(notify);
+          }
+          lastSequence = snapshot.events.at(-1)?.seq ?? 0;
           setEvents(snapshot.events);
           setPresence(snapshot.detail.members.map((member) => ({ kind: "user", id: member.id, name: member.name })));
           void loadDetail();
@@ -110,9 +130,14 @@ export default function Workspace({ me }: { me: User }) {
 
     ws.onmessage = (raw) => {
       const msg = JSON.parse(raw.data as string);
-      if (msg.type === "replay") setEvents(msg.events);
-      else if (msg.type === "event") {
+      if (msg.type === "replay") {
+        setEvents(msg.events);
+        for (const event of msg.events as WamEvent[]) {
+          if (event.type.startsWith("proposal.")) notified.add(event.id);
+        }
+      } else if (msg.type === "event") {
         setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
+        notify(msg.event);
         const t = msg.event.type as string;
         if (t === "agent.attached" || t === "agent.connected" || t === "agent.trust_changed" || t === "agent.controlled" || t === "agent.acknowledged" ||t === "member.joined" || t === "member.left" || t === "member.removed" || t === "member.role_changed" || t === "plan.set" || t === "goal.set") void loadDetail();
       } else if (msg.type === "proposals") void loadProposals();
@@ -126,7 +151,10 @@ export default function Workspace({ me }: { me: User }) {
       if (e.code === 4403) window.location.assign("/");
     };
 
-    return () => ws.close();
+    return () => {
+      ws.onmessage = null;
+      ws.close();
+    };
   }, [id, loadProposals, loadDetail, leaveDeleted]);
 
   useEffect(() => {
@@ -172,6 +200,7 @@ export default function Workspace({ me }: { me: User }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 pb-5 pt-5">
+      <ProposalToaster workspaceId={id} />
       {/* title row */}
       <div className="flex shrink-0 items-start gap-4">
         <div className="min-w-0 flex-1">
@@ -222,6 +251,11 @@ export default function Workspace({ me }: { me: User }) {
             Invite people
           </button>
         )}
+        {isUIPreview && id === "preview-workspace" && (
+          <button className="btn-quiet py-1" onClick={() => void import("../lib/preview").then(({ simulatePreviewProposal }) => simulatePreviewProposal(id))}>
+            Simulate proposal
+          </button>
+        )}
       </div>
 
       {/* the board */}
@@ -240,7 +274,17 @@ export default function Workspace({ me }: { me: User }) {
             />
           )}
           {pending > 0 && (
-            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact readOnly={readOnly} className="max-h-[35%] min-h-[12.5rem] shrink-0" />
+            <Proposals
+              workspaceId={id}
+              proposals={proposals}
+              onDecided={loadProposals}
+              reviewId={reviewId}
+              onReviewHandled={() => setReviewId(null)}
+              history={false}
+              compact
+              readOnly={readOnly}
+              className="max-h-[35%] min-h-[12.5rem] shrink-0"
+            />
           )}
           <section className="panel min-h-[22rem] flex-1 shrink-0">
             <div className="flex shrink-0 flex-col border-b border-white/[.08] px-3 pt-2">

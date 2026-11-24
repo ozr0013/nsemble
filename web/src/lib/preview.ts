@@ -60,6 +60,24 @@ export function subscribePreview(callback: () => void) {
 
 function changed() { changes.dispatchEvent(new Event("change")); }
 
+export function simulatePreviewProposal(id: string) {
+  const room = roomFor(id);
+  const proposal: Proposal = {
+    id: newId(),
+    title: "Confirm the next project milestone",
+    rationale: "Give the team a concrete next step to review together.",
+    action: { kind: "doc.append", docKey: "notes", content: "\n## Next milestone\n\nAgree on what the demo needs to show.\n" },
+    status: "pending",
+    createdAt: now(),
+    decidedAt: null,
+    decidedBy: null,
+    agent: { id: sampleAgent.id, name: sampleAgent.name, owner: previewUser },
+  };
+  room.proposals.push(proposal);
+  addEvent(room, "proposal.created", { proposalId: proposal.id, title: proposal.title, action: proposal.action }, { kind: "agent", id: sampleAgent.id, name: sampleAgent.name });
+  changed();
+}
+
 export function setPreviewDoc(id: string, text: string) {
   roomFor(id).doc = text;
   changed();
@@ -138,7 +156,7 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
         proposal.decidedAt = now();
         proposal.decidedBy = { id: previewUser.id, name: previewUser.name };
         if (status === "approved") room.doc = proposal.action.kind === "doc.replace" ? proposal.action.content : room.doc + proposal.action.content;
-        addEvent(room, `proposal.${status}`, { proposalId: proposal.id, title: proposal.title });
+        addEvent(room, `proposal.${status}`, { proposalId: proposal.id, title: proposal.title, decidedBy: previewUser.name });
       }
       result = { results: decided.map((proposal) => ({ id: proposal.id, ok: true })) };
     }
@@ -149,7 +167,7 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
       proposal.decidedAt = now();
       proposal.decidedBy = { id: previewUser.id, name: previewUser.name };
       if (decision === "approve") room.doc = proposal.action.kind === "doc.replace" ? proposal.action.content : room.doc + proposal.action.content;
-      addEvent(room, `proposal.${proposal.status}`, { proposalId: proposal.id, title: proposal.title });
+      addEvent(room, `proposal.${proposal.status}`, { proposalId: proposal.id, title: proposal.title, decidedBy: previewUser.name });
       result = { ok: true };
     } else throw new Error(`Unsupported preview action: ${method} ${path}`);
   }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Proposal } from "../lib/api";
 import { detectConflicts } from "../lib/conflicts";
 import Panel, { clock } from "./Panel";
@@ -17,6 +17,8 @@ export default function Proposals({
   workspaceId,
   proposals,
   onDecided,
+  reviewId,
+  onReviewHandled,
   className = "",
   history = true,
   compact = false,
@@ -25,6 +27,8 @@ export default function Proposals({
   workspaceId: string;
   proposals: Proposal[];
   onDecided: () => void;
+  reviewId?: string | null;
+  onReviewHandled?: () => void;
   className?: string;
   /** Show recently decided proposals under the pending ones. */
   history?: boolean;
@@ -40,6 +44,16 @@ export default function Proposals({
   const pending = proposals.filter((p) => p.status === "pending");
   const settled = history ? proposals.filter((p) => p.status !== "pending").slice(0, 8) : [];
   const conflicts = detectConflicts(proposals);
+  const reviewCard = useRef<HTMLDivElement>(null);
+  const canReview = pending.some((proposal) => proposal.id === reviewId);
+
+  useEffect(() => {
+    if (!reviewId || !canReview || !reviewCard.current) return;
+    setOpen(reviewId);
+    reviewCard.current.focus({ preventScroll: true });
+    reviewCard.current.scrollIntoView({ block: "nearest" });
+    onReviewHandled?.();
+  }, [reviewId, canReview, onReviewHandled]);
 
   async function decide(id: string, decision: "approve" | "reject") {
     setBusy(id);
@@ -120,7 +134,7 @@ export default function Proposals({
 
       <div className="space-y-2.5">
         {pending.map((p) => (
-          <div key={p.id} className="rounded-xl bg-white/[.04] p-3 ring-1 ring-amber-400/20">
+          <div key={p.id} ref={p.id === reviewId ? reviewCard : undefined} tabIndex={-1} role="group" aria-label={p.title} className="rounded-xl bg-white/[.04] p-3 ring-1 ring-amber-400/20 focus:outline focus:outline-1 focus:outline-app-accent">
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-start gap-2">
                 {!readOnly && pending.length > 1 && (
