@@ -94,6 +94,13 @@ export type ChangeSummary = {
 export type ChangedFile = { path: string; added: number; removed: number; tooLarge?: boolean; full?: boolean; changedAt?: string; new: boolean };
 export type ChangeDetail = ChangeSummary & { files: ChangedFile[]; patch: string };
 
+export type LiveEdit = {
+  id: string;
+  agent: { id: string; name: string };
+  phase: "editing" | "approval";
+  paths: string[];
+};
+
 /**
  * Where the API lives. Empty in dev and in the single-process build, where
  * Vite (or Express) serves /api and /ws from the same origin. Set

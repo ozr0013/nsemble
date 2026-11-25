@@ -173,6 +173,18 @@ The workspace acts as the MCP server and each assistant is a client.
 
 > `WAM` is the internal codename for the codebase, so tool names and environment variables keep the `wam_` prefix.
 
+### Show what Codex is editing
+
+Set up live-edit hooks in the checkout where the agent works:
+
+```sh
+npm run live-edits -w mcp -- setup --cwd /path/to/agent-checkout
+```
+
+Run this command from the nsemble repository. Start Codex in the agent checkout with its existing `WAM_URL` and `WAM_AGENT_TOKEN` in the process environment. Review the new project hooks in Codex with `/hooks` before using them. The setup adds hooks to that checkout's `.codex/hooks.json` and preserves any hooks already present. Keep the generated hook config local since it contains machine-specific paths.
+
+The Chat and Activity panels show the files in a Codex `apply_patch` operation while it runs or waits for approval. The hooks send repository-relative paths and status, and the row clears when the operation ends. Shell-driven edits still appear through the existing shared Git diff feature.
+
 ### OpenCode
 
 OpenCode connects to the same bridge with its own config format. In the
