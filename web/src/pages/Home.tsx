@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEventHandler, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api, inviteToken, type WorkspaceSummary } from "../lib/api";
 import Panel from "../components/Panel";
@@ -6,18 +6,29 @@ import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
 
 type Action = "create" | "join";
 
-function WorkspaceAction({ label, icon, open, onToggle, children }: {
+function WorkspaceAction({ label, icon, open, onToggle, onSubmit, submitLabel, submitDisabled, pending, children }: {
   label: string;
   icon: string;
   open: boolean;
   onToggle: () => void;
+  onSubmit: FormEventHandler<HTMLFormElement>;
+  submitLabel: string;
+  submitDisabled: boolean;
+  pending: boolean;
   children: ReactNode;
 }) {
   const panelId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  function cancel() {
+    onToggle();
+    trigger.current?.focus();
+  }
 
   return (
     <div>
       <button
+        ref={trigger}
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
@@ -33,7 +44,13 @@ function WorkspaceAction({ label, icon, open, onToggle, children }: {
         </svg>
       </button>
       <div id={panelId} hidden={!open} className="px-4 pb-4 pt-3">
-        {children}
+        <form onSubmit={onSubmit} className="flex flex-col gap-3">
+          {children}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="btn-quiet" onClick={cancel} disabled={pending}>Cancel</button>
+            <button type="submit" className="btn-go" disabled={submitDisabled}>{submitLabel}</button>
+          </div>
+        </form>
       </div>
     </div>
   );
@@ -140,28 +157,30 @@ export default function Home() {
             icon="M12 5v14M5 12h14"
             open={openAction === "create"}
             onToggle={() => toggleAction("create")}
+            onSubmit={create}
+            submitLabel={pendingAction === "create" ? "Creating…" : "Create workspace"}
+            submitDisabled={pendingAction !== null || !name.trim()}
+            pending={pendingAction === "create"}
           >
-            <form onSubmit={create} className="flex flex-col gap-3">
-              <label className="block text-[12px] text-app-muted">Workspace name
-                <input className="field mt-1.5" placeholder="e.g. Website redesign" value={name} onChange={(e) => setName(e.target.value)} required />
-              </label>
-              {createError && <p role="alert" className="text-[12px] text-red-300">{createError}</p>}
-              <button className="btn-go self-end" disabled={pendingAction !== null || !name.trim()}>{pendingAction === "create" ? "Creating…" : "Create workspace"}</button>
-            </form>
+            <label className="block text-[12px] text-app-muted">Workspace name
+              <input className="field mt-1.5" placeholder="e.g. Website redesign" value={name} onChange={(e) => setName(e.target.value)} required />
+            </label>
+            {createError && <p role="alert" className="text-[12px] text-red-300">{createError}</p>}
           </WorkspaceAction>
           <WorkspaceAction
             label="Join a workspace"
             icon="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7m2.2 5.8a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"
             open={openAction === "join"}
             onToggle={() => toggleAction("join")}
+            onSubmit={join}
+            submitLabel={pendingAction === "join" ? "Joining…" : "Join workspace"}
+            submitDisabled={pendingAction !== null || !invite.trim()}
+            pending={pendingAction === "join"}
           >
-            <form onSubmit={join} className="flex flex-col gap-3">
-              <label className="block text-[12px] text-app-muted">Invite link
-                <input className="field mt-1.5 font-mono text-[12px]" placeholder="Paste the invite link" value={invite} onChange={(e) => setInvite(e.target.value)} required />
-              </label>
-              {joinError && <p role="alert" className="text-[12px] text-red-300">{joinError}</p>}
-              <button className="btn-go self-end" disabled={pendingAction !== null || !invite.trim()}>{pendingAction === "join" ? "Joining…" : "Join workspace"}</button>
-            </form>
+            <label className="block text-[12px] text-app-muted">Invite link
+              <input className="field mt-1.5 font-mono text-[12px]" placeholder="Paste the invite link" value={invite} onChange={(e) => setInvite(e.target.value)} required />
+            </label>
+            {joinError && <p role="alert" className="text-[12px] text-red-300">{joinError}</p>}
           </WorkspaceAction>
         </div>
       </div>
