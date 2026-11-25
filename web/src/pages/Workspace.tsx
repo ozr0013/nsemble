@@ -4,6 +4,7 @@ import {
   api,
   getToken,
   wsBase,
+  type ChangeSummary,
   type Proposal,
   type User,
   type WamEvent,
@@ -12,6 +13,9 @@ import {
 import { desktop, isDesktop } from "../lib/desktop";
 import { FlatPanels } from "../components/Panel";
 import SharedDoc from "../components/SharedDoc";
+import ChangesView from "../components/ChangesView";
+import CodeSharing from "../components/CodeSharing";
+import { tintFor } from "../lib/colors";
 import Timeline from "../components/Timeline";
 import Proposals from "../components/Proposals";
 import Agents from "../components/Agents";
@@ -40,10 +44,21 @@ export default function Workspace({ me }: { me: User }) {
   const [events, setEvents] = useState<WamEvent[]>([]);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [presence, setPresence] = useState<Presence[]>([]);
+  // Shared code sessions (summaries only); null until first loaded.
+  const [changes, setChanges] = useState<ChangeSummary[] | null>(null);
   const [goalDraft, setGoalDraft] = useState("");
   const [params, setParams] = useSearchParams();
   const tab = workspaceSection(params.get("view"));
   const setTab = (value: WorkspaceSection) => setParams((current) => { const next = new URLSearchParams(current); next.set("view", value); return next; });
+  // The open code session, in the URL so it survives a reload and can be linked.
+  const openChange = params.get("change");
+  const setOpenChange = (snapshotId: string | null) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (snapshotId) next.set("change", snapshotId);
+      else next.delete("change");
+      return next;
+    });
   const setWorkspaceLocation = useContext(WorkspaceLocation);
   const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop || isUIPreview ? "console" : "notes");
   const [copied, setCopied] = useState<string | null>(null);
@@ -77,10 +92,20 @@ export default function Workspace({ me }: { me: User }) {
     setProposals(proposals);
   }, [id]);
 
+  // Never fatal: a server without code sharing just shows none.
+  const loadChanges = useCallback(async () => {
+    try {
+      setChanges((await api.changes(id)).changes);
+    } catch {
+      setChanges((current) => current ?? []);
+    }
+  }, [id]);
+
   useEffect(() => {
     void loadDetail();
     void loadProposals();
-  }, [loadDetail, loadProposals]);
+    void loadChanges();
+  }, [loadDetail, loadProposals, loadChanges]);
 
   // Live event stream: replay on connect, then append as things happen.
   useEffect(() => {
@@ -95,6 +120,7 @@ export default function Workspace({ me }: { me: User }) {
           setPresence(snapshot.detail.members.map((member) => ({ kind: "user", id: member.id, name: member.name })));
           void loadDetail();
           void loadProposals();
+          void loadChanges();
         };
         update();
         unsubscribe = subscribePreview(update);
@@ -110,8 +136,10 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "event") {
         setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
         const t = msg.event.type as string;
-        if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "member.left" || t === "plan.set" || t === "goal.set") void loadDetail();
+        if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "member.left" || t === "plan.set" || t === "goal.set" || t === "repo.linked") void loadDetail();
+        if (t === "code.changed") void loadChanges();
       } else if (msg.type === "proposals") void loadProposals();
+      else if (msg.type === "changes") void loadChanges(); // a session updated in place, or was removed
       else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
       else if (msg.type === "presence") setPresence(msg.participants);
       else if (msg.type === "workspace.deleted") leaveDeleted();
@@ -123,7 +151,7 @@ export default function Workspace({ me }: { me: User }) {
     };
 
     return () => ws.close();
-  }, [id, loadProposals, loadDetail, leaveDeleted]);
+  }, [id, loadProposals, loadDetail, loadChanges, leaveDeleted]);
 
   useEffect(() => {
     if (detail) desktop?.session({ token: getToken(), workspaceId: id, workspaceName: detail.name });
@@ -170,6 +198,12 @@ export default function Workspace({ me }: { me: User }) {
   ).length;
   const isOnline = (userId: string) => presence.some((p) => p.kind === "user" && p.id === userId);
   const isOwner = detail.members.some((m) => m.id === me.id && m.role === "owner");
+  const memberIds = detail.members.map((m) => m.id);
+  const tintOf = (c: ChangeSummary) => tintFor(memberIds, c);
+  const changesById = new Map((changes ?? []).map((c) => [c.id, c]));
+  const myAgentIds = detail.agents.filter((a) => a.ownerId === me.id).map((a) => a.id);
+  const openSession = openChange ? changesById.get(openChange) : undefined;
+  const code = { byId: changesById, tintOf, openId: openChange, open: setOpenChange };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 pb-5 pt-5">
@@ -223,7 +257,23 @@ export default function Workspace({ me }: { me: User }) {
 
       {/* the board */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-        <SharedDoc workspaceId={id} me={me.name} />
+        {/* The doc stays mounted (hidden) while code changes are open, so its live connection and your place survive. */}
+        <SharedDoc workspaceId={id} me={me.name} className={openChange ? "hidden" : ""} />
+        {openChange && (
+          <ChangesView
+            workspaceId={id}
+            snapshotId={openChange}
+            updatedAt={openSession?.updatedAt}
+            gone={changes !== null && !openSession}
+            memberIds={memberIds}
+            meId={me.id}
+            myAgentIds={myAgentIds}
+            repoUrl={detail.repoUrl ?? ""}
+            baseBranch={detail.baseBranch || "main"}
+            onBack={() => setOpenChange(null)}
+            onSeen={() => void loadChanges()}
+          />
+        )}
 
         <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
           <Onboarding
@@ -248,12 +298,24 @@ export default function Workspace({ me }: { me: User }) {
               )}
             </div>
             <FlatPanels.Provider value={true}>
-              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} className="flex-1" />}
+              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} className="flex-1" code={code} />}
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
                   <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} />
                   <Members members={detail.members} online={presence} agents={detail.agents} />
+                  <CodeSharing
+                    workspaceId={id}
+                    repoUrl={detail.repoUrl ?? ""}
+                    baseBranch={detail.baseBranch || "main"}
+                    isOwner={isOwner}
+                    ownerName={detail.members.find((m) => m.role === "owner")?.name ?? "The owner"}
+                    myEmail={me.email}
+                    changes={changes ?? []}
+                    tintOf={tintOf}
+                    onOpen={setOpenChange}
+                    onLinked={loadDetail}
+                  />
                   <div className="flex items-center justify-between gap-3 px-4 pb-4 pt-3">
                     <button className="btn-link" disabled={exporting} onClick={() => void exportData()} title="Everything in this workspace as a JSON file">
                       {exporting ? "Preparing…" : "Download workspace data"}

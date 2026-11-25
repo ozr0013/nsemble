@@ -45,6 +45,18 @@ test("doc edits tell an approved proposal from a direct edit", () => {
   assert.equal(describeEvent(event("doc.updated", { via: "human" })), '#7 Omar (human) edited doc "notes" directly');
 });
 
+test("shared code changes and the repo link read as plain lines", () => {
+  assert.equal(
+    describeEvent(event("code.changed", { snapshotId: "s1", fileCount: 3, added: 40, removed: 8 }, agent)),
+    "#7 Claude (agent) shared code changes: 3 file(s) +40 −8"
+  );
+  assert.equal(
+    describeEvent(event("repo.linked", { repoUrl: "capstone.cs.utah.edu/ensemble/ensembleai", baseBranch: "main" })),
+    "#7 Omar (human) linked the workspace to repo capstone.cs.utah.edu/ensemble/ensembleai (compared with main)"
+  );
+  assert.equal(describeEvent(event("repo.linked", { repoUrl: "", baseBranch: "main" })), "#7 Omar (human) unlinked the workspace's repo");
+});
+
 test("event types the coordinator doesn't know still produce a readable line", () => {
   const line = describeEvent(event("member.left", { reason: "account deleted" }, { kind: "system", id: "system", name: "system" }));
   assert.equal(line, '#7 system member.left {"reason":"account deleted"}');

@@ -15,6 +15,7 @@
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "./tools.js";
+import { startAutoShare } from "./autoshare.js";
 
 const baseUrl = (process.env.WAM_URL ?? "http://localhost:4000").replace(/\/$/, "");
 const token = process.env.WAM_AGENT_TOKEN;
@@ -27,3 +28,12 @@ if (!token) {
 const server = createServer({ baseUrl, token });
 await server.connect(new StdioServerTransport());
 console.error(`[wam-mcp] connected to ${baseUrl}`);
+
+// Shares this folder's code changes if it opted in as this agent
+// (`wam-share setup --as agent`); otherwise does nothing at all.
+startAutoShare({
+  cwd: process.env.WAM_SHARE_CWD ?? process.cwd(),
+  baseUrl,
+  token,
+  intervalMs: Number(process.env.WAM_SHARE_INTERVAL_MS) || undefined,
+});

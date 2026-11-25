@@ -16,7 +16,9 @@ export type EventType =
   | "proposal.approved"
   | "proposal.rejected"
   | "doc.updated"
-  | "workspace.exported";
+  | "workspace.exported"
+  | "repo.linked"
+  | "code.changed";
 
 type Actor = { userId?: string | null; agentId?: string | null };
 

@@ -13,6 +13,8 @@ import { createServer } from "../../mcp/src/tools.js";
 import { PROVIDERS as DESKTOP_PROVIDERS } from "../../desktop/src/llm.js";
 import { PROVIDERS as CONSOLE_PROVIDERS, TOOLS as CONSOLE_TOOLS } from "../../web/src/lib/agent-tools.js";
 import { COORDINATOR_TOOLS } from "./brain.js";
+import { normalizeRepoUrl as clientNormalize } from "../../mcp/src/changes.js";
+import { normalizeRepoUrl as serverNormalize } from "../../server/src/lib/code-sessions.js";
 
 type Schema = { properties?: Record<string, { enum?: unknown[] }>; required?: string[] };
 
@@ -52,4 +54,16 @@ test("the coordinator's claude-code allowlist is exactly the MCP tools", async (
 
 test("the web console and the desktop app list the same model providers", () => {
   assert.deepEqual(CONSOLE_PROVIDERS, DESKTOP_PROVIDERS);
+});
+
+test("the sharing clients and the server agree on what counts as the linked repo", () => {
+  const remotes = [
+    "git@capstone.cs.utah.edu:ensemble/ensembleai.git",
+    "https://user:token@capstone.cs.utah.edu/ensemble/ensembleai",
+    "ssh://git@capstone.cs.utah.edu:22/ensemble/ensembleai.git",
+    "HTTPS://GitHub.com/ozr0013/WAM/",
+    "git@github.com:ozr0013/WAM.git",
+    "file:///C:/repos/local.git",
+  ];
+  for (const r of remotes) assert.equal(clientNormalize(r), serverNormalize(r), r);
 });

@@ -34,6 +34,15 @@ test("a member leaving names the new owner only when ownership moved", () => {
   assert.equal(detail(event("member.left", { reason: "account deleted" })), "");
 });
 
+test("shared code changes show their size; the repo link shows the repo", () => {
+  assert.equal(detail(event("code.changed", { snapshotId: "s1", fileCount: 3, added: 40, removed: 8 })), "3 files +40 −8");
+  assert.equal(detail(event("code.changed", { snapshotId: "s1", fileCount: 1, added: 2, removed: 0 })), "1 file +2 −0");
+  assert.equal(
+    detail(event("repo.linked", { repoUrl: "capstone.cs.utah.edu/ensemble/ensembleai", baseBranch: "main" })),
+    "capstone.cs.utah.edu/ensemble/ensembleai · compared with main"
+  );
+});
+
 test("events with nothing more to say show no detail", () => {
   assert.equal(detail(event("workspace.exported", {})), "");
   assert.equal(detail(event("agent.connected", { agentName: "Claude" })), "");

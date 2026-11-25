@@ -40,7 +40,12 @@ if (fs.existsSync(webDist)) {
   app.get(/^(?!\/api|\/ws).*/, (_req, res) => res.sendFile(path.join(webDist, "index.html")));
 }
 
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  // Client errors raised by Express itself (a body over the size limit, JSON
+  // that doesn't parse) keep their 4xx status instead of becoming a 500.
+  if (err.status && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: err.status === 413 ? "request too large" : "bad request" });
+  }
   console.error("[wam] unhandled", err);
   res.status(500).json({ error: "internal error" });
 });

@@ -37,6 +37,7 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | **Master agent panel** | A human edited plan plus a live rollup of pending proposals |
 | **Conflict detection** | Flags when two agents have pending proposals touching the same document |
 | **Notes to an agent** | A per agent view of its activity, with notes it picks up on its next poll |
+| **Shared code changes** | Each person's and agent's uncommitted and unmerged work in the linked repo, file by file, colored per person (opt in per clone) |
 
 ## Tech stack
 
@@ -98,6 +99,22 @@ Edit the existing files in `web/src/` to change the UI; Vite updates the
 preview as you save. Sample data lives in `web/src/lib/preview.ts`. This mode
 is available only during development; regular `npm run dev` and production
 builds use the real API.
+
+### Try the code-changes view with a simulated team
+
+```bash
+npm install
+npm run test:ui
+```
+
+This starts a throwaway database and server, runs a simulated team sharing real git changes, starts the web app on its own port (5175, or the next free one), and opens your browser at the sign-in page. It never touches your `.env` or your real database, and it doesn't collide with `npm run dev`. Sign in with:
+
+| Email | Password | Who |
+| --- | --- | --- |
+| `luke@demo.test` | `password123` | A teammate. Archer's work is NEW to him |
+| `archer@demo.test` | `password123` | The workspace owner. He also owns the agent "Archer's Claude" |
+
+Open "Simulated sprint", go to **Activity**, and click a "changed code" entry. It opens that person's or agent's changes file by file, in their color. Use "Show whole file" to read a change in context. **Team & plan** shows the linked repo and who is sharing. For a few minutes the simulated agent keeps editing, so you can watch its entry update. The terminal prints the clones' folders if you want to make edits of your own. The "View on GitLab" links point at a demo repo that doesn't exist. Press Ctrl-C to stop; that deletes the database and the clones.
 
 ## Connecting an agent
 
@@ -208,7 +225,7 @@ npm run check -- --only unit        # or just some stages: hygiene, typecheck, u
 | typecheck | Every workspace (`npm run typecheck`) |
 | unit | Every workspace's unit tests (`npm test`), including a contract test that the agent tools and model providers copied across packages still match |
 | build | The web app and the MCP bridge |
-| e2e | The real server on a throwaway database: the smoke suite, the realtime (CRDT) check, the MCP bridge check, and a database-level deletion check |
+| e2e | The real server on a throwaway database: the smoke suite, the realtime (CRDT) check, the MCP bridge check, a database-level deletion check, and the code-sharing checks plus a simulated team sharing real git changes (`npm run test:changes` runs just those) |
 
 The same stages run in GitLab CI (`.gitlab-ci.yml`) on every merge request. Never point the checks at a real database: they register users and delete workspaces and an account.
 

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
@@ -17,12 +17,18 @@ import {
 } from "../db/index.js";
 import { isMember, requireMember, requireOwner, requireUser } from "../lib/auth.js";
 import { deleteWorkspace } from "../lib/deletion.js";
+import { changesSummary, stopSharing } from "../lib/code-changes.js";
+import { normalizeRepoUrl } from "../lib/code-sessions.js";
+import { changesRouter } from "./changes.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
 
 export const workspacesRouter = Router();
 workspacesRouter.use(requireUser);
+
+// Shared code changes (routes/changes.ts), for members of the workspace.
+workspacesRouter.use("/:workspaceId/changes", requireMember, changesRouter);
 
 /* ------------------------------- workspaces ------------------------------- */
 
@@ -135,7 +141,9 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
-    .where(eq(memberships.workspaceId, workspaceId));
+    .where(eq(memberships.workspaceId, workspaceId))
+    // Join order, ties broken by id: the web app colors each person by their place in it.
+    .orderBy(asc(memberships.createdAt), asc(users.id));
 
   const agentRows = await db
     .select()
@@ -148,6 +156,8 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
       name: workspace.name,
       goal: workspace.goal,
       plan: workspace.plan,
+      repoUrl: workspace.repoUrl,
+      baseBranch: workspace.baseBranch,
       members: memberRows,
       agents: agentRows.map((a) => ({
         id: a.id,
@@ -163,12 +173,39 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
 
 workspacesRouter.patch("/:workspaceId", requireMember, async (req, res) => {
   const parsed = z
-    .object({ goal: z.string().optional(), plan: z.string().optional() })
-    .refine((v) => v.goal !== undefined || v.plan !== undefined, "goal or plan is required")
+    .object({
+      goal: z.string().optional(),
+      plan: z.string().optional(),
+      // The repo whose code members may share; "" unlinks it.
+      repoUrl: z.string().max(500).optional(),
+      baseBranch: z
+        .string()
+        .regex(/^[A-Za-z0-9._/-]{1,100}$/, "baseBranch must be a branch name like main")
+        .optional(),
+    })
+    .refine((v) => Object.values(v).some((x) => x !== undefined), "goal, plan, repoUrl or baseBranch is required")
     .safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "goal or plan is required" });
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
 
   const { workspaceId } = req.params;
+  const { repoUrl, baseBranch } = parsed.data;
+  if (repoUrl !== undefined || baseBranch !== undefined) {
+    // Which repo gets shared into the workspace is the owner's call.
+    if ((await isMember(req.user!.id, workspaceId))?.role !== "owner") {
+      return res.status(403).json({ error: "only the workspace owner can link its repo" });
+    }
+    // Stored normalized, which also strips any credentials in a pasted https URL.
+    const link = {
+      ...(repoUrl !== undefined ? { repoUrl: repoUrl.trim() ? normalizeRepoUrl(repoUrl) : "" } : {}),
+      ...(baseBranch !== undefined ? { baseBranch } : {}),
+    };
+    await db.update(workspaces).set(link).where(eq(workspaces.id, workspaceId));
+    const [linked] = await db
+      .select({ repoUrl: workspaces.repoUrl, baseBranch: workspaces.baseBranch })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+    await appendEvent(workspaceId, "repo.linked", { repoUrl: linked.repoUrl, baseBranch: linked.baseBranch }, { userId: req.user!.id });
+  }
   if (parsed.data.goal !== undefined) {
     await db.update(workspaces).set({ goal: parsed.data.goal }).where(eq(workspaces.id, workspaceId));
     await appendEvent(workspaceId, "goal.set", { goal: parsed.data.goal }, { userId: req.user!.id });
@@ -325,6 +362,9 @@ workspacesRouter.get("/:workspaceId/export", requireMember, async (req, res) => 
     events: log,
     proposals: proposalList,
     docs: docTexts,
+    // Who changed which files and by how much; never the code, which stays
+    // under each sharer's control (they can stop sharing and delete it).
+    codeChanges: await changesSummary(workspaceId),
   };
 
   await appendEvent(workspaceId, "workspace.exported", {}, { userId: req.user!.id });
@@ -384,6 +424,8 @@ workspacesRouter.delete("/:workspaceId/agents/:agentId", requireMember, async (r
     return res.status(403).json({ error: "only the agent's owner can revoke it" });
   }
   await db.update(agents).set({ revokedAt: now() }).where(eq(agents.id, agent.id));
+  // A revoked agent is no longer trusted, so the code it shared goes too.
+  await stopSharing(agent.workspaceId, { userId: agent.ownerId, agentId: agent.id });
   res.json({ ok: true });
 });
 

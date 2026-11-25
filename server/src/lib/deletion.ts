@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 
-import { db, activity, agents, events, memberships, sessions, users } from "../db/index.js";
+import { db, activity, agents, codeSnapshots, codeViews, events, memberships, sessions, users } from "../db/index.js";
 import { publish } from "./bus.js";
 import { appendEvent } from "./events.js";
 import { NAME_COPYING_TYPES, scrubbed } from "./anonymize.js";
@@ -20,7 +20,16 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * keys, so nothing cascades: a table missing from this list keeps its rows
  * after the workspace is deleted. Add new tables here.
  */
-const WORKSPACE_TABLES = ["events", "proposals", "docs", "agents", "memberships", "sessions"] as const;
+const WORKSPACE_TABLES = [
+  "events",
+  "proposals",
+  "docs",
+  "agents",
+  "memberships",
+  "sessions",
+  "code_snapshots",
+  "code_views",
+] as const;
 
 /**
  * Holds the workspace's log lock until the transaction ends. `appendEvent`
@@ -141,6 +150,11 @@ export async function deleteAccount(userId: string) {
     // were just deleted, and there is no way to leave a workspace yet. A
     // "leave workspace" feature would need to scrub, or widen this.
     await scrubNames(tx, userId, new Set(agentIds), left.map((l) => l.workspaceId));
+    // Code they or their agents shared (agent shares carry the owner's userId),
+    // and their own "seen" marks plus everyone's marks on those sessions.
+    const shared = tx.select({ id: codeSnapshots.id }).from(codeSnapshots).where(eq(codeSnapshots.userId, userId));
+    await tx.delete(codeViews).where(or(eq(codeViews.userId, userId), inArray(codeViews.snapshotId, shared)));
+    await tx.delete(codeSnapshots).where(eq(codeSnapshots.userId, userId));
     await tx.delete(agents).where(eq(agents.ownerId, userId));
     await tx.delete(memberships).where(eq(memberships.userId, userId));
     // Agent sessions carry the owner's userId, so this covers their agents too.

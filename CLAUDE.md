@@ -18,6 +18,8 @@ npm run dev:preview         # UI only on :5174 with sample data from web/src/lib
 npm run desktop:preview     # the same preview inside Electron, with its own profile
 npm run build && npm start  # single process: server also serves web/dist on :4000
 npm run coordinator         # resident coordinator agent (needs WAM_AGENT_TOKEN, see coordinator/README.md)
+npm run test:ui             # the code-changes UI with a simulated team, in your browser (throwaway DB + server; Ctrl-C deletes it)
+npm run share -w mcp -- <setup|now|pause|hook install|status>   # wam-share: share a clone's code changes (see "Shared code changes")
 ```
 
 Checks. `npm run check` (`scripts/check.mjs`) runs everything CI runs, in the same stages, so run it before pushing. It needs no database setup.
@@ -27,11 +29,12 @@ npm run check                          # hygiene, typecheck, unit, build, e2e (a
 npm run check -- --only unit,e2e       # some stages
 npm run typecheck                      # every workspace (or -w <server|web|mcp|coordinator|desktop>)
 npm test                               # every workspace's unit tests (or -w <name>)
+npm run test:changes                   # just the code-sharing tests: capture unit tests, changes-check, changes-sim
 ```
 
 - **hygiene:** no merge-conflict markers, `wam_` agent tokens or private keys in tracked or new files.
 - **unit:** `node:test` through `tsx`, in `*.test.ts` files next to the code (`desktop/tests/*.test.cjs` for desktop, which needs `npm run build -w desktop` first; its `npm test` does that).
-- **e2e:** starts the server on a throwaway Postgres and runs `scripts/smoke.mjs` (57 checks: API, approval gate, export, deletion), `crdt-check.mjs` (concurrent Yjs editing, the server's own copy, persistence), `mcp-check.mjs` (the stdio bridge) and `deletion-check.mjs` (database-level: nothing of a deleted account is left in any text column). The database is `CHECK_DATABASE_URL` if set (CI sets it), otherwise an embedded Postgres 17 (the `embedded-postgres` dev dependency) in a temp folder, deleted afterwards. It never reads `DATABASE_URL`, which may be a real database: these checks register users and delete workspaces and an account. The server's log is `.check/server.log`.
+- **e2e:** starts the server on a throwaway Postgres and runs `scripts/smoke.mjs` (57 checks: API, approval gate, export, deletion), `crdt-check.mjs` (concurrent Yjs editing, the server's own copy, persistence), `mcp-check.mjs` (the stdio bridge), `deletion-check.mjs` (database-level: nothing of a deleted account is left in any text column), `changes-check.mjs` (code sharing over HTTP: sessions, limits, NEW markers, deletion) and `changes-sim.mjs` (a simulated team sharing real git changes through `wam-share`, the hook and the MCP bridge; it runs with tsx loaded). e2e shortens the code-sharing timings (`FAST_CODE_SHARING` in `check.mjs`); `--e2e a,b` picks scripts. The database is `CHECK_DATABASE_URL` if set (CI sets it), otherwise an embedded Postgres 17 (the `embedded-postgres` dev dependency) in a temp folder, deleted afterwards. It never reads `DATABASE_URL`, which may be a real database: these checks register users and delete workspaces and an account. The server's log is `.check/server.log`.
 
 The e2e scripts also run on their own against a running server (`WAM_URL`, default `http://localhost:4000`): `npm run smoke`, `node scripts/crdt-check.mjs <userToken> <workspaceId> <agentToken>`, `node scripts/mcp-check.mjs <agentToken>`, and `deletion-check.mjs` (also needs `DATABASE_URL` and the server's `JWT_SECRET`). Point them at a throwaway database.
 
@@ -54,12 +57,12 @@ Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN de
 | --- | --- |
 | `server/` | Express API, WebSockets, Yjs rooms, event log, Postgres via Drizzle (`node-postgres`). The only process that touches the DB. |
 | `web/` | Vite + React + Tailwind client. `pages/Workspace.tsx` is the main screen; its sections live in the `?view=` query (`lib/workspace-navigation.ts`). `lib/preview.ts` fakes the API for `dev:preview`. |
-| `mcp/` | The "bring your own agent" bridge. `tools.ts` defines the six `wam_*` tools; `index.ts` serves them over stdio and `http.ts` over Streamable HTTP (`/mcp/<token>`). |
+| `mcp/` | The "bring your own agent" bridge. `tools.ts` defines the six `wam_*` tools; `index.ts` serves them over stdio and `http.ts` over Streamable HTTP (`/mcp/<token>`). Code sharing: `changes.ts` (capture library: git diff, secret filtering, redaction), `share.ts` (the `wam-share` command), `autoshare.ts` (the stdio bridge's sharing). |
 | `coordinator/` | Long-running "master agent" that polls the event log and proposes plans. Engines: `api` (in-process MCP + `desktop/src/llm.ts`) or `claude-code` (`claude -p` with the stdio bridge). |
 | `desktop/` | Electron shell around the web app: tray approvals, notifications, agent console. `llm.ts` is the multi-provider model client (OpenAI, xAI, Anthropic, Ollama); `codex.ts` runs the Codex CLI as a child process and `chatgpt-auth.ts` verifies the ChatGPT sign-in for it; `mcp-entry.ts` bundles the MCP bridge into the installed app. |
 | `mac/` | Native SwiftUI Mac client (xcodegen `project.yml`). Talks to the same human and agent APIs as the web app. |
 | `cli/` | (`cli-test` branch) Go + Cobra + Bubble Tea terminal client in the style of Claude Code: connect to a session, set up an agent, send prompts. A UI frontend over a placeholder API for now. See `cli/README.md`. |
-| `scripts/` | `check.mjs` (every check, as CI runs them); the smoke, CRDT, MCP and deletion check scripts; desktop preview launcher; Windows helpers. |
+| `scripts/` | `check.mjs` (every check, as CI runs them); the smoke, CRDT, MCP, deletion and code-changes check scripts; `changes-sim.mjs` (simulated team) and `ui-demo.mjs` (`npm run test:ui`); desktop preview launcher; Windows helpers. |
 | `.gitlab-ci.yml` | CI: the `check.mjs` stages as jobs, with a Postgres service for e2e. |
 | `docs/` | Design document (LaTeX) and `WINDOWS_SERVER.md`. |
 
@@ -70,9 +73,11 @@ Two APIs on one server:
 - **Human API** `/api/auth`, `/api/workspaces/*`. Session JWT in the `wam_session` cookie or `Authorization: Bearer`. Gated by `requireUser` + `requireMember` or `requireOwner` (`server/src/lib/auth.ts`).
 - **Agent API** `/api/agent/*`. Agent token as `Authorization: Bearer wam_...`, gated by `requireAgent` + `requireScope(read|propose|write)`. Every agent client (MCP bridge, coordinator, desktop console) goes through this surface and nothing else.
 
-Realtime (`server/src/lib/realtime.ts`): `/ws/doc?workspace=&doc=&token=` carries binary Yjs sync + awareness frames. `/ws/events?workspace=&token=[&client=]` carries JSON: a `replay` of the last 100 events, then live `event` / `proposals` / `agents` / `presence` messages from the in-process bus (`lib/bus.ts`, the seam for Redis later). A human's open events socket is also their presence session (`lib/sessions.ts`). A socket is authenticated once, when it opens, so losing access reaches it over the bus: `workspace.deleted` is forwarded and then the socket closes with 4404; `access.revoked` is server-only and closes just that person's sockets with 4403.
+Realtime (`server/src/lib/realtime.ts`): `/ws/doc?workspace=&doc=&token=` carries binary Yjs sync + awareness frames. `/ws/events?workspace=&token=[&client=]` carries JSON: a `replay` of the last 100 events, then live `event` / `proposals` / `agents` / `presence` / `changes` messages from the in-process bus (`lib/bus.ts`, the seam for Redis later). A human's open events socket is also their presence session (`lib/sessions.ts`). A socket is authenticated once, when it opens, so losing access reaches it over the bus: `workspace.deleted` is forwarded and then the socket closes with 4404; `access.revoked` is server-only and closes just that person's sockets with 4403.
 
-Data model (`server/src/db/schema.ts`, created on boot from `DDL`): `users`, `workspaces` (goal, plan), `memberships` (role: owner | member), `agents` (token, scopes), `events`, `proposals`, `docs` (text projection + `ystate` bytea), `sessions` (who was present, from which client, when), `activity` (sign-ups, sign-ins including failed ones, sign-outs, with email, IP and user agent).
+Data model (`server/src/db/schema.ts`, created on boot from `DDL`): `users`, `workspaces` (goal, plan, linked `repo_url` + `base_branch`), `memberships` (role: owner | member), `agents` (token, scopes), `events`, `proposals`, `docs` (text projection + `ystate` bytea), `sessions` (who was present, from which client, when), `activity` (sign-ups, sign-ins including failed ones, sign-outs, with email, IP and user agent), `code_snapshots` (one row per shared work session: file list, gzip patch) and `code_views` (when each member last opened a session, for NEW markers).
+
+Shared code changes: members and agents opt in per clone to share what their clone of the workspace's one linked repo has that isn't on its base branch yet (the diff from the merge base with `origin/<base>`, plus uncommitted and untracked files). Four paths share it through one library (`mcp/src/changes.ts`): the stdio MCP bridge (agents, every 30 s while it runs), `wam-share` (people), its post-commit hook, and later the desktop app. Opt-in lives in the clone's local git config (`nsemble.share`, `nsemble.as`, `nsemble.workspace`, `nsemble.url`, `nsemble.cloneid`, `nsemble.token`), never committed. Each clone shares as exactly one identity (`nsemble.as` = person | agent), so the same edits never appear twice; agents need their own clone or worktree. The server keeps it light (`lib/code-sessions.ts`, pure and unit tested; `lib/code-changes.ts`): a share within 10 minutes of the last updates that session's row in place, a new session inserts a row and logs one `code.changed` event (counts only, never paths or code), each sharer is rate limited to one update per 20 s, a share is capped at 1 MB, and every insert prunes that sharer's sessions past 30 days or the newest 20. Pausing deletes immediately. The web app shows sessions in Activity, colored per person by join order (`web/src/lib/colors.ts`; agents a lighter shade), and opens one file by file in place of the doc (`components/ChangesView.tsx`, `lib/diff.ts`). A changed file whose whole-file diff is up to 64 KB is sent whole (every line as context, `full: true` on its entry), so the page can fold it to the changes and expand it; bigger ones, or whole files that would push a share past 1 MB, send just the changed parts. Only changed files are ever sent, never the rest of the repo. Each file also links to its version at the base commit on GitLab or GitHub (`web/src/lib/repo-links.ts`), which is on origin, unlike the author's unpushed work.
 
 Privacy (`server/src/lib/deletion.ts`, `web/src/pages/Legal.tsx`): owners can delete a workspace; users can delete their account (solo workspaces go, shared ones keep their activity as "Deleted user" and pass to the earliest member); any member can export a workspace as JSON (`GET /api/workspaces/:id/export`). The privacy policy and terms are `/privacy` and `/terms`.
 
@@ -100,6 +105,8 @@ These are the product. Don't break them, and run `npm run check` after touching 
 - `requireUser` looks the user up on every request, so a deleted account's still-valid JWT gets a 401.
 - Comments explain *why* (see the existing doc comments); match that density.
 - Agent tools are defined in three places that must stay in sync: `mcp/src/tools.ts` (canonical), `web/src/lib/agent-tools.ts` (desktop console, hand-written JSON schemas, re-exported by `agent.ts`), and `COORDINATOR_TOOLS` in `coordinator/src/brain.ts`. The provider table is duplicated between `desktop/src/llm.ts` and `web/src/lib/agent-tools.ts`. `coordinator/src/contracts.test.ts` fails when a copy drifts (tool names, argument names, required arguments, `wam_propose` kinds, providers).
+- `normalizeRepoUrl` exists twice, in `server/src/lib/code-sessions.ts` and `mcp/src/changes.ts` (the bridge can't import the server); `coordinator/src/contracts.test.ts` fails if they disagree.
+- Per-person colors are for shared code only. Elsewhere agents are marked by the dot (`.agent-dot` in `index.css`), not by color-coding names, and color is never the only signal.
 - The coordinator imports other workspaces by relative source path (`../../mcp/src/tools.js`, `../../desktop/src/llm.js`) rather than through package names.
 
 ## CLI (`cli/`, on the `cli-test` branch)
@@ -114,7 +121,7 @@ These are the product. Don't break them, and run `npm run check` after touching 
 
 ## Config
 
-Root `.env` (copy `.env.example`): `DATABASE_URL` (required, `postgres://`), `JWT_SECRET`, `PORT` (4000), `WEB_ORIGIN` (comma-separated CORS origins), `HOST`, and `NSEMBLE_API_TARGET` (where Vite proxies `/api` and `/ws`, default `http://localhost:4000`). Agent clients use `WAM_URL` + `WAM_AGENT_TOKEN`. Deployment: the server on Render (`render.yaml`), the database on Neon, the web build optionally on Vercel (`web/vercel.json`).
+Root `.env` (copy `.env.example`): `DATABASE_URL` (required, `postgres://`), `JWT_SECRET`, `PORT` (4000), `WEB_ORIGIN` (comma-separated CORS origins), `HOST`, and `NSEMBLE_API_TARGET` (where Vite proxies `/api` and `/ws`, default `http://localhost:4000`). Agent clients use `WAM_URL` + `WAM_AGENT_TOKEN`; the stdio bridge also reads `WAM_SHARE_CWD` (the folder whose code it shares, default its working folder) and `WAM_SHARE_INTERVAL_MS`. The server reads `CODE_SHARE_MIN_INTERVAL_MS` and `CODE_SESSION_GAP_MS` (tests shorten them). Deployment: the server on Render (`render.yaml`), the database on Neon, the web build optionally on Vercel (`web/vercel.json`).
 
 ## Known MVP shortcuts (intentional, don't "fix" silently)
 

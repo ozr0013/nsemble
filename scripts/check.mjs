@@ -30,6 +30,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(ROOT);
 
 const STAGES = ["hygiene", "typecheck", "unit", "build", "e2e"];
+
+/** Code-sharing timings for e2e, so changes-check.mjs waits seconds, not minutes. */
+const FAST_CODE_SHARING = { CODE_SHARE_MIN_INTERVAL_MS: "1000", CODE_SESSION_GAP_MS: "8000" };
 const isWindows = process.platform === "win32";
 const SERVER_LOG = path.join(".check", "server.log");
 
@@ -38,6 +41,15 @@ const only = onlyAt > -1 ? (process.argv[onlyAt + 1] ?? "").split(",").map((s) =
 const unknown = (only ?? []).filter((s) => !STAGES.includes(s));
 if (unknown.length || (only && !only.length)) {
   console.error(`Unknown stage "${unknown.join(", ")}". Stages: ${STAGES.join(", ")}`);
+  process.exit(2);
+}
+
+/** `--e2e a,b` runs only those end-to-end scripts (npm run test:changes uses this). */
+const E2E_SCRIPTS = ["smoke", "crdt-check", "mcp-check", "deletion-check", "changes-check", "changes-sim"];
+const e2eAt = process.argv.indexOf("--e2e");
+const E2E = e2eAt > -1 ? (process.argv[e2eAt + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
+if (E2E && (!E2E.length || E2E.some((s) => !E2E_SCRIPTS.includes(s)))) {
+  console.error(`--e2e takes some of: ${E2E_SCRIPTS.join(", ")}`);
   process.exit(2);
 }
 
@@ -163,7 +175,7 @@ async function startServer(databaseUrl, port, jwtSecret) {
   fs.mkdirSync(path.dirname(SERVER_LOG), { recursive: true });
   const log = fs.openSync(SERVER_LOG, "w");
   const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "server/src/index.ts"], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret },
+    env: { ...process.env, ...FAST_CODE_SHARING, PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret },
     stdio: ["ignore", log, log],
   });
   const stop = () =>
@@ -230,14 +242,24 @@ async function e2e() {
     }
     console.log(`  server: ${server.base} (log in ${SERVER_LOG})`);
 
-    const env = { WAM_URL: server.base, DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret };
+    const env = { ...FAST_CODE_SHARING, WAM_URL: server.base, DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret };
     const results = [];
     try {
-      results.push(["smoke", await node(["scripts/smoke.mjs"], env)]);
-      const fx = await fixture(server.base);
-      results.push(["crdt-check", await node(["scripts/crdt-check.mjs", fx.token, fx.workspaceId, fx.crdtAgent], env)]);
-      results.push(["mcp-check", await node(["scripts/mcp-check.mjs", fx.mcpAgent], env)]);
-      results.push(["deletion-check", await node(["scripts/deletion-check.mjs"], env)]);
+      const want = (name) => !E2E || E2E.includes(name);
+      if (want("smoke")) results.push(["smoke", await node(["scripts/smoke.mjs"], env)]);
+      if (want("crdt-check") || want("mcp-check")) {
+        const fx = await fixture(server.base);
+        if (want("crdt-check")) {
+          results.push(["crdt-check", await node(["scripts/crdt-check.mjs", fx.token, fx.workspaceId, fx.crdtAgent], env)]);
+        }
+        if (want("mcp-check")) results.push(["mcp-check", await node(["scripts/mcp-check.mjs", fx.mcpAgent], env)]);
+      }
+      if (want("deletion-check")) results.push(["deletion-check", await node(["scripts/deletion-check.mjs"], env)]);
+      if (want("changes-check")) results.push(["changes-check", await node(["scripts/changes-check.mjs"], env)]);
+      // The simulation imports the TypeScript capture library, so it runs with tsx loaded.
+      if (want("changes-sim")) {
+        results.push(["changes-sim", await node(["--import", import.meta.resolve("tsx"), "scripts/changes-sim.mjs"], env)]);
+      }
     } catch (err) {
       results.push([`setup (${err.message})`, 1]);
     } finally {
@@ -275,4 +297,6 @@ for (const [stage, code, secs] of summary) {
 }
 const failed = summary.filter(([, code]) => code !== 0).map(([stage]) => stage);
 console.log(failed.length ? `\n${failed.length} stage(s) failed: ${failed.join(", ")}\n` : "\nAll checks passed.\n");
-process.exit(failed.length ? 1 : 0);
+// Set the code and let Node finish on its own: everything was already stopped,
+// and process.exit() makes embedded-postgres print a needless warning.
+process.exitCode = failed.length ? 1 : 0;

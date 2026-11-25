@@ -7,6 +7,8 @@ import { requireAgent, requireScope } from "../lib/auth.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { applyAction, readDoc, type DocAction } from "../lib/ydocs.js";
+import { recordShare, stopSharing } from "../lib/code-changes.js";
+import { shareSchema, wrap } from "./changes.js";
 
 /**
  * The surface an outside assistant sees, authenticated by agent token. The MCP
@@ -42,6 +44,8 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
 
   res.json({
     workspace: { id: workspace.id, name: workspace.name, goal: workspace.goal, plan: workspace.plan },
+    // The repo whose changes may be shared, so the MCP bridge knows what to compare against.
+    repo: workspace.repoUrl ? { url: workspace.repoUrl, baseBranch: workspace.baseBranch } : null,
     you: { agentId: req.agent!.id, name: req.agent!.name, scopes: req.agent!.scopes },
     members: memberRows.map((m) => m.name),
     agents: agentRows.map((a) => a.name),
@@ -54,6 +58,34 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
     })),
   });
 });
+
+/**
+ * Code changes from the clone the agent works in, shared by the MCP bridge
+ * when that clone opted in. Credited to the agent and its owner. Sharing
+ * changes no shared state, so the read scope is enough, as with messages.
+ */
+agentRouter.post(
+  "/changes",
+  requireScope("read"),
+  wrap(async (req, res) => {
+    const parsed = shareSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+    const { workspaceId, id: agentId, ownerId } = req.agent!;
+    const out = await recordShare(workspaceId, { userId: ownerId, agentId }, parsed.data);
+    res.status(out.status).json(out.body);
+  })
+);
+
+/** Stop sharing: deletes this agent's shared changes now, from one clone (?clone=) or all. */
+agentRouter.delete(
+  "/changes",
+  requireScope("read"),
+  wrap(async (req, res) => {
+    const { workspaceId, id: agentId, ownerId } = req.agent!;
+    const clone = typeof req.query.clone === "string" ? req.query.clone : undefined;
+    res.json({ ok: true, removed: await stopSharing(workspaceId, { userId: ownerId, agentId }, clone) });
+  })
+);
 
 agentRouter.get("/doc", requireScope("read"), async (req, res) => {
   const key = String(req.query.key ?? "notes");

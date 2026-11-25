@@ -163,7 +163,7 @@ check("a valid token for a missing user gets 401", (await call("/api/auth/me", {
 check("a real user's token still works", (await call("/api/auth/me", { token: owner.token })).status === 200);
 
 /* 4. Across everything this database has seen, nothing points at deleted rows. */
-for (const table of ["events", "proposals", "docs", "agents", "memberships", "sessions"]) {
+for (const table of ["events", "proposals", "docs", "agents", "memberships", "sessions", "code_snapshots", "code_views"]) {
   const n = await count(
     `SELECT count(*) AS n FROM ${table} WHERE workspace_id IS NOT NULL AND workspace_id NOT IN (SELECT id FROM workspaces)`
   );
