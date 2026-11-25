@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import type { LiveEdit } from "./live-edits.js";
 
 /**
  * In-process pub/sub used to push newly appended events and proposal changes
@@ -15,6 +16,7 @@ export type BusMessage =
   | { type: "presence"; workspaceId: string; participants: unknown[] }
   /** Shared code changed (a session updated, started, or was removed): refetch the list. */
   | { type: "changes"; workspaceId: string }
+  | { type: "live.edits"; workspaceId: string; edits: LiveEdit[] }
   /** The last message a workspace's sockets get; the server hangs up after it. */
   | { type: "workspace.deleted"; workspaceId: string }
   /**

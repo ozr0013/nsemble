@@ -5,7 +5,8 @@
   "bin": {
     "wam-mcp": "dist/index.js",
     "wam-mcp-http": "dist/http.js",
-    "wam-share": "dist/share.js"
+    "wam-share": "dist/share.js",
+    "wam-live-edits": "dist/live-edits.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -13,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test --test-reporter=spec \"src/**/*.test.ts\"",
     "http": "tsx src/http.ts",
-    "share": "tsx src/share.ts"
+    "share": "tsx src/share.ts",
+    "live-edits": "node --import tsx src/live-edits.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.13.0",

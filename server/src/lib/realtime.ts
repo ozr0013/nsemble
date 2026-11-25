@@ -11,6 +11,7 @@ import { getRoom, flush, type Room } from "./ydocs.js";
 import { subscribe, publish, type BusMessage } from "./bus.js";
 import { forAgents, recentEvents, type ShapedEvent } from "./events.js";
 import { MAX_WS_FRAME } from "./limits.js";
+import { liveEdits } from "./live-edits.js";
 import { clientFrom, closeUserSession, openUserSession, type Client } from "./sessions.js";
 
 const MSG_SYNC = 0;
@@ -250,11 +251,14 @@ function handleEvents(ws: WebSocket, workspaceId: string, who: Who, client: Clie
       return; // server-side only; it names people, so it never goes out
     }
     if (msg.type === "role.changed") return; // server-side only, for the doc sockets
+    if (msg.type === "live.edits" && who.kind !== "user") return;
     const forThem = msg.type === "event" && who.kind === "agent" ? { ...msg, event: forAgents(msg.event as ShapedEvent) } : msg;
     sendJson(ws, forThem);
     // The message just sent tells the client why; then hang up.
     if (msg.type === "workspace.deleted") ws.close(CLOSE_WORKSPACE_DELETED, "workspace deleted");
   });
+
+  if (who.kind === "user") sendJson(ws, { type: "live.edits", workspaceId, edits: liveEdits(workspaceId) });
 
   // Replay the tail of the log so a joining client has immediate context.
   void recentEvents(workspaceId, 100).then((events) => {

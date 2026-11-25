@@ -5,6 +5,7 @@ import {
   getToken,
   wsBase,
   type ChangeSummary,
+  type LiveEdit,
   wsProtocols,
   type Participant,
   type Proposal,
@@ -16,6 +17,7 @@ import { desktop, isDesktop } from "../lib/desktop";
 import { FlatPanels } from "../components/Panel";
 import SharedDoc from "../components/SharedDoc";
 import ChangesView from "../components/ChangesView";
+import LiveEdits from "../components/LiveEdits";
 import CodeSharing from "../components/CodeSharing";
 import { tintFor } from "../lib/colors";
 import Timeline from "../components/Timeline";
@@ -50,6 +52,7 @@ export default function Workspace({ me }: { me: User }) {
   const [presence, setPresence] = useState<Presence[]>([]);
   // Shared code sessions (summaries only); null until first loaded.
   const [changes, setChanges] = useState<ChangeSummary[] | null>(null);
+  const [liveEdits, setLiveEdits] = useState<{ workspaceId: string; edits: LiveEdit[] } | null>(null);
   const [goalDraft, setGoalDraft] = useState("");
   const [params, setParams] = useSearchParams();
   const tab = workspaceSection(params.get("view"));
@@ -146,11 +149,13 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "changes") void loadChanges(); // a session updated in place, or was removed
       else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
       else if (msg.type === "presence") setPresence(msg.participants);
+      else if (msg.type === "live.edits") setLiveEdits({ workspaceId: id, edits: msg.edits });
       else if (msg.type === "workspace.deleted") leaveDeleted();
     };
     // 4403: this account lost access (deleted in another tab or device). A full
     // reload re-checks the session and lands on sign-in.
     ws.onclose = (e) => {
+      if (wsRef.current === ws) setLiveEdits(null);
       if (e.code === 4403) window.location.assign("/");
     };
 
@@ -303,6 +308,7 @@ export default function Workspace({ me }: { me: User }) {
                 </div>
               )}
             </div>
+            {(tab === "chat" || tab === "activity") && <LiveEdits edits={liveEdits?.workspaceId === id ? liveEdits.edits : []} />}
             <FlatPanels.Provider value={true}>
               {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" code={code} />}
               {tab === "replay" && <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />}

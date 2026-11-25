@@ -12,6 +12,7 @@ import { shareSchema } from "./changes.js";
 import { mentionsIn, messagesFor, type Mention } from "../lib/mentions.js";
 import { autoApprove, canAutoApprove } from "../lib/proposals.js";
 import { findSecrets } from "../lib/secrets.js";
+import { liveEditSchema, updateLiveEdit } from "../lib/live-edits.js";
 import { applyAction, fitsInDoc, readDoc, readPassages, type DocAction } from "../lib/ydocs.js";
 import {
   agentCalls,
@@ -78,6 +79,18 @@ async function namedPassages(workspaceId: string, key: string) {
   }));
 }
 agentRouter.use(rateLimit(agentCalls, (req) => req.agent!.id));
+
+// Telemetry doesn't deliver controls to the model, so it must not acknowledge one.
+agentRouter.post("/live-edits", requireScope("read"), guarded(async (req, res) => {
+  const parsed = liveEditSchema.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: "invalid live edit" });
+  const { workspaceId, ownerId, id, name } = req.agent!;
+  const owner = await isMember(ownerId, workspaceId);
+  if (!owner || !canEdit(owner.role)) return void res.status(403).json({ error: "this agent's owner can't share edits" });
+  updateLiveEdit(workspaceId, { id, name }, parsed.data);
+  res.sendStatus(204);
+}));
+
 // After the rate limit, so a refused call doesn't count as the agent having seen a directive.
 agentRouter.use(deliverControl);
 const limitWrites = rateLimit(agentWrites, (req) => req.agent!.id);
