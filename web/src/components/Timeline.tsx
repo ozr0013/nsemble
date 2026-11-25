@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeSummary, Participant, WamEvent } from "../lib/api";
 import type { Tint } from "../lib/colors";
 import Panel, { clock } from "./Panel";
@@ -99,9 +99,11 @@ function MessageText({ text, mentions }: { text: string; mentions?: Participant[
 
 /** The start of the @name being typed at the caret, or -1 if there isn't one. */
 function mentionStart(text: string, caret: number) {
+  if (caret <= 0) return -1;
   const at = text.lastIndexOf("@", caret - 1);
-  if (at === -1 || (at > 0 && !/\s/.test(text[at - 1]))) return -1;
-  return text.slice(at, caret).includes("\n") ? -1 : at;
+  if (at === -1 || (at > 0 && /[\p{L}\p{N}_.]/u.test(text[at - 1]))) return -1;
+  const query = text.slice(at + 1, caret);
+  return /^\s|[\r\n]/.test(query) ? -1 : at;
 }
 
 /** People and Agents narrow by who acted; system events show only under All. */
@@ -111,9 +113,12 @@ const FILTERS: [Filter, string][] = [["all", "All"], ["user", "People"], ["agent
 export default function Timeline({ events, onSend, className = "", view = "chat", readOnly = false, participants = [], code }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity"; readOnly?: boolean; participants?: Participant[]; code?: CodeLinks }) {
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const mentionList = useRef<HTMLUListElement>(null);
+  const mentionListId = useId();
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const [focused, setFocused] = useState(false);
   const followLatest = useRef(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -126,36 +131,68 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
   }, [events.length, view, filter]);
 
   const at = mentionStart(draft, caret);
+  const query = at === -1 ? null : draft.slice(at + 1, caret).toLowerCase();
   const suggestions = useMemo(() => {
-    if (at === -1 || dismissed) return [];
-    const query = draft.slice(at + 1, caret).toLowerCase();
-    return participants.filter((p) => p.name.toLowerCase().startsWith(query)).slice(0, 6);
-  }, [at, caret, draft, dismissed, participants]);
+    if (query === null) return [];
+    const matches = participants.filter((p) => p.name.toLowerCase().includes(query));
+    return matches.sort((a, b) =>
+      Number(b.name.toLowerCase().startsWith(query)) - Number(a.name.toLowerCase().startsWith(query)),
+    );
+  }, [participants, query]);
+  // Keep matching multi-word names, but stop suggesting after ordinary prose resumes.
+  const showMentions = focused && !dismissed && query !== null && (suggestions.length > 0 || !/\s/.test(query));
+  const activeIndex = Math.min(picked, suggestions.length - 1);
+  const activeOptionId = showMentions && activeIndex >= 0 ? `${mentionListId}-${activeIndex}` : undefined;
+
+  useEffect(() => {
+    const menu = mentionList.current;
+    const option = menu?.children.item(activeIndex) as HTMLElement | null;
+    if (!showMentions || !menu || !option) return;
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < menu.scrollTop) menu.scrollTop = top;
+    if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight;
+  }, [activeIndex, query, showMentions]);
+
+  function updateCaret(target: HTMLTextAreaElement) {
+    const nextCaret = target.selectionStart === target.selectionEnd ? target.selectionStart : -1;
+    if (nextCaret !== caret) {
+      setCaret(nextCaret);
+      setPicked(0);
+    }
+  }
 
   function edit(e: React.ChangeEvent<HTMLTextAreaElement>) {
     setDraft(e.target.value);
-    setCaret(e.target.selectionStart);
+    updateCaret(e.target);
     setPicked(0);
     setDismissed(false);
   }
 
   function mention(p: Participant) {
-    const next = `${draft.slice(0, at)}@${p.name} ${draft.slice(caret)}`;
-    const position = at + p.name.length + 2;
-    setDraft(next);
+    // If the caret is inside a word, complete it without overwriting following words.
+    const rest = draft.slice(caret).replace(/^[\p{L}\p{M}\p{N}_'-]+/u, "");
+    const suffix = rest && /^[\s,.;:!?)\]}]/u.test(rest) ? "" : " ";
+    const inserted = `@${p.name}${suffix}`;
+    const position = at + inserted.length + (rest.startsWith(" ") ? 1 : 0);
+    setDraft(`${draft.slice(0, at)}${inserted}${rest}`);
     setCaret(position);
-    // After React has rendered the new text, or the caret lands at its end.
+    setDismissed(true);
     requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(position, position); });
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
-    if (suggestions.length > 0) {
+    if (showMentions && e.key === "Escape") {
+      e.preventDefault();
+      setDismissed(true);
+      return;
+    }
+    if (showMentions && activeIndex >= 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       const count = suggestions.length;
-      if (e.key === "ArrowDown") { e.preventDefault(); setPicked((picked + 1) % count); return; }
-      if (e.key === "ArrowUp") { e.preventDefault(); setPicked((picked - 1 + count) % count); return; }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mention(suggestions[Math.min(picked, count - 1)]); return; }
-      if (e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); setPicked((activeIndex + 1) % count); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setPicked((activeIndex - 1 + count) % count); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); mention(suggestions[activeIndex]); return; }
     }
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
   }
@@ -217,21 +254,55 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
       </ul>
       {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
         <label htmlFor="workspace-message" className="block text-[11px] font-medium text-app-muted">Message the workspace</label>
-        {suggestions.length > 0 && (
-          <ul role="listbox" aria-label="Mention someone" className="rounded-lg border border-white/15 bg-app-surface p-1">
-            {suggestions.map((p, i) => (
-              <li key={`${p.kind}:${p.id}`} role="option" aria-selected={i === picked}>
-                {/* mouseDown, because a click would blur the textarea first and lose the caret. */}
-                <button type="button" onMouseDown={(e) => { e.preventDefault(); mention(p); }} className={`flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[12.5px] ${i === picked ? "bg-white/[.1] text-app-text" : "text-app-muted hover:bg-white/[.05]"}`}>
-                  <span className="truncate">{p.name}</span>
-                  <span className={`shrink-0 text-[10px] ${p.kind === "agent" ? "text-app-accent" : "text-app-muted"}`}>{p.kind === "agent" ? "Agent" : "Person"}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
         <div className="flex items-end gap-2">
-          <textarea id="workspace-message" ref={input} className="field min-h-[2.75rem] max-h-28" rows={1} placeholder="Write a message…" value={draft} onChange={edit} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKeyDown} />
+          <div className="relative min-w-0 flex-1">
+            <div hidden={!showMentions} className="absolute bottom-full left-0 z-10 mb-2 w-full max-w-xs overflow-hidden rounded-xl border border-white/15 bg-app-raised shadow-xl shadow-black/40">
+              <ul
+                id={mentionListId}
+                ref={mentionList}
+                role="listbox"
+                aria-label="Mention a workspace member or agent"
+                hidden={suggestions.length === 0}
+                className="scroll relative max-h-40 overflow-y-auto overscroll-contain p-1"
+              >
+                {showMentions && suggestions.map((p, i) => (
+                  <li
+                    key={`${p.kind}:${p.id}`}
+                    id={`${mentionListId}-${i}`}
+                    role="option"
+                    aria-selected={i === activeIndex}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => mention(p)}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 ${i === activeIndex ? "bg-white/[.1]" : "hover:bg-white/[.05]"}`}
+                  >
+                    <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center border text-[11px] font-medium ${p.kind === "agent" ? "rounded-lg border-app-accent/25 bg-app-accent/10 text-app-accent" : "rounded-full border-white/15 bg-white/[.07] text-app-text"}`}>{p.kind === "agent" ? "✳" : p.name.slice(0, 1).toUpperCase()}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-medium leading-4 text-app-text">{p.name}</span>
+                      <span className={`block text-[11px] leading-4 ${p.kind === "agent" ? "text-app-accent" : "text-app-muted"}`}>{p.kind === "agent" ? "Agent" : "Person"}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {showMentions && suggestions.length === 0 && <p role="status" className="px-3 py-2.5 text-[12px] text-app-muted">No matching people or agents.</p>}
+            </div>
+            <textarea
+              id="workspace-message"
+              ref={input}
+              className="field block min-h-[2.75rem] max-h-28"
+              rows={1}
+              placeholder="Write a message…"
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-controls={mentionListId}
+              aria-activedescendant={activeOptionId}
+              value={draft}
+              onChange={edit}
+              onFocus={(e) => { setFocused(true); updateCaret(e.currentTarget); }}
+              onBlur={() => setFocused(false)}
+              onSelect={(e) => updateCaret(e.currentTarget)}
+              onKeyDown={onKeyDown}
+            />
+          </div>
           <button className="btn-go mb-0.5 px-3 py-2" disabled={sending || !draft.trim()}>{sending ? "Sending…" : "Send"}</button>
         </div>
         <p className="text-[10.5px] leading-relaxed text-app-muted">Shared with your workspace. Type @ to mention someone. Shift + Enter for a new line.</p>
