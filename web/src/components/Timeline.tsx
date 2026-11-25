@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Participant, WamEvent } from "../lib/api";
+import type { ChangeSummary, Participant, WamEvent } from "../lib/api";
+import type { Tint } from "../lib/colors";
 import Panel, { clock } from "./Panel";
+import { Dot, NewBadge } from "./CodeMarks";
+
+/** What Activity needs to make "changed code" entries live and clickable. */
+export type CodeLinks = {
+  /** Shared sessions still in the workspace, by id. */
+  byId: Map<string, ChangeSummary>;
+  tintOf: (c: ChangeSummary) => Tint;
+  openId: string | null;
+  open: (snapshotId: string) => void;
+};
 
 export const LABELS: Record<string, string> = {
   "session.created": "opened the workspace",
@@ -22,6 +33,8 @@ export const LABELS: Record<string, string> = {
   "agent.acknowledged": "acknowledged",
   "doc.updated": "wrote to the doc",
   "workspace.exported": "downloaded a copy of the workspace",
+  "repo.linked": "linked the repo",
+  "code.changed": "changed code",
 };
 
 const TONE: Record<string, string> = {
@@ -33,6 +46,12 @@ const TONE: Record<string, string> = {
   "agent.controlled": "text-amber-300",
   "doc.updated": "text-app-text underline decoration-app-accent decoration-2 underline-offset-2",
 };
+
+/** "3 files +40 −8" from a code.changed payload or a change summary. */
+export function changeSummary(c: { fileCount?: unknown; added?: unknown; removed?: unknown }) {
+  const files = Number(c.fileCount ?? 0);
+  return `${files} file${files === 1 ? "" : "s"} +${Number(c.added ?? 0)} −${Number(c.removed ?? 0)}`;
+}
 
 const CONTROL_VERBS: Record<string, string> = { pause: "Paused", resume: "Resumed", cancel: "Stopped", redirect: "Gave a new task to" };
 const CONTROL_NOUNS: Record<string, string> = { pause: "pause", resume: "resume", cancel: "stop", redirect: "new task" };
@@ -55,6 +74,8 @@ export function detail(e: WamEvent) {
   if (e.type === "member.removed") return p.name;
   if (e.type === "member.role_changed") return `${p.name} is now a ${p.role}`;
   if (e.type === "member.left") return p.newOwnerName ? `${p.newOwnerName} now owns the workspace` : "";
+  if (e.type === "code.changed") return changeSummary(p);
+  if (e.type === "repo.linked") return p.repoUrl ? `${p.repoUrl} · compared with ${p.baseBranch}` : "No repo linked";
   return "";
 }
 
@@ -87,7 +108,7 @@ function mentionStart(text: string, caret: number) {
 type Filter = "all" | "user" | "agent";
 const FILTERS: [Filter, string][] = [["all", "All"], ["user", "People"], ["agent", "Agents"]];
 
-export default function Timeline({ events, onSend, className = "", view = "chat", readOnly = false, participants = [] }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity"; readOnly?: boolean; participants?: Participant[] }) {
+export default function Timeline({ events, onSend, className = "", view = "chat", readOnly = false, participants = [], code }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity"; readOnly?: boolean; participants?: Participant[]; code?: CodeLinks }) {
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [caret, setCaret] = useState(0);
@@ -180,6 +201,8 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
                 </div>
               </div>
             </li>
+          ) : e.type === "code.changed" ? (
+            <CodeEntry key={e.id} event={e} code={code} />
           ) : (
             <li key={e.id} className="flex items-start gap-3 border-b border-white/[.05] py-3 last:border-0">
               <span aria-hidden="true" className={`mt-0.5 text-[13px] ${TONE[e.type] ?? "text-app-muted"}`}>{e.type === "proposal.approved" || e.type === "proposal.auto_approved" ? "✓" : "·"}</span>
@@ -215,5 +238,54 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
         {error && <p role="alert" className="text-[12px] text-red-300">{error}</p>}
       </form>}
     </Panel>
+  );
+}
+
+/**
+ * One work session's entry: the session's counts as they are now (it updates
+ * in place while its author works), in its author's color, opening it file by
+ * file. Once removed, it keeps what the log recorded and no longer opens.
+ */
+function CodeEntry({ event: e, code }: { event: WamEvent; code?: CodeLinks }) {
+  const session = code?.byId.get(String(e.payload.snapshotId ?? ""));
+  const open = code?.openId === session?.id;
+  const tint = session && code ? code.tintOf(session) : null;
+  const body = (
+    <>
+      <span className="mt-[5px] flex w-[13px] shrink-0 justify-center">
+        {tint ? <Dot tint={tint} agent={session!.agent !== null} /> : <span aria-hidden="true" className="text-[13px] leading-none text-app-muted">·</span>}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[12px] leading-relaxed">
+          <span className="font-medium text-app-text">{e.actor.name}</span> <span className="text-app-muted">{LABELS["code.changed"]}</span>
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-relaxed text-app-muted">
+          <span className="font-mono text-[11.5px]">{changeSummary(session ?? e.payload)}</span>
+          {session?.branch && <span className="truncate font-mono text-[11px] text-app-faint">{session.branch}</span>}
+          {session && tint && session.newFiles > 0 && <NewBadge tint={tint}>{session.newFiles} NEW</NewBadge>}
+          {!session && <span className="text-[11px] text-app-faint">no longer shared</span>}
+        </p>
+      </div>
+      <span className="mt-0.5 flex shrink-0 flex-col items-end gap-1">
+        <time dateTime={e.createdAt} className="text-[10px] text-app-muted">{clock(e.createdAt)}</time>
+        {session && <span className="text-[10.5px] text-app-faint">{open ? "Open" : "View →"}</span>}
+      </span>
+    </>
+  );
+  return (
+    <li className="border-b border-white/[.05] last:border-0">
+      {session && code ? (
+        <button
+          aria-pressed={open}
+          onClick={() => code.open(session.id)}
+          title="Open these changes file by file"
+          className={`-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-lg px-2 py-3 text-left transition ${open ? "bg-white/[.07]" : "hover:bg-white/[.04]"}`}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="flex items-start gap-3 py-3">{body}</div>
+      )}
+    </li>
   );
 }

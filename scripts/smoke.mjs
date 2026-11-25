@@ -915,10 +915,12 @@ check("a throttled agent can still read", stillReads.status === 200);
 // whatever runs after it from this same address.
 if (process.env.DATABASE_URL) {
   const port = 4300 + (unique % 500);
-  const second = spawn("npx", ["tsx", "server/src/index.ts"], {
+  // Node with the tsx loader rather than `npx tsx`: npx is a .cmd script on
+  // Windows, which spawn can't run without a shell, and killing node directly
+  // needs no process group.
+  const second = spawn(process.execPath, ["--import", "tsx", "server/src/index.ts"], {
     env: { ...process.env, PORT: String(port), RATE_LIMIT_AUTH_IP: "3" },
     stdio: "ignore",
-    detached: true,
   });
   const url = `http://localhost:${port}`;
   for (let i = 0; i < 100; i++) {
@@ -932,14 +934,14 @@ if (process.env.DATABASE_URL) {
       body: JSON.stringify({ email: `nobody+${Math.random()}@wam.test`, password: "password123" }),
     }).then((r) => r.status);
   const fromOneIp = await statuses(4, attempt);
-  process.kill(-second.pid);
+  second.kill();
   check("too many sign-ins from one IP get a 429", fromOneIp.join() === "401,401,401,429", fromOneIp.join());
 }
 
 /* 21. a server with no signing secret must not start */
 if (process.env.DATABASE_URL) {
   const boot = (env) =>
-    spawnSync("npx", ["tsx", "server/src/index.ts"], {
+    spawnSync(process.execPath, ["--import", "tsx", "server/src/index.ts"], {
       env: { ...process.env, PORT: "0", ...env },
       encoding: "utf8",
       timeout: 30_000,

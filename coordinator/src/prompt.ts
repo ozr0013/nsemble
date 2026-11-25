@@ -80,6 +80,10 @@ export function describeEvent(e: WorkspaceEvent): string {
     case "doc.updated": return p.via === "proposal"
       ? `#${e.seq} doc "${clip(p.docKey, 40) || "notes"}" changed by ${e.actor.name}'s approved proposal`
       : `#${e.seq} ${who} edited doc "${clip(p.docKey, 40) || "notes"}" directly`;
+    case "code.changed": return `#${e.seq} ${who} shared code changes: ${Number(p.fileCount ?? 0)} file(s) +${Number(p.added ?? 0)} −${Number(p.removed ?? 0)}`;
+    case "repo.linked": return p.repoUrl
+      ? `#${e.seq} ${who} linked the workspace to repo ${clip(p.repoUrl, 120)} (compared with ${clip(p.baseBranch, 60)})`
+      : `#${e.seq} ${who} unlinked the workspace's repo`;
     default: return `#${e.seq} ${who} ${e.type} ${clip(JSON.stringify(p), 160)}`;
   }
 }

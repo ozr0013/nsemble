@@ -14,7 +14,7 @@ import { agentRouter } from "./routes/agent.js";
 import { jwtSecret } from "./lib/auth.js";
 import { attachRealtime } from "./lib/realtime.js";
 import { startSessionUpkeep } from "./lib/sessions.js";
-import { MAX_BODY } from "./lib/limits.js";
+import { MAX_BODY, MAX_SHARE_BODY } from "./lib/limits.js";
 
 jwtSecret(); // Refuse to start with forgeable sessions.
 
@@ -31,6 +31,11 @@ const WEB_ORIGIN = process.env.WEB_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? 
 // app) are not browsers and are unaffected by CORS.
 const ORIGINS = WEB_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
 app.use(cors({ origin: ORIGINS.length === 1 ? ORIGINS[0] : ORIGINS, credentials: true }));
+// A code share carries up to 1 MB of patch, which JSON escaping makes larger,
+// so its two routes get their own parser first (the general one then skips them).
+const shareBody = express.json({ limit: MAX_SHARE_BODY });
+app.use("/api/workspaces/:workspaceId/changes", shareBody);
+app.use("/api/agent/changes", shareBody);
 app.use(express.json({ limit: MAX_BODY }));
 app.use(cookieParser());
 

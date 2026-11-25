@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, max, sql } from "drizzle-orm";
 import { db, id as newId, now, agents, events, users } from "../db/index.js";
 import { publish } from "./bus.js";
+import { actorOf } from "./anonymize.js";
 
 export type EventType =
   | "session.created"
@@ -23,17 +24,15 @@ export type EventType =
   | "proposal.auto_approved"
   | "proposal.rejected"
   | "doc.updated"
-  | "workspace.exported";
+  | "workspace.exported"
+  | "repo.linked"
+  | "code.changed";
 
 type Actor = { userId?: string | null; agentId?: string | null };
 
-/**
- * What a deleted account, or an agent it owned, is called from then on. Their
- * events keep the old ids, which now point at nothing, so attribution stays
- * structurally intact while the person is no longer identifiable.
- */
-export const DELETED_USER = "Deleted user";
-export const DELETED_AGENT = "Deleted agent";
+// Re-exported so routes keep importing them from here; they live in
+// anonymize.ts with the rest of the deleted-account rules.
+export { DELETED_AGENT, DELETED_USER } from "./anonymize.js";
 
 export type ShapedEvent = {
   id: string;
@@ -137,25 +136,6 @@ export async function shapeEvents(rows: EventRow[]): Promise<ShapedEvent[]> {
     createdAt: r.createdAt,
     actor: actorOf(r, agentById, userById),
   }));
-}
-
-/** An id with no row behind it belonged to a deleted account; it is not "system". */
-function actorOf(
-  r: EventRow,
-  agentById: Map<string, { id: string; name: string; ownerId: string }>,
-  userById: Map<string, { id: string; name: string }>
-): ShapedEvent["actor"] {
-  if (r.actorAgentId) {
-    const agent = agentById.get(r.actorAgentId);
-    return agent
-      ? { kind: "agent", id: agent.id, name: agent.name, ownerId: agent.ownerId }
-      : { kind: "agent", id: r.actorAgentId, name: DELETED_AGENT };
-  }
-  if (r.actorUserId) {
-    const user = userById.get(r.actorUserId);
-    return user ? { kind: "user", id: user.id, name: user.name } : { kind: "user", id: r.actorUserId, name: DELETED_USER };
-  }
-  return { kind: "system", id: "system", name: "system" };
 }
 
 async function shapeOne(row: EventRow) {

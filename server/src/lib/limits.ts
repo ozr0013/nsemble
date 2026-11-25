@@ -6,6 +6,8 @@ import type { NextFunction, Request, RequestHandler, Response } from "express";
  */
 
 export const MAX_BODY = "1mb";
+/** A shared code session: up to 1 MB of patch (lib/code-changes.ts), plus its file list and JSON escaping. */
+export const MAX_SHARE_BODY = "2mb";
 export const MAX_TITLE = 300;
 export const MAX_RATIONALE = 5_000;
 export const MAX_MESSAGE = 10_000;

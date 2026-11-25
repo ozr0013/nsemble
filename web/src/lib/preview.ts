@@ -1,9 +1,9 @@
-import type { AgentInfo, Proposal, User, WamEvent, WorkspaceDetail } from "./api";
+import type { AgentInfo, ChangeDetail, Proposal, User, WamEvent, WorkspaceDetail } from "./api";
 
 // This module is loaded only by the frontend preview. All edits live in memory.
 export const previewUser: User = { id: "preview-luke", name: "Luke", email: "luke@example.test" };
 const teammate: User = { id: "preview-omar", name: "Omar", email: "omar@example.test" };
-type PreviewWorkspace = { detail: WorkspaceDetail; doc: string; events: WamEvent[]; proposals: Proposal[] };
+type PreviewWorkspace = { detail: WorkspaceDetail; doc: string; events: WamEvent[]; proposals: Proposal[]; changes: ChangeDetail[] };
 const changes = new EventTarget();
 const rooms = new Map<string, PreviewWorkspace>();
 const now = () => new Date().toISOString();
@@ -18,7 +18,7 @@ function addEvent(room: PreviewWorkspace, type: string, payload: WamEvent["paylo
 function createRoom(id: string, name: string, goal: string): PreviewWorkspace {
   const room: PreviewWorkspace = {
     detail: { id, name, goal, plan: "", members: [{ ...previewUser, role: "owner" }], agents: [] },
-    doc: "", events: [], proposals: [],
+    doc: "", events: [], proposals: [], changes: [],
   };
   addEvent(room, "session.created", { name });
   rooms.set(id, room);
@@ -42,6 +42,57 @@ example.proposals.push({
   agent: { id: sampleAgent.id, name: sampleAgent.name, owner: { id: previewUser.id, name: previewUser.name } },
 });
 addEvent(example, "proposal.created", { proposalId: example.proposals[0].id, title: example.proposals[0].title, action: example.proposals[0].action }, { kind: "agent", id: sampleAgent.id, name: sampleAgent.name });
+
+// Shared code: Omar's work session, and one from Luke's agent.
+example.detail.repoUrl = "capstone.cs.utah.edu/ensemble/frontpage";
+example.detail.baseBranch = "main";
+function sampleChange(id: string, person: User, agent: AgentInfo | null, branch: string, patch: string, files: { path: string; added: number; removed: number; new: boolean }[]): ChangeDetail {
+  const counts = { fileCount: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) };
+  const event = addEvent(example, "code.changed", { snapshotId: id, ...counts }, agent ? { kind: "agent", id: agent.id, name: agent.name } : { kind: "user", id: person.id, name: person.name });
+  return {
+    id, person: { id: person.id, name: person.name }, agent: agent && { id: agent.id, name: agent.name }, cloneId: `${id}-clone`, via: agent ? "mcp" : "cli",
+    branch, baseCommit: "3f61706a", headCommit: "9c1e2b4d", truncated: false, eventId: event.id, createdAt: now(), updatedAt: now(), seenAt: null,
+    ...counts, newFiles: files.filter((f) => f.new).length, files, patch,
+  };
+}
+example.changes.push(
+  sampleChange("preview-change-omar", teammate, null, "omar/hero", `diff --git a/src/pages/Landing.tsx b/src/pages/Landing.tsx
+--- a/src/pages/Landing.tsx
++++ b/src/pages/Landing.tsx
+@@ -12,6 +12,8 @@ export default function Landing() {
+   return (
+     <main className="landing">
+-      <h1>Work with agents</h1>
++      <h1>One workspace for your team and its agents</h1>
++      <p className="lede">Share context, follow progress, and approve changes together.</p>
+       <Hero />
+     </main>
+   );
+diff --git a/src/components/Hero.tsx b/src/components/Hero.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/components/Hero.tsx
+@@ -0,0 +1,5 @@
++export function Hero() {
++  return (
++    <section className="hero" aria-label="What nsemble does" />
++  );
++}
+`, [
+    { path: "src/components/Hero.tsx", added: 5, removed: 0, new: true },
+    { path: "src/pages/Landing.tsx", added: 2, removed: 1, new: false },
+  ]),
+  sampleChange("preview-change-agent", previewUser, sampleAgent, "opencode/copy", `diff --git a/docs/copy.md b/docs/copy.md
+--- a/docs/copy.md
++++ b/docs/copy.md
+@@ -1,4 +1,4 @@
+ # Landing copy
+ 
+-Ensemble helps teams.
++Ensemble is a shared workspace for your team and the agents you already use.
+ Every agent change is reviewed by a person first.
+`, [{ path: "docs/copy.md", added: 1, removed: 1, new: true }]),
+);
 
 function roomFor(id: string) {
   const room = rooms.get(id);
@@ -90,6 +141,11 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
       if (method === "PATCH") {
         if (typeof body.goal === "string") { room.detail.goal = body.goal; addEvent(room, "goal.set", { goal: body.goal }); }
         if (typeof body.plan === "string") { room.detail.plan = body.plan; addEvent(room, "plan.set", { plan: body.plan }); }
+        if (typeof body.repoUrl === "string") {
+          room.detail.repoUrl = body.repoUrl.trim();
+          room.detail.baseBranch = body.baseBranch ?? room.detail.baseBranch ?? "main";
+          addEvent(room, "repo.linked", { repoUrl: room.detail.repoUrl, baseBranch: room.detail.baseBranch });
+        }
       }
       result = { workspace: room.detail, doc: room.doc };
     } else if (resource === "events") result = { events: room.events.filter((e) => e.seq > Number(query.get("since") ?? -1)) };
@@ -129,6 +185,24 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
     } else if (resource === "agents" && method === "PATCH") {
       room.detail.agents = room.detail.agents.map((agent) => agent.id === itemId ? { ...agent, trust: body.trust } : agent);
       result = { ok: true };
+    } else if (resource === "changes" && method === "GET" && !itemId) {
+      result = { changes: room.changes.map(({ files: _files, patch: _patch, ...summary }) => summary) };
+    } else if (resource === "changes" && method === "GET") {
+      const change = room.changes.find((c) => c.id === itemId);
+      if (!change) throw new Error("those changes are no longer shared");
+      result = { change };
+    } else if (resource === "changes" && method === "POST" && decision === "seen") {
+      const change = room.changes.find((c) => c.id === itemId);
+      if (change) {
+        change.seenAt = now();
+        change.files = change.files.map((f) => ({ ...f, new: false }));
+        change.newFiles = 0;
+      }
+      result = { ok: true };
+    } else if (resource === "changes" && method === "DELETE") {
+      const before = room.changes.length;
+      room.changes = room.changes.filter((c) => !(c.cloneId === query.get("clone") || (c.agent && c.agent.id === query.get("agent"))));
+      result = { ok: true, removed: before - room.changes.length };
     } else if (resource === "proposals" && method === "GET") result = { proposals: room.proposals };
     else if (resource === "proposals" && itemId === "decide") {
       const status = body.decision === "approve" ? "approved" : "rejected";

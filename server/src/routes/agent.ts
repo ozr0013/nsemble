@@ -3,10 +3,12 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db, id as newId, now, agents, memberships, proposals, users, workspaces } from "../db/index.js";
-import { guarded, requireAgent, requireScope } from "../lib/auth.js";
+import { canEdit, guarded, isMember, requireAgent, requireScope } from "../lib/auth.js";
 import { deliverControl, requireRunning } from "../lib/control.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, forAgents, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
+import { recordShare, stopSharing } from "../lib/code-changes.js";
+import { shareSchema } from "./changes.js";
 import { mentionsIn, messagesFor, type Mention } from "../lib/mentions.js";
 import { autoApprove, canAutoApprove } from "../lib/proposals.js";
 import { findSecrets } from "../lib/secrets.js";
@@ -107,6 +109,8 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
 
   res.json({
     workspace: { id: workspace.id, name: workspace.name, goal: workspace.goal, plan: workspace.plan },
+    // The repo whose changes may be shared, so the MCP bridge knows what to compare against.
+    repo: workspace.repoUrl ? { url: workspace.repoUrl, baseBranch: workspace.baseBranch } : null,
     you: { agentId: req.agent!.id, name: req.agent!.name, scopes: req.agent!.scopes, trust: req.agent!.trust },
     members: memberRows.map((m) => m.name),
     agents: agentRows.map((a) => a.name),
@@ -121,6 +125,37 @@ agentRouter.get("/context", requireScope("read"), async (req, res) => {
     })),
   });
 });
+
+/**
+ * Code changes from the clone the agent works in, shared by the MCP bridge
+ * when that clone opted in. Credited to the agent and its owner. Sharing
+ * changes no shared state, so the read scope is enough, as with messages.
+ */
+agentRouter.post(
+  "/changes",
+  requireScope("read"),
+  guarded(async (req, res) => {
+    const parsed = shareSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+    const { workspaceId, id: agentId, ownerId } = req.agent!;
+    // An agent shares as its owner does, so not for an owner who is now a viewer.
+    const owner = await isMember(ownerId, workspaceId);
+    if (!owner || !canEdit(owner.role)) return res.status(403).json({ error: "this agent's owner can't change the workspace" });
+    const out = await recordShare(workspaceId, { userId: ownerId, agentId }, parsed.data);
+    res.status(out.status).json(out.body);
+  })
+);
+
+/** Stop sharing: deletes this agent's shared changes now, from one clone (?clone=) or all. */
+agentRouter.delete(
+  "/changes",
+  requireScope("read"),
+  guarded(async (req, res) => {
+    const { workspaceId, id: agentId, ownerId } = req.agent!;
+    const clone = typeof req.query.clone === "string" ? req.query.clone : undefined;
+    res.json({ ok: true, removed: await stopSharing(workspaceId, { userId: ownerId, agentId }, clone) });
+  })
+);
 
 agentRouter.get("/doc", requireScope("read"), async (req, res) => {
   const key = String(req.query.key ?? "notes");

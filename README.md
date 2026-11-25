@@ -44,6 +44,7 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | **Session replay** | Scrub through the log and watch the document and proposals rebuild, then export the session |
 | **Conflict detection** | Flags when two agents have pending proposals touching the same document |
 | **Mentions and notes** | @mention a teammate or an agent in chat, or leave an agent a note it picks up on its next poll |
+| **Shared code changes** | Each person's and agent's uncommitted and unmerged work in the linked repo, file by file, colored per person (opt in per clone) |
 
 ## Tech stack
 
@@ -120,6 +121,22 @@ Edit the existing files in `web/src/` to change the UI; Vite updates the
 preview as you save. Sample data lives in `web/src/lib/preview.ts`. This mode
 is available only during development; regular `npm run dev` and production
 builds use the real API.
+
+### Try the code-changes view with a simulated team
+
+```bash
+npm install
+npm run test:ui
+```
+
+This starts a throwaway database and server, runs a simulated team sharing real git changes, starts the web app on its own port (5175, or the next free one), and opens your browser at the sign-in page. It never touches your `.env` or your real database, and it doesn't collide with `npm run dev`. Sign in with:
+
+| Email | Password | Who |
+| --- | --- | --- |
+| `luke@demo.test` | `password123` | A teammate. Archer's work is NEW to him |
+| `archer@demo.test` | `password123` | The workspace owner. He also owns the agent "Archer's Claude" |
+
+Open "Simulated sprint", go to **Activity**, and click a "changed code" entry. It opens that person's or agent's changes file by file, in their color. Use "Show whole file" to read a change in context. **Team & plan** shows the linked repo and who is sharing. For a few minutes the simulated agent keeps editing, so you can watch its entry update. The terminal prints the clones' folders if you want to make edits of your own. The "View on GitLab" links point at a demo repo that doesn't exist. Press Ctrl-C to stop; that deletes the database and the clones.
 
 ## Connecting an agent
 
@@ -223,7 +240,24 @@ document changes become proposals for human approval. See the
 
 ## Testing
 
-Point these at a throwaway database, since they create users and delete workspaces. Start the server, then run:
+One command runs everything CI runs. It needs no database setup: it starts a throwaway Postgres, uses it, and deletes it.
+
+```bash
+npm run check                       # about a minute
+npm run check -- --only unit        # or just some stages: hygiene, typecheck, unit, build, e2e
+```
+
+| Stage | What it checks |
+| --- | --- |
+| hygiene | No merge-conflict markers, agent tokens or private keys in the repo |
+| typecheck | Every workspace (`npm run typecheck`) |
+| unit | Every workspace's unit tests (`npm test`), including a contract test that the agent tools and model providers copied across packages still match |
+| build | The web app and the MCP bridge |
+| e2e | The real server on a throwaway database: the smoke suite, the realtime (CRDT) check, the MCP bridge check, a database-level deletion check, and the code-sharing checks plus a simulated team sharing real git changes (`npm run test:changes` runs just those) |
+
+The same stages run in GitLab CI (`.gitlab-ci.yml`) on every merge request. Never point the checks at a real database: they register users and delete workspaces and an account.
+
+The end-to-end scripts also run on their own against a server you started. Point these at a throwaway database, since they create users and delete workspaces:
 
 ```bash
 npm run smoke            # API, approval gate, roles, limits, export, and deletion checks
@@ -231,7 +265,7 @@ npm run check:realtime   # concurrent editing, persistence, and the MCP bridge e
 npm test -w desktop      # desktop app unit tests
 ```
 
-Some smoke checks read the database directly, so set `DATABASE_URL` to the same one the server uses, or they are skipped. GitLab CI runs all of this on every merge request (`.gitlab-ci.yml`).
+Some smoke checks read the database directly, so set `DATABASE_URL` to the same one the server uses, or they are skipped.
 
 The smoke suite verifies that a proposal does not change the document, an agent without `write` cannot write directly, rejected proposals leave the document alone, approved ones land, a decision cannot be made twice, the log has no gaps, agent actions are attributed to the agent rather than its owner, revoked tokens stop working, raw agent and invite tokens never reach the database, joining needs a valid invite, viewers and read-only agents can't change the doc even over its websocket, batches and trust levels leave a complete log, runaway agents get 429s, the server refuses to start without a real `JWT_SECRET`, only the owner can delete a workspace, which hangs up its open sockets and cuts off its agents, and deleting an account signs it out everywhere, hands its shared workspaces on, and leaves its name nowhere in the shared log.
 

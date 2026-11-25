@@ -13,6 +13,8 @@ export type BusMessage =
   | { type: "proposals"; workspaceId: string }
   | { type: "agents"; workspaceId: string }
   | { type: "presence"; workspaceId: string; participants: unknown[] }
+  /** Shared code changed (a session updated, started, or was removed): refetch the list. */
+  | { type: "changes"; workspaceId: string }
   /** The last message a workspace's sockets get; the server hangs up after it. */
   | { type: "workspace.deleted"; workspaceId: string }
   /**

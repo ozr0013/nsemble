@@ -58,9 +58,41 @@ export type WorkspaceDetail = {
   name: string;
   goal: string;
   plan: string;
+  /** The repo whose code members may share, normalized ("host/group/name"); "" when none is linked. */
+  repoUrl?: string;
+  /** What shared changes are compared with, usually main. */
+  baseBranch?: string;
+  /** In join order, which is what gives each person their color. */
   members: Member[];
   agents: AgentInfo[];
 };
+
+/** One person's or agent's shared work session: counts only, never code. */
+export type ChangeSummary = {
+  id: string;
+  person: { id: string; name: string };
+  /** Set when an agent shared it; `person` is then the agent's owner. */
+  agent: { id: string; name: string } | null;
+  cloneId: string;
+  via: string;
+  branch: string;
+  baseCommit: string;
+  headCommit: string;
+  fileCount: number;
+  added: number;
+  removed: number;
+  truncated: boolean;
+  eventId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** When you last opened it, or null if you never have. */
+  seenAt: string | null;
+  /** Files changed since you last opened it. */
+  newFiles: number;
+};
+/** `full`: the patch holds the whole file, so it can be read in context; otherwise just the changed parts. */
+export type ChangedFile = { path: string; added: number; removed: number; tooLarge?: boolean; full?: boolean; changedAt?: string; new: boolean };
+export type ChangeDetail = ChangeSummary & { files: ChangedFile[]; patch: string };
 
 /**
  * Where the API lives. Empty in dev and in the single-process build, where
@@ -227,4 +259,19 @@ export const api = {
     if (actor) query.set("actor", actor);
     return request<Record<string, unknown>>(`/api/workspaces/${id}/session-export?${query}`);
   },
+
+  /** Owner only. "" unlinks the repo. */
+  linkRepo: (id: string, repoUrl: string, baseBranch: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}`, { method: "PATCH", body: JSON.stringify({ repoUrl, baseBranch }) }),
+  changes: (id: string) => request<{ changes: ChangeSummary[] }>(`/api/workspaces/${id}/changes`),
+  change: (id: string, snapshotId: string) => request<{ change: ChangeDetail }>(`/api/workspaces/${id}/changes/${snapshotId}`),
+  /** Clears the NEW markers on a session, for you only. */
+  markChangeSeen: (id: string, snapshotId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/changes/${snapshotId}/seen`, { method: "POST" }),
+  /** Deletes shared changes now: one clone's, or one of your agents'. */
+  removeChanges: (id: string, from: { clone: string } | { agent: string }) =>
+    request<{ ok: true; removed: number }>(
+      `/api/workspaces/${id}/changes?${"clone" in from ? `clone=${encodeURIComponent(from.clone)}` : `agent=${encodeURIComponent(from.agent)}`}`,
+      { method: "DELETE" },
+    ),
 };

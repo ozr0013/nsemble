@@ -5,7 +5,8 @@
   "description": "nsemble resident coordinator: a long-running agent that watches a workspace and keeps the team and its agents on one plan, behind the same approval gate as everyone else.",
   "scripts": {
     "start": "tsx src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test --test-reporter=spec \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.13.0",

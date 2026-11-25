@@ -4,13 +4,16 @@
   "type": "module",
   "bin": {
     "wam-mcp": "dist/index.js",
-    "wam-mcp-http": "dist/http.js"
+    "wam-mcp-http": "dist/http.js",
+    "wam-share": "dist/share.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "http": "tsx src/http.ts"
+    "test": "tsx --test --test-reporter=spec \"src/**/*.test.ts\"",
+    "http": "tsx src/http.ts",
+    "share": "tsx src/share.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.13.0",

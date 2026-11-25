@@ -1,4 +1,4 @@
-import { customType, index, integer, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, customType, index, integer, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
 
 /**
  * WAM data model.
@@ -23,6 +23,9 @@ export const workspaces = pgTable("workspaces", {
   goal: text("goal").notNull().default(""),
   /** The master agent's plan: a short, human-edited list of steps for the session. */
   plan: text("plan").notNull().default(""),
+  /** The one git repo whose code changes members may share, and the branch they're compared with. */
+  repoUrl: text("repo_url").notNull().default(""),
+  baseBranch: text("base_branch").notNull().default("main"),
   createdAt: text("created_at").notNull(),
 });
 
@@ -196,6 +199,57 @@ export const activity = pgTable(
   (t) => ({ byCreated: index("activity_created").on(t.createdAt) })
 );
 
+/**
+ * Shared code changes: one row per work session of one sharer (a person, or
+ * one of their agents) from one local clone. A share within the session
+ * updates the row in place; only a new session inserts one, so the table
+ * grows per session, not per keystroke. The patch is gzip-compressed.
+ * Rules (gaps, rate limit, pruning) live in lib/code-sessions.ts.
+ */
+export const codeSnapshots = pgTable(
+  "code_snapshots",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    /** The person: who shared it, or who owns the agent that did. */
+    userId: text("user_id").notNull(),
+    agentId: text("agent_id"),
+    cloneId: text("clone_id").notNull(),
+    via: text("via").notNull(), // mcp | desktop | cli | hook
+    branch: text("branch").notNull().default(""),
+    baseCommit: text("base_commit").notNull().default(""),
+    headCommit: text("head_commit").notNull().default(""),
+    /** JSON: [{ path, added, removed, hash, changedAt, tooLarge? }] */
+    filesJson: text("files_json").notNull().default("[]"),
+    fileCount: integer("file_count").notNull().default(0),
+    added: integer("added").notNull().default(0),
+    removed: integer("removed").notNull().default(0),
+    patchGz: bytea("patch_gz"),
+    diffHash: text("diff_hash").notNull(),
+    truncated: boolean("truncated").notNull().default(false),
+    /** The code.changed event that put this session in the Activity tab. */
+    eventId: text("event_id"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => ({
+    byWorkspace: index("code_snapshots_workspace").on(t.workspaceId, t.updatedAt),
+    byUser: index("code_snapshots_user").on(t.userId),
+  })
+);
+
+/** When each member last looked at each shared session; drives the NEW markers. */
+export const codeViews = pgTable(
+  "code_views",
+  {
+    snapshotId: text("snapshot_id").notNull(),
+    userId: text("user_id").notNull(),
+    workspaceId: text("workspace_id").notNull(),
+    seenAt: text("seen_at").notNull(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.snapshotId, t.userId] }) })
+);
+
 export const DDL = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -329,4 +383,36 @@ CREATE TABLE IF NOT EXISTS activity (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS activity_created ON activity(created_at);
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS repo_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS base_branch TEXT NOT NULL DEFAULT 'main';
+CREATE TABLE IF NOT EXISTS code_snapshots (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  agent_id TEXT,
+  clone_id TEXT NOT NULL,
+  via TEXT NOT NULL,
+  branch TEXT NOT NULL DEFAULT '',
+  base_commit TEXT NOT NULL DEFAULT '',
+  head_commit TEXT NOT NULL DEFAULT '',
+  files_json TEXT NOT NULL DEFAULT '[]',
+  file_count INTEGER NOT NULL DEFAULT 0,
+  added INTEGER NOT NULL DEFAULT 0,
+  removed INTEGER NOT NULL DEFAULT 0,
+  patch_gz BYTEA,
+  diff_hash TEXT NOT NULL,
+  truncated BOOLEAN NOT NULL DEFAULT false,
+  event_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS code_snapshots_workspace ON code_snapshots(workspace_id, updated_at);
+CREATE INDEX IF NOT EXISTS code_snapshots_user ON code_snapshots(user_id);
+CREATE TABLE IF NOT EXISTS code_views (
+  snapshot_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  seen_at TEXT NOT NULL,
+  PRIMARY KEY (snapshot_id, user_id)
+);
 `;

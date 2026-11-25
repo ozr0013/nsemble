@@ -43,7 +43,14 @@ test('workspace attachment is scoped; conversations resume, stream, stop, and pe
     createRpc: (_bin, args, env, cwd) => { spawned.push({ args, env, cwd }); return new CodexRpc(process.execPath, [fixture], env, cwd); },
   };
   let service = new CodexService(options);
-  t.after(() => { service.close(); server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  // close() stops the fake Codex processes asynchronously (force-killed after
+  // 1.5 s), and Windows won't remove a folder a running process is still in.
+  // Retry the delete for up to 2 s, without blocking: a synchronous retry loop
+  // would stop the very shutdown it is waiting for.
+  t.after(async () => {
+    service.close(); server.close();
+    await fs.promises.rm(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  });
   await assert.rejects(service.snapshot('no-access'), /not a member/);
   const [models] = await Promise.all([service.models('workspace-1'), service.snapshot('workspace-1')]);
   assert.equal(models[0].id, 'fixture-model'); assert.equal(agents.length, 1); assert.equal(spawned.length, 1);

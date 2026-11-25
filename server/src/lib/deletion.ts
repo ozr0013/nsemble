@@ -1,8 +1,9 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 
-import { db, activity, agents, events, invites, memberships, sessions, users } from "../db/index.js";
+import { db, activity, agents, codeSnapshots, codeViews, events, invites, memberships, sessions, users } from "../db/index.js";
 import { publish } from "./bus.js";
-import { appendEvent, DELETED_AGENT, DELETED_USER, type EventType } from "./events.js";
+import { appendEvent } from "./events.js";
+import { NAME_COPYING_TYPES, scrubbed } from "./anonymize.js";
 import { dropRooms } from "./ydocs.js";
 
 /**
@@ -19,7 +20,17 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * keys, so nothing cascades: a table missing from this list keeps its rows
  * after the workspace is deleted. Add new tables here.
  */
-const WORKSPACE_TABLES = ["events", "proposals", "docs", "agents", "memberships", "sessions", "invites"] as const;
+const WORKSPACE_TABLES = [
+  "events",
+  "proposals",
+  "docs",
+  "agents",
+  "memberships",
+  "sessions",
+  "invites",
+  "code_snapshots",
+  "code_views",
+] as const;
 
 /**
  * Holds the workspace's log lock until the transaction ends. `appendEvent`
@@ -59,78 +70,8 @@ export async function deleteWorkspace(workspaceId: string) {
 
 /* ------------------------------ accounts ---------------------------------- */
 
-/**
- * Event types whose payload copies a person's or an agent's name, and so
- * need rewriting when that account is deleted. If a new event type copies a
- * name into its payload, add it here and give it a rule in `scrubbed`.
- */
-const NAME_COPYING_TYPES: EventType[] = [
-  "member.joined",
-  "member.left",
-  "member.removed",
-  "member.role_changed",
-  "proposal.approved",
-  "proposal.rejected",
-  "agent.attached",
-  "agent.connected",
-  "agent.trust_changed",
-  "agent.controlled",
-  "message.posted",
-];
-
-/**
- * The payload with the deleted account's names replaced, or null if it named
- * neither them nor their agents. One rule per type, not a find-and-replace on
- * the name: a workspace or a message can share someone's name by chance.
- */
-function scrubbed(
-  type: string,
-  payload: Record<string, unknown>,
-  by: { theirs: boolean; userId: string; agentIds: Set<string> }
-): Record<string, unknown> | null {
-  const next = { ...payload };
-  let changed = false;
-  const swap = (key: string, value: string) => {
-    if (key in next && next[key] !== value) {
-      next[key] = value;
-      changed = true;
-    }
-  };
-
-  // Events they or their agents made. Agent actions carry the owner's userId
-  // too (attribution invariant), so `theirs` covers both.
-  if (by.theirs) {
-    if (type === "member.joined") swap("name", DELETED_USER);
-    if (type === "proposal.approved" || type === "proposal.rejected") swap("decidedBy", DELETED_USER);
-    // Only an agent's owner attaches it, and only its own calls connect it.
-    if (type === "agent.attached" || type === "agent.connected") swap("agentName", DELETED_AGENT);
-  }
-  // Events by others that name them or their agents.
-  if ((type === "agent.trust_changed" || type === "agent.controlled") && by.agentIds.has(String(next.agentId))) {
-    swap("agentName", DELETED_AGENT);
-  }
-  if (type === "message.posted" && by.agentIds.has(String(next.toAgentId))) swap("toAgentName", DELETED_AGENT);
-  if (type === "member.left" && next.newOwnerId === by.userId) swap("newOwnerName", DELETED_USER);
-  if ((type === "member.removed" || type === "member.role_changed") && next.userId === by.userId) {
-    swap("name", DELETED_USER);
-  }
-  if (type === "message.posted" && Array.isArray(next.mentions)) {
-    // A mention is structured, so unlike the rest of a message's text this
-    // can't be someone else's words that happen to match their name.
-    const mentions = next.mentions as { kind: string; id: string; name: string }[];
-    next.mentions = mentions.map((m) => {
-      const isThem = m.kind === "user" ? m.id === by.userId : by.agentIds.has(m.id);
-      if (!isThem) return m;
-      const replacement = m.kind === "user" ? DELETED_USER : DELETED_AGENT;
-      const escaped = m.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      next.text = String(next.text).replace(new RegExp(`@${escaped}`, "gi"), () => `@${replacement}`);
-      changed = true;
-      return { ...m, name: replacement };
-    });
-  }
-
-  return changed ? next : null;
-}
+// Which event types name people, and how each is rewritten, live in
+// anonymize.ts (NAME_COPYING_TYPES, scrubbed) so they can be unit tested.
 
 /**
  * Rewrites names in the given workspaces' logs. Call inside a transaction.
@@ -215,6 +156,11 @@ export async function deleteAccount(userId: string) {
       .where(eq(events.actorUserId, userId));
     const logs = new Set([...left.map((l) => l.workspaceId), ...everIn.map((e) => e.workspaceId)]);
     await scrubNames(tx, userId, new Set(agentIds), [...logs].filter((w) => !gone.has(w)));
+    // Code they or their agents shared (agent shares carry the owner's userId),
+    // and their own "seen" marks plus everyone's marks on those sessions.
+    const shared = tx.select({ id: codeSnapshots.id }).from(codeSnapshots).where(eq(codeSnapshots.userId, userId));
+    await tx.delete(codeViews).where(or(eq(codeViews.userId, userId), inArray(codeViews.snapshotId, shared)));
+    await tx.delete(codeSnapshots).where(eq(codeSnapshots.userId, userId));
     await tx.delete(agents).where(eq(agents.ownerId, userId));
     await tx.delete(memberships).where(eq(memberships.userId, userId));
     await tx.delete(invites).where(eq(invites.createdById, userId));
