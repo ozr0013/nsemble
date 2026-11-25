@@ -32,8 +32,25 @@ import { isUIPreview } from "../lib/preview-mode";
 import { WorkspaceLocation, workspaceSection, workspaceSections, type WorkspaceSection } from "../lib/workspace-navigation";
 import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
 import { downloadJson, slug } from "../lib/download";
+import Splitter, { offsetWithin, SizedPane, useElementSize, useStoredSize } from "../components/Splitter";
+import { clampSize } from "../lib/resize";
 
 type Presence = { kind: string; id: string; name: string };
+
+/**
+ * Limits for the draggable panes, in pixels. The doc always keeps room to
+ * read; the side column, enough for its tabs; the review card, a couple of
+ * proposals; the tabbed panel under it, enough to use.
+ */
+const DOC_MIN = 360;
+const SIDE_MIN = 288;
+const REVIEW_MIN = 120;
+const CARD_MIN = 80;
+const SECTION_MIN = 64;
+const TABS_MIN = 240;
+/** TABS_MIN as a class, so the panel holds it however the cards above are sized. */
+const TABS_MIN_CLASS = "min-h-[15rem]";
+const SPLITTER_X = 20; // the gap a vertical Splitter fills (w-5)
 
 /**
  * One workspace on one screen, kept to two things: the shared document, and
@@ -70,6 +87,14 @@ export default function Workspace({ me }: { me: User }) {
   const [exportError, setExportError] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
   const replay = useReplay(id, tab === "replay");
+  // The panes' sizes, which the person can drag (see the Splitters below).
+  const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
+  const [sideEl, setSideEl] = useState<HTMLDivElement | null>(null);
+  const board = useElementSize(boardEl);
+  const side = useElementSize(sideEl);
+  const [sideWidth, setSideWidth] = useStoredSize("wam.layout.side-width");
+  const [teamEl, setTeamEl] = useState<HTMLDivElement | null>(null);
+  const team = useElementSize(teamEl);
   // Re-render every 15s so the "agents active" pill ages out without new events.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -185,6 +210,16 @@ export default function Workspace({ me }: { me: User }) {
   }
 
   const pending = proposals.filter((p) => p.status === "pending").length;
+  // Until a container is measured its limit is open; afterwards each pane leaves the others their minimum.
+  const sideBounds = { min: SIDE_MIN, max: board.width ? board.width - DOC_MIN - SPLITTER_X : Infinity };
+  // A card above the tabs grows until the tabbed panel under it is at its
+  // minimum, counting whatever sits above the card in the column.
+  // A Team & plan section can be anything from a couple of lines to the whole tab (which scrolls).
+  const sectionBounds = { min: SECTION_MIN, max: team.height || Infinity };
+  const cardBounds = (min: number) => (card: HTMLElement | null) => ({
+    min,
+    max: side.height ? side.height - offsetWithin(sideEl, card) - 16 - TABS_MIN : Infinity,
+  });
   const activeAgents = detail.agents.filter(
     (a) => a.lastSeenAt !== null && Date.now() - new Date(a.lastSeenAt).getTime() < 2 * 60_000,
   ).length;
@@ -193,6 +228,11 @@ export default function Workspace({ me }: { me: User }) {
   const isOwner = myRole === "owner";
   // The server enforces this; here it only avoids offering what would be refused.
   const readOnly = myRole === "viewer";
+  const hasPlan = detail.plan.trim().length > 0;
+  const hasAgent = detail.agents.length > 0;
+  const hasTeammate = detail.members.length > 1;
+  // Onboarding hides itself once everything is done; its divider goes with it.
+  const showOnboarding = !readOnly && !(hasPlan && hasAgent && hasTeammate);
   const participants: Participant[] = [
     ...detail.agents.map((a) => ({ kind: "agent" as const, id: a.id, name: a.name })),
     ...detail.members.filter((m) => m.id !== me.id).map((m) => ({ kind: "user" as const, id: m.id, name: m.name })),
@@ -258,8 +298,9 @@ export default function Workspace({ me }: { me: User }) {
         )}
       </div>
 
-      {/* the board */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
+      {/* the board: the document pane, a divider to drag, and the side column */}
+      <div ref={setBoardEl} className="flex min-h-0 flex-1">
+        <div className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)]">
         {/* The live doc stays mounted under the replay and the code changes, so leaving them doesn't reconnect. */}
         {tab === "replay" && <ReplayDocument replay={replay} onExit={() => setTab("chat")} />}
         <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} className={tab === "replay" || openChange ? "hidden" : ""} />
@@ -278,20 +319,36 @@ export default function Workspace({ me }: { me: User }) {
             onSeen={() => void loadChanges()}
           />
         )}
+        </div>
 
-        <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
-          {!readOnly && (
-            <Onboarding
-              hasPlan={detail.plan.trim().length > 0}
-              hasAgent={detail.agents.length > 0}
-              hasTeammate={detail.members.length > 1}
-              onOpenTeam={() => setTab("team")}
-            />
+        <Splitter
+          axis="x"
+          label="Resize the side panel"
+          size={sideWidth}
+          measure={() => sideEl?.getBoundingClientRect().width ?? 0}
+          bounds={sideBounds}
+          grow={-1}
+          onResize={setSideWidth}
+          onReset={() => setSideWidth(null)}
+        />
+
+        <div
+          ref={setSideEl}
+          style={sideWidth === null ? undefined : { width: clampSize(sideWidth, sideBounds) }}
+          className={`scroll flex min-h-0 shrink-0 flex-col gap-4 overflow-y-auto ${sideWidth === null ? "w-[24rem] xl:w-[26rem] 2xl:w-[28rem]" : ""}`}
+        >
+          {/* Each card above the tabs can be dragged taller or shorter; -my-4 cancels the column's gap either side of a divider, so it sits in one gap. */}
+          {showOnboarding && (
+            <SizedPane storageKey="wam.layout.get-started-height" label="Resize the getting-started card" bounds={cardBounds(CARD_MIN)} splitterClassName="-my-4">
+              <Onboarding hasPlan={hasPlan} hasAgent={hasAgent} hasTeammate={hasTeammate} onOpenTeam={() => setTab("team")} />
+            </SizedPane>
           )}
           {pending > 0 && (
-            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact readOnly={readOnly} className="max-h-[35%] min-h-[12.5rem] shrink-0" />
+            <SizedPane storageKey="wam.layout.review-height" label="Resize the review card" bounds={cardBounds(REVIEW_MIN)} splitterClassName="-my-4">
+              <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact readOnly={readOnly} className="max-h-[35%] min-h-[12.5rem] shrink-0" />
+            </SizedPane>
           )}
-          <section className="panel min-h-[22rem] flex-1 shrink-0">
+          <section className={`panel flex-1 shrink-0 ${TABS_MIN_CLASS}`}>
             <div className="flex shrink-0 flex-col border-b border-white/[.08] px-3 pt-2">
               <nav className="flex items-center gap-1" aria-label="Workspace sections">
                 {(Object.keys(workspaceSections) as WorkspaceSection[]).map((section) => <TabButton key={section} active={tab === section} onClick={() => setTab(section)}>{workspaceSections[section]}</TabButton>)}
@@ -307,24 +364,35 @@ export default function Workspace({ me }: { me: User }) {
               {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" code={code} />}
               {tab === "replay" && <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />}
               {tab === "team" && (
-                <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  {!readOnly && <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}
+                <div ref={setTeamEl} className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+                  {/* Each section can be dragged taller or shorter by the rule under it; the tab scrolls. */}
+                  {!readOnly && (
+                    <SizedPane storageKey="wam.layout.plan-height" label="Resize the plan" bounds={sectionBounds} thin>
+                      <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
+                    </SizedPane>
+                  )}
                   <MasterAgent />
-                  <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
-                  <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
-                  <CodeSharing
-                    workspaceId={id}
-                    repoUrl={detail.repoUrl ?? ""}
-                    baseBranch={detail.baseBranch || "main"}
-                    isOwner={isOwner}
-                    canShare={!readOnly}
-                    ownerName={detail.members.find((m) => m.role === "owner")?.name ?? "The owner"}
-                    myEmail={me.email}
-                    changes={changes ?? []}
-                    tintOf={tintOf}
-                    onOpen={setOpenChange}
-                    onLinked={loadDetail}
-                  />
+                  <SizedPane storageKey="wam.layout.agents-height" label="Resize the agents list" bounds={sectionBounds} thin>
+                    <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
+                  </SizedPane>
+                  <SizedPane storageKey="wam.layout.people-height" label="Resize the people list" bounds={sectionBounds} thin>
+                    <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
+                  </SizedPane>
+                  <SizedPane storageKey="wam.layout.code-height" label="Resize the code section" bounds={sectionBounds} thin>
+                    <CodeSharing
+                      workspaceId={id}
+                      repoUrl={detail.repoUrl ?? ""}
+                      baseBranch={detail.baseBranch || "main"}
+                      isOwner={isOwner}
+                      canShare={!readOnly}
+                      ownerName={detail.members.find((m) => m.role === "owner")?.name ?? "The owner"}
+                      myEmail={me.email}
+                      changes={changes ?? []}
+                      tintOf={tintOf}
+                      onOpen={setOpenChange}
+                      onLinked={loadDetail}
+                    />
+                  </SizedPane>
                   <div className="flex items-center justify-between gap-3 px-4 pb-4 pt-3">
                     <button className="btn-link" disabled={exporting} onClick={() => void exportData()} title="Everything in this workspace as a JSON file">
                       {exporting ? "Preparing…" : "Download workspace data"}

@@ -3,6 +3,7 @@ import type { ChangeSummary, Participant, WamEvent } from "../lib/api";
 import type { Tint } from "../lib/colors";
 import Panel, { clock } from "./Panel";
 import { Dot, NewBadge } from "./CodeMarks";
+import { useMessageBox } from "./Splitter";
 
 /** What Activity needs to make "changed code" entries live and clickable. */
 export type CodeLinks = {
@@ -110,7 +111,8 @@ const FILTERS: [Filter, string][] = [["all", "All"], ["user", "People"], ["agent
 
 export default function Timeline({ events, onSend, className = "", view = "chat", readOnly = false, participants = [], code }: { events: WamEvent[]; onSend: (text: string) => Promise<void>; className?: string; view?: "chat" | "activity"; readOnly?: boolean; participants?: Participant[]; code?: CodeLinks }) {
   const list = useRef<HTMLUListElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const box = useMessageBox("wam.layout.chat-box-height");
+  const input = box.ref;
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -215,7 +217,8 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
           );
         })}
       </ul>
-      {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
+      {view === "chat" && !readOnly && box.divider}
+      {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 bg-app-surface/60 p-3">
         <label htmlFor="workspace-message" className="block text-[11px] font-medium text-app-muted">Message the workspace</label>
         {suggestions.length > 0 && (
           <ul role="listbox" aria-label="Mention someone" className="rounded-lg border border-white/15 bg-app-surface p-1">
@@ -231,7 +234,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
           </ul>
         )}
         <div className="flex items-end gap-2">
-          <textarea id="workspace-message" ref={input} className="field min-h-[2.75rem] max-h-28" rows={1} placeholder="Write a message…" value={draft} onChange={edit} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKeyDown} />
+          <textarea id="workspace-message" ref={input} style={box.style} className={`field ${box.sized ? "" : "min-h-[2.75rem] max-h-28"}`} rows={1} placeholder="Write a message…" value={draft} onChange={edit} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKeyDown} />
           <button className="btn-go mb-0.5 px-3 py-2" disabled={sending || !draft.trim()}>{sending ? "Sending…" : "Send"}</button>
         </div>
         <p className="text-[10.5px] leading-relaxed text-app-muted">Shared with your workspace. Type @ to mention someone. Shift + Enter for a new line.</p>

@@ -7,10 +7,15 @@ import { isUIPreview } from "../lib/preview-mode";
 import Panel, { clock } from "./Panel";
 import ConfirmDialog from "./ConfirmDialog";
 import { Dot, NewBadge } from "./CodeMarks";
+import Splitter, { useElementSize, useStoredSize } from "./Splitter";
+import { clampSize } from "../lib/resize";
 import { changeSummary } from "./Timeline";
 
 /** Past this many lines a file's diff waits for "Show all", so a huge file can't stall the page. */
 const LINE_LIMIT = 1500;
+/** The file list and the diff each keep at least this much when the divider between them is dragged. */
+const FILES_MIN = 140;
+const DIFF_MIN = 320;
 
 /**
  * One person's or agent's shared work session, file by file. It takes the
@@ -54,6 +59,12 @@ export default function ChangesView({
   const [confirming, setConfirming] = useState(false);
   const onSeenRef = useRef(onSeen);
   onSeenRef.current = onSeen;
+  // The file list's width, which the person can drag; the diff takes the rest.
+  const [splitEl, setSplitEl] = useState<HTMLDivElement | null>(null);
+  const [filesEl, setFilesEl] = useState<HTMLUListElement | null>(null);
+  const split = useElementSize(splitEl);
+  const [filesWidth, setFilesWidth] = useStoredSize("wam.layout.changed-files-width");
+  const filesBounds = { min: FILES_MIN, max: split.width ? split.width - DIFF_MIN : Infinity };
 
   useEffect(() => {
     setChange(null);
@@ -149,15 +160,31 @@ export default function ChangesView({
           No changes right now: this clone matches {baseBranch}.
         </p>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(11rem,16rem)_minmax(0,1fr)]">
-          <ul aria-label="Changed files" className="scroll min-h-0 overflow-y-auto border-r border-white/[.06] bg-black/10 py-2">
+        <div ref={setSplitEl} className="flex min-h-0 flex-1">
+          <ul
+            ref={setFilesEl}
+            aria-label="Changed files"
+            style={filesWidth === null ? undefined : { width: clampSize(filesWidth, filesBounds) }}
+            className={`scroll min-h-0 shrink-0 overflow-y-auto bg-black/10 py-2 ${filesWidth === null ? "w-60" : ""}`}
+          >
             {change.files.map((f) => (
               <li key={f.path}>
                 <FileButton file={f} tint={tint} active={f.path === selected} onClick={() => setSelected(f.path)} />
               </li>
             ))}
           </ul>
-          <div className="flex min-h-0 flex-col bg-app-surface/50">
+          <Splitter
+            axis="x"
+            thin
+            label="Resize the file list"
+            size={filesWidth}
+            measure={() => filesEl?.getBoundingClientRect().width ?? 0}
+            bounds={filesBounds}
+            grow={1}
+            onResize={setFilesWidth}
+            onReset={() => setFilesWidth(null)}
+          />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-app-surface/50">
             {file && (
               <FileDiff
                 key={file.path}

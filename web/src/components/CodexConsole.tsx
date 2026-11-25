@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useMessageBox } from "./Splitter";
 import { desktop, type CodexSnapshot, type CodexStatus } from "../lib/desktop";
 
 const USAGE_URL = "https://chatgpt.com/settings/usage";
@@ -6,6 +7,8 @@ const empty: CodexSnapshot = { items: [], running: false, model: "", agentName: 
 
 export default function CodexConsole({ workspaceId, onChanged }: { workspaceId: string; onChanged: () => void }) {
   const [status, setStatus] = useState<CodexStatus>();
+  // The task box can be dragged taller by its top edge.
+  const box = useMessageBox("wam.layout.codex-box-height", "Resize the task box");
   const [snapshot, setSnapshot] = useState<CodexSnapshot>(empty);
   const [models, setModels] = useState<{ id: string; label: string; isDefault: boolean }[]>([]);
   const [model, setModel] = useState("");
@@ -150,8 +153,9 @@ export default function CodexConsole({ workspaceId, onChanged }: { workspaceId: 
         {running && <p className="text-[11px] text-app-muted" role="status">Codex is working…</p>}
         <div ref={bottom} />
       </div>
-      <form className="flex shrink-0 gap-2 border-t border-white/[.06] p-2.5" onSubmit={(e) => void send(e)}>
-        <textarea className="field min-h-[2.4rem] max-h-32 flex-1" aria-label="Task for Codex" rows={1} value={task} disabled={!connected || loading || pending} placeholder={connected ? "Give Codex a task or follow up… ⌘↵" : "Connect Codex above to get started"} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void send(); } }} />
+      {box.divider}
+      <form className={`flex shrink-0 gap-2 p-2.5 ${box.sized ? "items-end" : ""}`} onSubmit={(e) => void send(e)}>
+        <textarea ref={box.ref} style={box.style} className={`field flex-1 ${box.sized ? "" : "min-h-[2.4rem] max-h-32"}`} aria-label="Task for Codex" rows={1} value={task} disabled={!connected || loading || pending} placeholder={connected ? "Give Codex a task or follow up… ⌘↵" : "Connect Codex above to get started"} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); void send(); } }} />
         {running ? <button type="button" className="btn-quiet" onClick={() => { void desktop!.codex.stop(workspaceId).catch((e) => setError(e.message)); }}>Stop</button> : <button className="btn-go" disabled={!connected || busy || loading || pending || !task.trim() || !model}>{busy ? "Starting…" : "Send"}</button>}
       </form>
     </div>
