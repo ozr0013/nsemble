@@ -63,6 +63,12 @@ async function call(p, { token, method = "GET", body } = {}) {
   return { status: res.status, json: await res.json().catch(() => ({})) };
 }
 
+/** Joins through an invite link from the owner, the only way into a workspace. */
+async function join(workspaceId, ownerToken, guestToken) {
+  const { json } = await call(`/api/workspaces/${workspaceId}/invites`, { token: ownerToken, method: "POST", body: {} });
+  await call("/api/workspaces/join", { token: guestToken, method: "POST", body: { token: json.token } });
+}
+
 /* ------------------------------- the repo -------------------------------- */
 
 const git = (cwd, ...args) => exec("git", args, { cwd, windowsHide: true });
@@ -126,7 +132,7 @@ async function register(name) {
 const archer = await register("Archer");
 const luke = await register("Luke");
 const wsId = (await call("/api/workspaces", { token: archer.token, method: "POST", body: { name: "Simulated sprint" } })).json.workspace.id;
-await call(`/api/workspaces/${wsId}/join`, { token: luke.token, method: "POST" });
+await join(wsId, archer.token, luke.token);
 await call(`/api/workspaces/${wsId}`, { token: archer.token, method: "PATCH", body: { repoUrl: REMOTE, baseBranch: "main" } });
 const agent = (
   await call(`/api/workspaces/${wsId}/agents`, { token: archer.token, method: "POST", body: { name: "Archer's Claude", scopes: ["read", "propose"] } })

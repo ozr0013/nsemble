@@ -1,0 +1,79 @@
+# nsemble threat model
+
+Written for the team, and for reviewers asking how nsemble handles agents acting on shared content. It covers the web, desktop and Mac clients, the server, and the MCP bridge. References: the NSA and CISA MCP security design guidance, and arXiv:2601.17549.
+
+## What makes nsemble different
+
+Most agent tools put one person and one agent in one context. nsemble puts several people and their agents in the same one, and that creates a risk those tools don't have:
+
+> Member A's agent reads something poisoned, a web page or a file, and writes it into shared state. Member B's agent then reads it as trusted context, and acts on it with B's permissions.
+
+Nobody did anything careless, and the attacker never touched nsemble. B's agent also sends everything it reads to B's model provider, so a workspace's content leaves through every attached agent.
+
+**The core assumption is that everything in a workspace is untrusted input to an agent**, including what a teammate wrote, since their agent may have written it for them.
+
+## Assets
+
+| Asset | Why it matters |
+| --- | --- |
+| Shared documents and the plan | The team's work, and what agents act on |
+| The event log | The audit trail. Replay and attribution depend on it |
+| Agent tokens and session tokens | Each acts as its owner |
+| Secrets pasted into shared state | Readable by everyone, and sent to every agent's model provider |
+| Members' personal data | See the privacy policy |
+
+## Actors
+
+| Actor | Can do | Trusted for |
+| --- | --- | --- |
+| Member | Read, write, approve | Their own decisions |
+| Viewer | Read | Nothing that changes state |
+| Agent | Read, propose, and more if a member grants it | Nothing. Its output is reviewed or scoped |
+| Someone with a stolen token | Whatever that token's owner can do | Nothing |
+| Someone who controls content an agent reads | Influence that agent | Nothing. This is the main threat |
+
+## Threats and what we do about them
+
+| Threat | Defense | Where | Status |
+| --- | --- | --- | --- |
+| An agent changes shared state without review | Approval gate: agents propose and people decide | `routes/agent.ts`, `lib/proposals.ts` | In place |
+| An agent writes over the doc socket instead | Updates from read-only agents and viewers are dropped by the server | `lib/realtime.ts` | In place |
+| Unreviewed text reaches other agents | Proposal text is left out of every path agents read the log by: `wam_context`, `wam_read_events` and the events socket. An agent sees it only by asking to review it with `wam_list_proposals`, labeled by author | `forAgents` in `lib/events.ts` | In place |
+| An agent can't tell who wrote what | Each passage records its author, which `wam_read_doc` returns. Approved text stays the agent's, not the approver's | `lib/ydocs.ts` | In place, see limits |
+| An agent follows instructions it read | Every read carries a notice to treat content as data, and the agent prompts we control say the same | `routes/agent.ts`, `web/src/lib/agent.ts`, `coordinator/src/prompt.ts`, `AgentRunner.swift` | Partial, see limits |
+| A secret lands in shared state | Proposals are scanned, reviewers are warned, and a flagged proposal never auto-approves | `lib/secrets.ts` | Partial, see limits |
+| Review fatigue lets a bad write through | Batch decisions, and trust levels so people only review what can do damage | `lib/proposals.ts`, design document | In place |
+| A trusted agent is turned against the team | Trust covers appends only, so a poisoned agent can add but not erase. Everything is logged and attributed | `lib/proposals.ts` | Partial, see limits |
+| A database leak hands out credentials | Agent tokens and invites are stored as SHA-256 hashes, passwords with bcrypt | `lib/auth.ts` | In place |
+| Credentials end up in logs | Websocket credentials travel in headers, never in the URL | `lib/realtime.ts` | In place, except the HTTP bridge below |
+| Sessions are forged | The server won't start without a real `JWT_SECRET` | `lib/auth.ts` | In place |
+| A stranger joins a workspace | Joining needs an expiring, revocable invite | `routes/workspaces.ts` | In place |
+| A runaway agent floods the log | Per-token rate limits and size caps | `lib/limits.ts` | In place |
+| Passwords are guessed | Failed sign-ins are limited per email, and attempts per IP | `routes/auth.ts` | In place |
+
+## Known limits
+
+These are not solved, and it's better that we say so.
+
+- **A prompt can't be made safe by another prompt.** The notice and the system prompts make an agent less likely to follow injected instructions, but they guarantee nothing. A model can still obey poisoned text, and we don't control the prompts of agents people bring themselves. The real defense is what a compromised agent is *able* to do: propose, not write, and only with its owner's token.
+- **The red team tests prove isolation, not model behavior.** They show poisoned text doesn't reach other agents before approval, and is labeled afterwards. They run without a model, since CI has none, so they can't show how a real model reacts.
+- **Titles and messages stay visible.** A proposal's title and an agent's messages are in the log every agent reads. They are short and attributed, but they are a channel for injection. Hiding them would break coordination.
+- **Approved text is trusted by approval only.** A human can approve poison that reads as reasonable, and then it's in the doc for every agent. Provenance tells agents where it came from, not that it's safe.
+- **Provenance is claimed by clients for live edits.** The server sets the author on writes it applies, but a client typing over the Yjs socket sets its own. A member can mislabel their own edits as a teammate's or an agent's. Names are limited to the workspace, so nobody can name an outsider. Don't use provenance as proof of who wrote something; the event log is the record.
+- **The secret scanner is a pattern list.** It misses anything without a known shape, and it only scans proposals, so a person typing into the doc or an agent with the `write` scope isn't covered. Secrets also stay in the proposal, the log and the Yjs history after a rejection.
+- **The `write` scope and `auto-append` are real trust.** An agent with `write` skips the gate. A member who grants it accepts that.
+- **The HTTP MCP bridge has its token in the URL** (`/mcp/<token>`), because connectors like ChatGPT's are configured with one URL. Proxies can log it. Keep that endpoint private, and revoke a token if its URL leaks.
+- **Sign-in tokens are in `localStorage`**, so cross-site scripting would expose them. React escapes rendered content, and we render no raw HTML from the shared doc, but this is one bug away.
+- **Rate limits are per process.** They would need Redis for a multi-node deployment.
+
+## How to check it
+
+`npm run smoke` runs the checks behind this document, against a throwaway database:
+
+- A poisoned proposal doesn't reach another agent's context, doc, events or event socket.
+- An agent reviewing it sees it labeled by author, with the notice.
+- Once approved, it stays attributed to the agent that proposed it.
+- Viewers and read-only agents can't write over the doc socket.
+- Secrets are flagged, aren't repeated in the warning, and never auto-approve.
+
+When something changes the trust boundaries above, update this document in the same merge request.

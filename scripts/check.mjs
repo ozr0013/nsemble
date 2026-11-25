@@ -33,6 +33,12 @@ const STAGES = ["hygiene", "typecheck", "unit", "build", "e2e"];
 
 /** Code-sharing timings for e2e, so changes-check.mjs waits seconds, not minutes. */
 const FAST_CODE_SHARING = { CODE_SHARE_MIN_INTERVAL_MS: "1000", CODE_SESSION_GAP_MS: "8000" };
+/**
+ * Every e2e script signs people up and in from 127.0.0.1, so the per-IP
+ * sign-in limit (lib/limits.ts) would cut the later ones off. The smoke test
+ * checks that limit on a server of its own, so lifting it here hides nothing.
+ */
+const E2E_SERVER_ENV = { ...FAST_CODE_SHARING, RATE_LIMIT_AUTH_IP: "10000" };
 const isWindows = process.platform === "win32";
 const SERVER_LOG = path.join(".check", "server.log");
 
@@ -175,7 +181,7 @@ async function startServer(databaseUrl, port, jwtSecret) {
   fs.mkdirSync(path.dirname(SERVER_LOG), { recursive: true });
   const log = fs.openSync(SERVER_LOG, "w");
   const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "server/src/index.ts"], {
-    env: { ...process.env, ...FAST_CODE_SHARING, PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret },
+    env: { ...process.env, ...E2E_SERVER_ENV, PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret },
     stdio: ["ignore", log, log],
   });
   const stop = () =>

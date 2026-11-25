@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { api, type WorkspaceSummary } from "../lib/api";
+import { api, inviteToken, type WorkspaceSummary } from "../lib/api";
 import Panel from "../components/Panel";
 import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
 
@@ -9,7 +9,7 @@ export default function Home() {
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
-  const [joinId, setJoinId] = useState("");
+  const [invite, setInvite] = useState("");
   const [error, setError] = useState("");
   const [createError, setCreateError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,8 +35,8 @@ export default function Home() {
     e.preventDefault();
     setError("");
     try {
-      await api.joinWorkspace(joinId.trim());
-      navigate(`/w/${joinId.trim()}`);
+      const { workspaceId } = await api.acceptInvite(inviteToken(invite));
+      navigate(`/w/${workspaceId}`);
     } catch (err) { setError((err as Error).message); }
   }
 
@@ -96,13 +96,13 @@ export default function Home() {
           </Panel>
           <details className="rounded-xl border border-white/10 bg-app-surface/60 p-4">
             <summary className="cursor-pointer text-[13px] font-medium text-app-text">Join an existing workspace</summary>
-            <p className="mt-3 text-[12px] leading-relaxed text-app-muted">Ask a teammate to copy the workspace ID from their workspace.</p>
+            <p className="mt-3 text-[12px] leading-relaxed text-app-muted">Ask the workspace owner for an invite link.</p>
             <form onSubmit={join} className="mt-3 space-y-3">
-              <label className="block text-[12px] text-app-muted">Workspace ID
-                <input className="field mt-1.5 font-mono text-[12px]" placeholder="Paste the workspace ID" value={joinId} onChange={(e) => setJoinId(e.target.value)} required />
+              <label className="block text-[12px] text-app-muted">Invite link
+                <input className="field mt-1.5 font-mono text-[12px]" placeholder="Paste the invite link" value={invite} onChange={(e) => setInvite(e.target.value)} required />
               </label>
               {error && <p role="alert" className="text-[12px] text-red-300">{error}</p>}
-              <button className="btn-quiet" disabled={!joinId.trim()}>Join workspace</button>
+              <button className="btn-quiet" disabled={!invite.trim()}>Join workspace</button>
             </form>
           </details>
         </div>

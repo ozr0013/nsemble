@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import { and, eq, sql } from "drizzle-orm";
 import { db, docs, id as newId, now } from "../db/index.js";
+import { MAX_DOC } from "./limits.js";
 
 /**
  * One live Y.Doc per (workspace, docKey), shared by every websocket client in
@@ -22,6 +23,12 @@ export type Room = {
 };
 
 const rooms = new Map<string, Room>();
+/**
+ * Rooms still being read from the database. Loading is async, so without this
+ * two clients opening a cold doc at once would each build their own Y.Doc, the
+ * second would replace the first, and the first client's edits would be lost.
+ */
+const loading = new Map<string, Promise<Room>>();
 const roomId = (workspaceId: string, key: string) => `${workspaceId}::${key}`;
 
 async function findDoc(workspaceId: string, key: string) {
@@ -33,30 +40,20 @@ async function findDoc(workspaceId: string, key: string) {
   return rows[0] ?? null;
 }
 
-/** Rooms still loading from the database, so concurrent callers share one load. */
-const loading = new Map<string, Promise<Room>>();
-
-/**
- * The live room for a doc, loaded from the database on first use. Anyone who
- * asks while it is loading waits for that same load. Without this, two people
- * opening a cold doc at the same moment each got their own Y.Doc, and the
- * edits made in the one that lost the race to `rooms` were silently dropped
- * (scripts/crdt-check.mjs checks the server's copy for exactly this).
- */
 export function getRoom(workspaceId: string, key = "notes"): Promise<Room> {
   const rid = roomId(workspaceId, key);
   const existing = rooms.get(rid);
   if (existing) return Promise.resolve(existing);
 
-  let pending = loading.get(rid);
-  if (!pending) {
-    pending = loadRoom(workspaceId, key, rid).finally(() => loading.delete(rid));
-    loading.set(rid, pending);
+  let load = loading.get(rid);
+  if (!load) {
+    load = loadRoom(workspaceId, key).finally(() => loading.delete(rid));
+    loading.set(rid, load);
   }
-  return pending;
+  return load;
 }
 
-async function loadRoom(workspaceId: string, key: string, rid: string): Promise<Room> {
+async function loadRoom(workspaceId: string, key: string): Promise<Room> {
   const doc = new Y.Doc();
   const record = await findDoc(workspaceId, key);
 
@@ -68,7 +65,7 @@ async function loadRoom(workspaceId: string, key: string, rid: string): Promise<
   }
 
   const room: Room = { key, doc, conns: new Set() };
-  rooms.set(rid, room);
+  rooms.set(roomId(workspaceId, key), room);
   doc.on("update", () => scheduleFlush(workspaceId, room));
   return room;
 }
@@ -124,12 +121,26 @@ export type DocAction =
   | { kind: "doc.append"; docKey?: string; content: string }
   | { kind: "doc.replace"; docKey?: string; content: string };
 
+/** Whether applying `action` would leave the doc within `MAX_DOC`. Check before committing to it. */
+export async function fitsInDoc(workspaceId: string, action: DocAction) {
+  if (action.kind === "doc.replace") return action.content.length <= MAX_DOC;
+  const room = await getRoom(workspaceId, action.docKey || "notes");
+  return room.doc.getText("content").length + action.content.length + 1 <= MAX_DOC;
+}
+
+/**
+ * Who wrote a passage: `user:<id>` or `agent:<id>`. Kept on the text itself as
+ * a Yjs attribute, so it follows the passage through later edits around it. It
+ * is an id, not a name, so deleting an account leaves nothing to scrub here.
+ */
+export type Author = `user:${string}` | `agent:${string}`;
+
 /**
  * Applies an approved write to the shared doc. It goes through the same Y.Doc
  * every client is subscribed to, so connected humans watch the change land
  * rather than discovering it on refresh.
  */
-export async function applyAction(workspaceId: string, action: DocAction) {
+export async function applyAction(workspaceId: string, action: DocAction, by: Author) {
   const key = action.docKey || "notes";
   const room = await getRoom(workspaceId, key);
   const text = room.doc.getText("content");
@@ -137,14 +148,31 @@ export async function applyAction(workspaceId: string, action: DocAction) {
   room.doc.transact(() => {
     if (action.kind === "doc.replace") {
       text.delete(0, text.length);
-      text.insert(0, action.content);
+      text.insert(0, action.content, { by });
     } else {
-      text.insert(text.length, (text.length > 0 ? "\n" : "") + action.content);
+      text.insert(text.length, (text.length > 0 ? "\n" : "") + action.content, { by });
     }
   }, "server");
 
   await flush(workspaceId, room);
   return text.toString();
+}
+
+/** The doc as runs of text by author, in order. `by` is null for text that predates tracking. */
+export async function readPassages(workspaceId: string, key = "notes") {
+  const room = await getRoom(workspaceId, key);
+  const delta = room.doc.getText("content").toDelta() as { insert: string; attributes?: { by?: string } }[];
+
+  const passages: { start: number; end: number; by: string | null }[] = [];
+  let at = 0;
+  for (const { insert, attributes } of delta) {
+    const by = attributes?.by ?? null;
+    const last = passages[passages.length - 1];
+    if (last && last.by === by) last.end = at + insert.length;
+    else passages.push({ start: at, end: at + insert.length, by });
+    at += insert.length;
+  }
+  return passages;
 }
 
 export async function readDoc(workspaceId: string, key = "notes") {

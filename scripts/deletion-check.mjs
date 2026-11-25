@@ -44,6 +44,12 @@ async function call(path, { token, method = "GET", body } = {}) {
   return { status: res.status, json: await res.json().catch(() => ({})) };
 }
 
+/** Joins through an invite link from the owner, the only way into a workspace. */
+async function join(workspaceId, ownerToken, guestToken) {
+  const { json } = await call(`/api/workspaces/${workspaceId}/invites`, { token: ownerToken, method: "POST", body: {} });
+  await call("/api/workspaces/join", { token: guestToken, method: "POST", body: { token: json.token } });
+}
+
 const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 async function register(name) {
   const email = `${name.toLowerCase()}+${stamp}@wam.test`;
@@ -51,10 +57,14 @@ async function register(name) {
   return { token: json.token, id: json.user.id, email };
 }
 
-/** Opens a socket and resolves once it is open, with a promise of its close code. */
-function openSocket(path) {
+/**
+ * Opens a socket as `token` and resolves once it is open, with a promise of its
+ * close code. The token goes as a subprotocol, as browsers send it: the server
+ * refuses credentials in the URL.
+ */
+function openSocket(path, token) {
   return new Promise((resolve, reject) => {
-    const sock = new WebSocket(`${WS_BASE}${path}`);
+    const sock = new WebSocket(`${WS_BASE}${path}`, ["wam.auth", token]);
     const closed = new Promise((r) => sock.addEventListener("close", (e) => r(e.code)));
     sock.addEventListener("open", () => resolve({ sock, closed }));
     sock.addEventListener("error", () => reject(new Error(`could not open ${path}`)));
@@ -81,9 +91,9 @@ await call("/api/auth/login", { method: "POST", body: { email: probe.email, pass
 
 await call("/api/workspaces", { token: probe.token, method: "POST", body: { name: "Solo" } });
 const shared = (await call("/api/workspaces", { token: probe.token, method: "POST", body: { name: "Shared" } })).json.workspace.id;
-await call(`/api/workspaces/${shared}/join`, { token: mate.token, method: "POST" });
+await join(shared, probe.token, mate.token);
 const theirs = (await call("/api/workspaces", { token: mate.token, method: "POST", body: { name: "Theirs" } })).json.workspace.id;
-await call(`/api/workspaces/${theirs}/join`, { token: probe.token, method: "POST" }); // member.joined names the probe
+await join(theirs, mate.token, probe.token); // member.joined names the probe
 
 const agent = await call(`/api/workspaces/${shared}/agents`, {
   token: probe.token,
@@ -110,8 +120,8 @@ const proposed = await fetch(`${BASE}/api/agent/proposals`, {
 }).then((r) => r.json());
 await call(`/api/workspaces/${shared}/proposals/${proposed.proposal.id}/approve`, { token: probe.token, method: "POST" });
 
-const events = await openSocket(`/ws/events?workspace=${shared}&token=${probe.token}`); // opens a presence session
-const docSock = await openSocket(`/ws/doc?workspace=${shared}&doc=notes&token=${probe.token}`);
+const events = await openSocket(`/ws/events?workspace=${shared}`, probe.token); // opens a presence session
+const docSock = await openSocket(`/ws/doc?workspace=${shared}&doc=notes`, probe.token);
 await wait(300);
 
 const gone = await call("/api/auth/me", { token: probe.token, method: "DELETE", body: { password: "password123" } });
@@ -144,7 +154,7 @@ check("the shared workspace it owned passed to the teammate", owners.length === 
 const owner = await register("Owner");
 const doomed = (await call("/api/workspaces", { token: owner.token, method: "POST", body: { name: "Doomed" } })).json.workspace.id;
 // A doc key with no row yet, so the save takes the guarded insert path.
-const editor = await openSocket(`/ws/doc?workspace=${doomed}&doc=scratch&token=${owner.token}`);
+const editor = await openSocket(`/ws/doc?workspace=${doomed}&doc=scratch`, owner.token);
 sendEdit(editor.sock, "SECRET-DRAFT");
 await wait(100); // the edit has landed; its 400 ms save is still pending
 const deleted = await call(`/api/workspaces/${doomed}`, { token: owner.token, method: "DELETE" });

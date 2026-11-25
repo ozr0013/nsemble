@@ -147,6 +147,20 @@ export async function stopSharing(workspaceId: string, sharer: Sharer, cloneId?:
   return rows.length;
 }
 
+/**
+ * Someone removed from a workspace: what they and their agents shared there
+ * (agent shares carry the owner's userId), and their own seen marks, go too.
+ */
+export async function forgetMember(workspaceId: string, userId: string) {
+  const rows = await db
+    .select({ id: codeSnapshots.id })
+    .from(codeSnapshots)
+    .where(and(eq(codeSnapshots.workspaceId, workspaceId), eq(codeSnapshots.userId, userId)));
+  await removeSnapshots(rows.map((r) => r.id));
+  await db.delete(codeViews).where(and(eq(codeViews.workspaceId, workspaceId), eq(codeViews.userId, userId)));
+  if (rows.length) publish({ type: "changes", workspaceId });
+}
+
 /** Names for the people and agents behind a set of sessions, in two queries. */
 async function namesFor(rows: { userId: string; agentId: string | null }[]) {
   const userIds = [...new Set(rows.map((r) => r.userId))];

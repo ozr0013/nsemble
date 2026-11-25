@@ -1,4 +1,4 @@
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import * as Y from "yjs";
 import * as syncProtocol from "y-protocols/sync";
@@ -6,10 +6,11 @@ import * as awarenessProtocol from "y-protocols/awareness";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 
-import { agentFromToken, isMember, readToken } from "./auth.js";
+import { agentFromToken, canEdit, isMember, readToken } from "./auth.js";
 import { getRoom, flush, type Room } from "./ydocs.js";
 import { subscribe, publish, type BusMessage } from "./bus.js";
-import { recentEvents } from "./events.js";
+import { forAgents, recentEvents, type ShapedEvent } from "./events.js";
+import { MAX_WS_FRAME } from "./limits.js";
 import { clientFrom, closeUserSession, openUserSession, type Client } from "./sessions.js";
 
 const MSG_SYNC = 0;
@@ -24,11 +25,39 @@ export const CLOSE_WORKSPACE_DELETED = 4404;
 /** Close code for "you no longer have access", e.g. the account was deleted. */
 export const CLOSE_ACCESS_REVOKED = 4403;
 
-type Who = { kind: "user" | "agent"; id: string; name: string };
+/**
+ * Browsers can't set headers on a websocket, so they carry the credential as a
+ * subprotocol pair: `new WebSocket(url, ["wam.auth", token])`. It travels in
+ * the Sec-WebSocket-Protocol header, not the URL, which proxies and access logs
+ * record. Native clients send a normal Authorization header instead.
+ *
+ * Credentials are deliberately not read from the session cookie here: a cookie
+ * is sent by the browser whichever page opened the socket, so it would need
+ * origin checks to be safe against cross-site websocket hijacking.
+ */
+const WS_AUTH_PROTOCOL = "wam.auth";
+
+function credentialFrom(req: IncomingMessage): string | null {
+  const header = req.headers.authorization;
+  if (header?.startsWith("Bearer ")) return header.slice(7);
+  const offered = (req.headers["sec-websocket-protocol"] ?? "").split(",").map((p) => p.trim());
+  const at = offered.indexOf(WS_AUTH_PROTOCOL);
+  return at === -1 ? null : (offered[at + 1] ?? null);
+}
+
+/** A browser drops the connection unless the server picks one of its subprotocols. */
+const handleProtocols = (protocols: Set<string>) =>
+  protocols.has(WS_AUTH_PROTOCOL) ? WS_AUTH_PROTOCOL : false;
+
+/** `canEdit` decides whether their doc updates are applied or dropped. */
+type Who = { kind: "user" | "agent"; id: string; name: string; canEdit: boolean };
 
 const revokes = (msg: BusMessage, who: Who) =>
   msg.type === "access.revoked" &&
   ((who.kind === "user" && who.id === msg.userId) || (who.kind === "agent" && msg.agentIds.includes(who.id)));
+
+/** A close code clients reconnect from, so they rejoin with their new role. */
+const CLOSE_ROLE_CHANGED = 1012;
 
 const awarenessByRoom = new WeakMap<Room, awarenessProtocol.Awareness>();
 
@@ -52,26 +81,29 @@ async function authenticate(token: string | null, workspaceId: string) {
 
   const user = readToken(token);
   if (user) {
-    if (!(await isMember(user.id, workspaceId))) return null;
-    return { kind: "user" as const, id: user.id, name: user.name };
+    const membership = await isMember(user.id, workspaceId);
+    if (!membership) return null;
+    return { kind: "user" as const, id: user.id, name: user.name, canEdit: canEdit(membership.role) };
   }
 
   const agent = await agentFromToken(token);
   if (!agent || agent.workspaceId !== workspaceId) return null;
-  return { kind: "agent" as const, id: agent.id, name: agent.name };
+  // This socket writes straight to the doc, so it is held to the same line as
+  // POST /api/agent/doc: without the write scope, agents go through the gate.
+  return { kind: "agent" as const, id: agent.id, name: agent.name, canEdit: agent.scopes.includes("write") };
 }
 
 export function attachRealtime(server: Server) {
-  const docWss = new WebSocketServer({ noServer: true });
-  const eventWss = new WebSocketServer({ noServer: true });
+  const docWss = new WebSocketServer({ noServer: true, handleProtocols, maxPayload: MAX_WS_FRAME });
+  // Nothing is read from the events socket, so it needs no room for frames.
+  const eventWss = new WebSocketServer({ noServer: true, handleProtocols, maxPayload: 4096 });
 
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const workspaceId = url.searchParams.get("workspace") ?? "";
-    const token = url.searchParams.get("token");
 
     void (async () => {
-      const who = await authenticate(token, workspaceId);
+      const who = await authenticate(credentialFrom(req), workspaceId);
       if (!who) {
         socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
         socket.destroy();
@@ -103,6 +135,9 @@ async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string, who
   // Someone who loses access mid-session is hung up, not left editing.
   const unsubscribe = subscribe(workspaceId, (msg) => {
     if (revokes(msg, who)) ws.close(CLOSE_ACCESS_REVOKED, "access revoked");
+    if (msg.type === "role.changed" && who.kind === "user" && who.id === msg.userId) {
+      ws.close(CLOSE_ROLE_CHANGED, "role changed");
+    }
   });
   const awareness = awarenessFor(room);
   const conn = {
@@ -160,6 +195,9 @@ async function handleDoc(ws: WebSocket, workspaceId: string, docKey: string, who
       const type = decoding.readVarUint(dec);
 
       if (type === MSG_SYNC) {
+        // Read-only: they may ask for the doc (step 1), but anything that
+        // carries changes is dropped here, not just hidden in their UI.
+        if (!who.canEdit && decoding.peekVarUint(dec) !== syncProtocol.messageYjsSyncStep1) return;
         encoding.writeVarUint(enc, MSG_SYNC);
         syncProtocol.readSyncMessage(dec, enc, room.doc, conn);
         if (encoding.length(enc) > 1) safeSend(ws, encoding.toUint8Array(enc));
@@ -211,14 +249,16 @@ function handleEvents(ws: WebSocket, workspaceId: string, who: Who, client: Clie
       if (revokes(msg, who)) ws.close(CLOSE_ACCESS_REVOKED, "access revoked");
       return; // server-side only; it names people, so it never goes out
     }
-    sendJson(ws, msg);
+    if (msg.type === "role.changed") return; // server-side only, for the doc sockets
+    const forThem = msg.type === "event" && who.kind === "agent" ? { ...msg, event: forAgents(msg.event as ShapedEvent) } : msg;
+    sendJson(ws, forThem);
     // The message just sent tells the client why; then hang up.
     if (msg.type === "workspace.deleted") ws.close(CLOSE_WORKSPACE_DELETED, "workspace deleted");
   });
 
   // Replay the tail of the log so a joining client has immediate context.
   void recentEvents(workspaceId, 100).then((events) => {
-    sendJson(ws, { type: "replay", workspaceId, events });
+    sendJson(ws, { type: "replay", workspaceId, events: who.kind === "agent" ? events.map(forAgents) : events });
     broadcastPresence();
   });
 

@@ -122,8 +122,11 @@ final class AppState {
         selectedWorkspaceID = id
     }
 
-    func joinWorkspace(id: String) async throws {
-        try await api.joinWorkspace(id: id)
+    /// Joins from a pasted invite link, or from a bare token.
+    func joinWorkspace(invite: String) async throws {
+        let afterPath = invite.components(separatedBy: "/invite/").last ?? invite
+        let token = afterPath.components(separatedBy: CharacterSet(charactersIn: "?#")).first ?? afterPath
+        let id = try await api.acceptInvite(token: token)
         await loadWorkspaces()
         selectedWorkspaceID = id
     }

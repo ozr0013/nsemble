@@ -116,6 +116,8 @@ struct Proposal: Codable, Identifiable, Hashable {
     let title: String
     let rationale: String
     let action: ProposalAction
+    /// What kinds of credential it seems to contain. Older servers don't send it.
+    var secrets: [String]? = nil
     let status: String    // pending | approved | rejected
     let createdAt: String
     let decidedAt: String?

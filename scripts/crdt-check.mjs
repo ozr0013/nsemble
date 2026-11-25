@@ -22,7 +22,8 @@ const check = (label, ok, detail = "") => {
 function client(name) {
   const doc = new Y.Doc();
   const provider = new WebsocketProvider(`${WSBASE}/ws`, "doc", doc, {
-    params: { workspace: workspaceId, token: userToken, doc: "notes" },
+    params: { workspace: workspaceId, doc: "notes" },
+    protocols: ["wam.auth", userToken],
     WebSocketPolyfill: WS,
     connect: true,
   });

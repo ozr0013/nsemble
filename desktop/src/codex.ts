@@ -199,7 +199,37 @@ type Session = {
   snapshot: CodexSnapshot;
   turnId?: string;
   cancelled?: boolean;
+  /** The last directive acted on, so a held pause (repeated on every call) stops the run once. */
+  controlSeq?: number;
+  /** A redirect's instruction, run as a new turn once the interrupted one ends. */
+  redirect?: string;
 };
+
+/** A member's directive, as the server attaches it to an agent's responses (server/src/lib/control.ts). */
+export type Control = { state: string; action: string; instruction?: string; seq?: number; message?: string };
+
+/**
+ * The directive in a workspace tool's result, if a member has paused,
+ * cancelled or redirected this agent. The bridge returns the server's JSON as
+ * a text part, so it is read from there.
+ */
+export function controlIn(result: unknown): Control | null {
+  const content = (result as { content?: unknown } | null | undefined)?.content;
+  for (const part of Array.isArray(content) ? content : []) {
+    if (part?.type !== "text" || typeof part.text !== "string") {
+      continue;
+    }
+    try {
+      const control = (JSON.parse(part.text) as { control?: Control }).control;
+      if (control && typeof control.action === "string") {
+        return control;
+      }
+    } catch {
+      // Not JSON: an ordinary tool result.
+    }
+  }
+  return null;
+}
 
 type Options = {
   dataDir: string;
@@ -507,6 +537,10 @@ export class CodexService {
           JSON.stringify(payload ?? {}, null, 2).slice(0, 16_000),
           `${item.id}-${done ? "result" : "call"}`,
         );
+        const control = done ? controlIn(item.result) : null;
+        if (control) {
+          this.obey(session, control);
+        }
       }
     } else if (method === "turn/started") {
       session.turnId = params.turn.id;
@@ -517,9 +551,11 @@ export class CodexService {
       session.snapshot.running = false;
       session.turnId = undefined;
       const turn = params.turn ?? {};
+      const redirect = session.redirect;
+      session.redirect = undefined;
       if (turn.status === "completed") {
         this.add(session, "done", "Done", "Ready for a follow-up. Document proposals await human approval.");
-      } else {
+      } else if (!redirect) {
         this.add(
           session,
           "error",
@@ -527,12 +563,44 @@ export class CodexService {
           turn.error?.message ?? (turn.status === "interrupted" ? "Stopped." : "Codex could not complete this request."),
         );
       }
+      if (redirect && session.snapshot.model) {
+        void this.run(session.workspaceId, redirect, session.snapshot.model, "New task from you").catch(() => { });
+      }
     } else if (method === "error" && !params.willRetry) {
       this.add(session, "error", "Codex error", params.error?.message ?? "Codex request failed.");
     }
   }
 
-  async run(workspaceId: string, task: string, model: string) {
+  /**
+   * Acts on a member's directive seen in a tool result. The server already
+   * refuses a stopped agent's proposals; this ends the model's turn too, so it
+   * stops spending the user's plan on work nobody wants. A redirect ends the
+   * turn and starts the new task in the same conversation.
+   */
+  private obey(session: Session, control: Control) {
+    if (control.seq !== undefined && control.seq === session.controlSeq) {
+      return;
+    }
+    session.controlSeq = control.seq;
+    if (control.action === "resume" || !session.snapshot.running) {
+      return;
+    }
+    const notice = ({
+      pause: ["Paused by a teammate", "A member paused this agent. Codex stopped; send a task once it is resumed."],
+      cancel: ["Cancelled by a teammate", "A member cancelled this task. Codex stopped."],
+      redirect: ["Redirected", "You gave Codex a new task from the workspace. Switching to it."],
+    } as Record<string, [string, string]>)[control.action];
+    if (!notice) {
+      return;
+    }
+    if (control.action === "redirect" && control.instruction) {
+      session.redirect = control.instruction;
+    }
+    this.add(session, control.action === "redirect" ? "done" : "error", notice[0], notice[1]);
+    void this.stop(session.workspaceId).catch(() => { });
+  }
+
+  async run(workspaceId: string, task: string, model: string, from = "You") {
     if (!task.trim() || task.length > 100_000 || !model || model.length > 200) {
       throw new Error("Choose a model and enter a task.");
     }
@@ -542,14 +610,14 @@ export class CodexService {
     }
     session.snapshot.running = true;
     session.cancelled = false;
-    this.add(session, "user", "You", task.trim());
+    this.add(session, "user", from, task.trim());
     try {
       const params = {
         model,
         cwd: path.join(this.options.dataDir, "workspaces", session.key),
         approvalPolicy: "never",
         sandbox: "read-only",
-        developerInstructions: `You are ${session.snapshot.agentName} in Ensemble. Use the nsemble MCP tools for all workspace actions. Start by calling wam_context. Read notes before proposing changes. Post a brief explanation with wam_post_message before submitting a proposal. Use wam_propose for document changes; humans approve them. Never claim a proposal has landed. Do not edit local files, run commands, or access unrelated services.`,
+        developerInstructions: `You are ${session.snapshot.agentName} in Ensemble. Use the nsemble MCP tools for all workspace actions. Start by calling wam_context. Read notes before proposing changes. Post a brief explanation with wam_post_message before submitting a proposal. Use wam_propose for document changes; humans approve them. Never claim a proposal has landed. If a tool result has a control field, a teammate has paused, cancelled or redirected you: stop and follow its message. Do not edit local files, run commands, or access unrelated services.`,
       };
       if (session.snapshot.threadId) {
         await session.rpc.call("thread/resume", { ...params, threadId: session.snapshot.threadId });

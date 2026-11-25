@@ -79,12 +79,19 @@ const DECISIONS = new Set(["proposal.approved", "proposal.rejected"]);
 
 type State = { cursor: number; notes: string[] };
 
-async function eventsSince(since: number): Promise<WorkspaceEvent[]> {
+/** A member's directive, as the server attaches it to any response (server/src/lib/control.ts). */
+type Control = { state: "running" | "paused" | "cancelled"; action: string; instruction?: string; seq: number };
+
+/** The log after `since`, and any directive that came with it. A directive arrives once, on whichever call is next. */
+async function eventsSince(since: number): Promise<{ events: WorkspaceEvent[]; control?: Control }> {
   const out: WorkspaceEvent[] = [];
+  let control: Control | undefined;
   for (let cursor = since; ; ) {
-    const page = ((await agentCall(binding, `/events?since=${cursor}`)).events ?? []) as WorkspaceEvent[];
+    const body = await agentCall(binding, `/events?since=${cursor}`);
+    control ??= body.control as Control | undefined;
+    const page = (body.events ?? []) as WorkspaceEvent[];
     out.push(...page);
-    if (page.length < 200) return out;
+    if (page.length < 200) return { events: out, control };
     cursor = page[page.length - 1].seq;
   }
 }
@@ -152,7 +159,7 @@ async function main() {
     state = JSON.parse(fs.readFileSync(statePath, "utf8")) as State;
     log(`resuming after seq ${state.cursor}`);
   } else {
-    const history = await eventsSince(-1);
+    const { events: history } = await eventsSince(-1);
     state = { cursor: history.at(-1)?.seq ?? -1, notes: [] };
     save(state);
     await wake(introPrompt(), state);
@@ -165,16 +172,27 @@ async function main() {
   let pending: WorkspaceEvent[] = [];
   let firstAt = 0;
   let lastAt = 0;
+  let heldSeq = -1;
 
   for (;;) {
     try {
-      const fresh = await eventsSince(seen);
+      const { events: fresh, control } = await eventsSince(seen);
+      if (control?.action === "redirect" && control.instruction) {
+        log("redirected by its owner");
+        pending = [];
+        await wake(`The person who runs you gave you a new task. Drop anything else and do this:\n\n${control.instruction}`, state);
+      }
       if (fresh.length) {
         seen = fresh[fresh.length - 1].seq;
         // Its own messages, proposals, and connections never wake it. A
         // decision on its proposal does: that event is logged under the
         // proposing agent, but a human made it.
-        const others = fresh.filter((e) => e.actor.id !== me.agentId || DECISIONS.has(e.type));
+        // A directive to it arrives as `control` above, not as news.
+        const others = fresh.filter(
+          (e) =>
+            (e.actor.id !== me.agentId || DECISIONS.has(e.type)) &&
+            !(e.type === "agent.controlled" && e.payload.agentId === me.agentId)
+        );
         if (others.length) {
           if (!pending.length) firstAt = Date.now();
           lastAt = Date.now();
@@ -183,6 +201,20 @@ async function main() {
         }
         state.cursor = pending.length ? pending[0].seq - 1 : seen;
         save(state);
+      }
+
+      // Paused or cancelled: keep reading, but don't think. A cancel drops the
+      // work that was waiting; a pause keeps it for when it's resumed.
+      if (control && control.state !== "running") {
+        if (heldSeq !== control.seq) log(`${control.state} by a member; not waking until resumed`);
+        heldSeq = control.seq;
+        if (control.state === "cancelled" && pending.length) {
+          pending = [];
+          state.cursor = seen;
+          save(state);
+        }
+        await sleep(POLL_MS);
+        continue;
       }
 
       const now = Date.now();

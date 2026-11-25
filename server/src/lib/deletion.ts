@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 
-import { db, activity, agents, codeSnapshots, codeViews, events, memberships, sessions, users } from "../db/index.js";
+import { db, activity, agents, codeSnapshots, codeViews, events, invites, memberships, sessions, users } from "../db/index.js";
 import { publish } from "./bus.js";
 import { appendEvent } from "./events.js";
 import { NAME_COPYING_TYPES, scrubbed } from "./anonymize.js";
@@ -27,6 +27,7 @@ const WORKSPACE_TABLES = [
   "agents",
   "memberships",
   "sessions",
+  "invites",
   "code_snapshots",
   "code_views",
 ] as const;
@@ -146,10 +147,15 @@ export async function deleteAccount(userId: string) {
       left.push({ workspaceId: m.workspaceId, newOwner });
     }
 
-    // The shared workspaces are every log that can still name them: the rest
-    // were just deleted, and there is no way to leave a workspace yet. A
-    // "leave workspace" feature would need to scrub, or widen this.
-    await scrubNames(tx, userId, new Set(agentIds), left.map((l) => l.workspaceId));
+    // Every log that can still name them: the shared workspaces, and any they
+    // were removed from, which they would have joined with a logged event.
+    const gone = new Set(deleted);
+    const everIn = await tx
+      .selectDistinct({ workspaceId: events.workspaceId })
+      .from(events)
+      .where(eq(events.actorUserId, userId));
+    const logs = new Set([...left.map((l) => l.workspaceId), ...everIn.map((e) => e.workspaceId)]);
+    await scrubNames(tx, userId, new Set(agentIds), [...logs].filter((w) => !gone.has(w)));
     // Code they or their agents shared (agent shares carry the owner's userId),
     // and their own "seen" marks plus everyone's marks on those sessions.
     const shared = tx.select({ id: codeSnapshots.id }).from(codeSnapshots).where(eq(codeSnapshots.userId, userId));
@@ -157,6 +163,7 @@ export async function deleteAccount(userId: string) {
     await tx.delete(codeSnapshots).where(eq(codeSnapshots.userId, userId));
     await tx.delete(agents).where(eq(agents.ownerId, userId));
     await tx.delete(memberships).where(eq(memberships.userId, userId));
+    await tx.delete(invites).where(eq(invites.createdById, userId));
     // Agent sessions carry the owner's userId, so this covers their agents too.
     await tx.delete(sessions).where(eq(sessions.userId, userId));
     // By address as well: a failed sign-in to their email may have no userId.

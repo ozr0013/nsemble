@@ -25,7 +25,7 @@ struct SidebarView: View {
         .toolbar {
             ToolbarItemGroup {
                 Button { showNew = true } label: { Label("New workspace", systemImage: "plus") }
-                Button { showJoin = true } label: { Label("Join by id", systemImage: "link") }
+                Button { showJoin = true } label: { Label("Join with invite", systemImage: "link") }
             }
         }
         .sheet(isPresented: $showNew) { NewWorkspaceSheet() }
@@ -93,15 +93,15 @@ struct JoinWorkspaceSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Join a workspace").font(.title2.weight(.semibold))
-            Text("Paste the workspace id a teammate shared with you.").font(.callout).foregroundStyle(.secondary)
-            TextField("workspace id", text: $id).textFieldStyle(.roundedBorder).font(.body.monospaced())
+            Text("Paste the invite link the workspace owner sent you.").font(.callout).foregroundStyle(.secondary)
+            TextField("invite link", text: $id).textFieldStyle(.roundedBorder).font(.body.monospaced())
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Join") {
                     Task {
-                        do { try await app.joinWorkspace(id: id.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() }
+                        do { try await app.joinWorkspace(invite: id.trimmingCharacters(in: .whitespacesAndNewlines)); dismiss() }
                         catch { self.error = error.localizedDescription }
                     }
                 }

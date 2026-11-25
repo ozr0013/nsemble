@@ -7,9 +7,24 @@ export type AgentInfo = {
   name: string;
   ownerId: string;
   scopes: string[];
+  trust?: string;
+  /** The token's first few characters, e.g. `wam_ab12`. The token itself can't be read back. */
+  tokenPrefix?: string;
   lastSeenAt: string | null;
+  /** What a member last told it to do mid-task, and whether it has seen that yet. */
+  control?: AgentControl;
+};
+export type ControlAction = "pause" | "resume" | "cancel" | "redirect";
+export type AgentControl = {
+  state: "running" | "paused" | "cancelled";
+  action: ControlAction;
+  instruction: string | null;
+  acknowledged: boolean;
 };
 export type Actor = { kind: "user" | "agent" | "system"; id: string; name: string };
+export type Invite = { id: string; role: string; tokenPrefix: string; expiresAt: string; createdAt: string };
+/** Someone who can be @mentioned in a workspace. */
+export type Participant = { kind: "user" | "agent"; id: string; name: string };
 export type WamEvent = {
   id: string;
   seq: number;
@@ -24,6 +39,8 @@ export type Proposal = {
   rationale: string;
   action: { kind: string; docKey?: string; content: string };
   status: "pending" | "approved" | "rejected";
+  /** What kinds of credential it seems to contain. Empty once decided. */
+  secrets?: string[];
   createdAt: string;
   decidedAt: string | null;
   decidedBy: { id: string; name: string } | null;
@@ -95,11 +112,24 @@ export function wsBase(): string {
   return `${proto}//${location.host}`;
 }
 
+/**
+ * Subprotocols that sign a websocket in. The credential travels in a header
+ * this way, never in the URL. Pass to `new WebSocket(url, wsProtocols())`.
+ */
+export const wsProtocols = () => {
+  const token = getToken();
+  // An empty subprotocol makes the browser throw, not just fail to connect.
+  return token ? ["wam.auth", token] : [];
+};
+
 const TOKEN_KEY = isUIPreview ? "wam.preview.token" : "wam.token";
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
 export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t);
 export const clearToken = () => localStorage.removeItem(TOKEN_KEY);
+
+/** The token in a pasted invite link, or in a bare token. */
+export const inviteToken = (pasted: string) => pasted.trim().split("/invite/").pop()!.split(/[?#]/)[0];
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (isUIPreview) {
@@ -147,8 +177,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, goal }),
     }),
-  joinWorkspace: (id: string) =>
-    request<{ ok: true }>(`/api/workspaces/${id}/join`, { method: "POST" }),
+  acceptInvite: (token: string) =>
+    request<{ ok: true; workspaceId: string }>("/api/workspaces/join", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
   workspace: (id: string) =>
     request<{ workspace: WorkspaceDetail; doc: string }>(`/api/workspaces/${id}`),
   setGoal: (id: string, goal: string) =>
@@ -159,6 +192,23 @@ export const api = {
   exportWorkspace: (id: string) => request<Record<string, unknown>>(`/api/workspaces/${id}/export`),
   /** Owner only. Removes the workspace for every member. */
   deleteWorkspace: (id: string) => request<{ ok: true }>(`/api/workspaces/${id}`, { method: "DELETE" }),
+
+  /** Owner only, like every invite and member call below. */
+  invites: (id: string) => request<{ invites: Invite[] }>(`/api/workspaces/${id}/invites`),
+  createInvite: (id: string, role: string, expiresInHours: number) =>
+    request<{ invite: Invite; token: string }>(`/api/workspaces/${id}/invites`, {
+      method: "POST",
+      body: JSON.stringify({ role, expiresInHours }),
+    }),
+  revokeInvite: (id: string, inviteId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/invites/${inviteId}`, { method: "DELETE" }),
+  setMemberRole: (id: string, userId: string, role: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+  removeMember: (id: string, userId: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/members/${userId}`, { method: "DELETE" }),
 
   events: (id: string) => request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events`),
   postMessage: (id: string, text: string, toAgentId?: string) =>
@@ -173,6 +223,18 @@ export const api = {
   reject: (id: string, proposalId: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}/proposals/${proposalId}/reject`, { method: "POST" }),
 
+  /** Decides several at once. Each result stands alone, so some can fail. */
+  decideProposals: (id: string, ids: string[], decision: "approve" | "reject") =>
+    request<{ results: { id: string; ok: boolean; error?: string }[] }>(`/api/workspaces/${id}/proposals/decide`, {
+      method: "POST",
+      body: JSON.stringify({ ids, decision }),
+    }),
+
+  setAgentTrust: (id: string, agentId: string, trust: string) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/agents/${agentId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ trust }),
+    }),
   createAgent: (id: string, name: string, scopes: string[]) =>
     request<{ agent: AgentInfo; token: string }>(`/api/workspaces/${id}/agents`, {
       method: "POST",
@@ -180,6 +242,23 @@ export const api = {
     }),
   revokeAgent: (id: string, agentId: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}/agents/${agentId}`, { method: "DELETE" }),
+  /** Pause, cancel, resume or redirect an agent mid-task. It hears on its next call. */
+  controlAgent: (id: string, agentId: string, action: ControlAction, instruction?: string) =>
+    request<{ ok: true; state?: string }>(`/api/workspaces/${id}/agents/${agentId}/control`, {
+      method: "POST",
+      body: JSON.stringify(instruction ? { action, instruction } : { action }),
+    }),
+
+  /** The log after `since`, oldest first, up to 500 events a page. */
+  eventsSince: (id: string, since: number) =>
+    request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events?since=${since}`),
+  /** A recorded session up to `until`, optionally one actor's events (`kind:id`). Logged like an export. */
+  exportSession: (id: string, until?: number, actor?: string) => {
+    const query = new URLSearchParams();
+    if (until !== undefined) query.set("until", String(until));
+    if (actor) query.set("actor", actor);
+    return request<Record<string, unknown>>(`/api/workspaces/${id}/session-export?${query}`);
+  },
 
   /** Owner only. "" unlinks the repo. */
   linkRepo: (id: string, repoUrl: string, baseBranch: string) =>

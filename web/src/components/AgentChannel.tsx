@@ -37,8 +37,9 @@ export default function AgentChannel({ workspaceId, agents, events }: { workspac
     if (!agent) return [];
     return events.filter((e) => {
       if (e.actor.kind === "agent" && e.actor.id === agent.id) return true;
-      if (e.type === "message.posted" && (e.payload as Record<string, unknown>).toAgentId === agent.id) return true;
-      return false;
+      if (e.type !== "message.posted") return false;
+      const { toAgentId, mentions } = e.payload as { toAgentId?: string; mentions?: { id: string }[] };
+      return toAgentId === agent.id || !!mentions?.some((m) => m.id === agent.id);
     });
   }, [events, agent]);
 

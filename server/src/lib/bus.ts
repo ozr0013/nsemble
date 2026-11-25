@@ -22,7 +22,12 @@ export type BusMessage =
    * (and their agents) who no longer has access. A socket is authenticated
    * once, when it opens, so losing access has to reach it this way.
    */
-  | { type: "access.revoked"; workspaceId: string; userId: string; agentIds: string[] };
+  | { type: "access.revoked"; workspaceId: string; userId: string; agentIds: string[] }
+  /**
+   * Server-side only, never sent to clients: a person's role changed, so their
+   * doc sockets reconnect and pick up what the new role may do.
+   */
+  | { type: "role.changed"; workspaceId: string; userId: string };
 
 export function publish(msg: BusMessage) {
   bus.emit(`ws:${msg.workspaceId}`, msg);

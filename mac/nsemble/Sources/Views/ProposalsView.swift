@@ -82,6 +82,11 @@ struct ProposalCard: View {
                     }
                     .font(.caption).foregroundStyle(.secondary)
                 }
+                if let secrets = proposal.secrets, !secrets.isEmpty {
+                    Text("This may contain \(secrets.joined(separator: ", ")). Approving shares it with everyone here and their agents.")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
                 if !proposal.rationale.isEmpty {
                     Text(proposal.rationale).font(.callout)
                 }

@@ -47,6 +47,49 @@ const REWRITES: [string, string, Record<string, unknown>, boolean, Record<string
     false,
     { reason: "account deleted", newOwnerId: ME, newOwnerName: DELETED_USER },
   ],
+  ["an owner removing them", "member.removed", { userId: ME, name: "Omar" }, false, { userId: ME, name: DELETED_USER }],
+  [
+    "an owner changing their role",
+    "member.role_changed",
+    { userId: ME, name: "Omar", role: "viewer" },
+    false,
+    { userId: ME, name: DELETED_USER, role: "viewer" },
+  ],
+  [
+    "a teammate changing their agent's trust",
+    "agent.trust_changed",
+    { agentId: MY_AGENT, agentName: "Omar's Claude", trust: "auto-append" },
+    false,
+    { agentId: MY_AGENT, agentName: DELETED_AGENT, trust: "auto-append" },
+  ],
+  [
+    "a teammate pausing their agent",
+    "agent.controlled",
+    { agentId: MY_AGENT, agentName: "Omar's Claude", control: "paused" },
+    false,
+    { agentId: MY_AGENT, agentName: DELETED_AGENT, control: "paused" },
+  ],
+  [
+    "a teammate's @mentions of them and their agent",
+    "message.posted",
+    {
+      text: "@Omar and @Omar's Claude: review @Hernan's PR",
+      mentions: [
+        { kind: "user", id: ME, name: "Omar" },
+        { kind: "agent", id: MY_AGENT, name: "Omar's Claude" },
+        { kind: "user", id: "user-other", name: "Hernan" },
+      ],
+    },
+    false,
+    {
+      text: `@${DELETED_USER} and @${DELETED_AGENT}: review @Hernan's PR`,
+      mentions: [
+        { kind: "user", id: ME, name: DELETED_USER },
+        { kind: "agent", id: MY_AGENT, name: DELETED_AGENT },
+        { kind: "user", id: "user-other", name: "Hernan" },
+      ],
+    },
+  ],
 ];
 
 for (const [what, type, payload, theirs, expected] of REWRITES) {
@@ -89,6 +132,29 @@ test("scrubbed is idempotent and never mutates its input", () => {
   const once = scrubbed("member.joined", payload, ctx(true));
   assert.deepEqual(payload, { name: "Omar" });
   assert.equal(scrubbed("member.joined", once!, ctx(true)), null);
+  const mention = { text: "@Omar hi", mentions: [{ kind: "user", id: ME, name: "Omar" }] };
+  assert.equal(scrubbed("message.posted", scrubbed("message.posted", mention, ctx(false))!, ctx(false)), null);
+});
+
+test("a mention of them never rewrites part of someone else's name", () => {
+  const payload = {
+    text: "@Omar, @Omari and @Omar Smith: see @omar's notes",
+    mentions: [
+      { kind: "user", id: ME, name: "Omar" },
+      { kind: "user", id: "user-omari", name: "Omari" },
+      { kind: "user", id: "user-smith", name: "Omar Smith" },
+    ],
+  };
+  assert.equal(
+    scrubbed("message.posted", payload, ctx(false))?.text,
+    `@${DELETED_USER}, @Omari and @Omar Smith: see @${DELETED_USER}'s notes`
+  );
+});
+
+test("scrubbed leaves other people's removals, role changes and agents alone", () => {
+  assert.equal(scrubbed("member.removed", { userId: "user-other", name: "Hernan" }, ctx(true)), null);
+  assert.equal(scrubbed("member.role_changed", { userId: "user-other", name: "Hernan", role: "member" }, ctx(true)), null);
+  assert.equal(scrubbed("agent.controlled", { agentId: "agent-other", agentName: "Hernan's Codex" }, ctx(true)), null);
 });
 
 const agents = new Map([["a1", { id: "a1", name: "Omar's Claude", ownerId: "u1" }]]);

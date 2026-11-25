@@ -11,10 +11,18 @@ import cors from "cors";
 import { authRouter } from "./routes/auth.js";
 import { workspacesRouter } from "./routes/workspaces.js";
 import { agentRouter } from "./routes/agent.js";
+import { jwtSecret } from "./lib/auth.js";
 import { attachRealtime } from "./lib/realtime.js";
 import { startSessionUpkeep } from "./lib/sessions.js";
+import { MAX_BODY, MAX_SHARE_BODY } from "./lib/limits.js";
+
+jwtSecret(); // Refuse to start with forgeable sessions.
 
 const app = express();
+// How many proxies sit in front of the server. Per-IP limits use the address
+// this works out; trusting more hops than exist would let a client pick its
+// own by sending X-Forwarded-For. Render has one.
+app.set("trust proxy", Number(process.env.TRUST_PROXY ?? 0));
 const PORT = Number(process.env.PORT ?? 4000);
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? "http://localhost:5173";
 
@@ -23,7 +31,12 @@ const WEB_ORIGIN = process.env.WEB_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? 
 // app) are not browsers and are unaffected by CORS.
 const ORIGINS = WEB_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
 app.use(cors({ origin: ORIGINS.length === 1 ? ORIGINS[0] : ORIGINS, credentials: true }));
-app.use(express.json({ limit: "2mb" }));
+// A code share carries up to 1 MB of patch, which JSON escaping makes larger,
+// so its two routes get their own parser first (the general one then skips them).
+const shareBody = express.json({ limit: MAX_SHARE_BODY });
+app.use("/api/workspaces/:workspaceId/changes", shareBody);
+app.use("/api/agent/changes", shareBody);
+app.use(express.json({ limit: MAX_BODY }));
 app.use(cookieParser());
 
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "wam", version: "0.1.0" }));
@@ -41,10 +54,9 @@ if (fs.existsSync(webDist)) {
 }
 
 app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  // Client errors raised by Express itself (a body over the size limit, JSON
-  // that doesn't parse) keep their 4xx status instead of becoming a 500.
+  // Body parsing reports its own client errors: too large, malformed JSON.
   if (err.status && err.status >= 400 && err.status < 500) {
-    return res.status(err.status).json({ error: err.status === 413 ? "request too large" : "bad request" });
+    return res.status(err.status).json({ error: err.status === 413 ? "request is too large" : "bad request" });
   }
   console.error("[wam] unhandled", err);
   res.status(500).json({ error: "internal error" });

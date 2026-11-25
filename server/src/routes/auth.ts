@@ -5,17 +5,21 @@ import { z } from "zod";
 import { db, users, id as newId, now } from "../db/index.js";
 import { COOKIE, hashPassword, readToken, requireUser, signToken, verifyPassword } from "../lib/auth.js";
 import { deleteAccount } from "../lib/deletion.js";
+import { authByIp, failedLogins, rateLimit, tooMany } from "../lib/limits.js";
 import { logActivity } from "../lib/sessions.js";
 
 export const authRouter = Router();
 
 const credentials = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, "password must be at least 8 characters"),
-  name: z.string().min(1).optional(),
+  email: z.string().email().max(320),
+  // bcrypt reads only the first 72 bytes, so a longer one is just work for us.
+  password: z.string().min(8, "password must be at least 8 characters").max(200),
+  name: z.string().min(1).max(100).optional(),
 });
 
-authRouter.post("/register", async (req, res) => {
+const byIp = rateLimit(authByIp, (req) => req.ip ?? "unknown");
+
+authRouter.post("/register", byIp, async (req, res) => {
   const parsed = credentials.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
   const { email, password, name } = parsed.data;
@@ -39,13 +43,18 @@ authRouter.post("/register", async (req, res) => {
   res.json({ user: session, token });
 });
 
-authRouter.post("/login", async (req, res) => {
+authRouter.post("/login", byIp, async (req, res) => {
   const parsed = credentials.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+
+  const account = parsed.data.email.toLowerCase();
+  const wait = failedLogins.retryAfter(account);
+  if (wait > 0) return tooMany(res, wait);
 
   const rows = await db.select().from(users).where(eq(users.email, parsed.data.email)).limit(1);
   const user = rows[0];
   if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    failedLogins.hit(account);
     await logActivity("user.login_failed", req, { userId: user?.id, email: parsed.data.email });
     return res.status(401).json({ error: "wrong email or password" });
   }

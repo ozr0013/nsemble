@@ -23,10 +23,14 @@ export const DELETED_AGENT = "Deleted agent";
 export const NAME_COPYING_TYPES: EventType[] = [
   "member.joined",
   "member.left",
+  "member.removed",
+  "member.role_changed",
   "proposal.approved",
   "proposal.rejected",
   "agent.attached",
   "agent.connected",
+  "agent.trust_changed",
+  "agent.controlled",
   "message.posted",
 ];
 
@@ -58,8 +62,41 @@ export function scrubbed(
     if (type === "agent.attached" || type === "agent.connected") swap("agentName", DELETED_AGENT);
   }
   // Events by others that name them or their agents.
+  if ((type === "agent.trust_changed" || type === "agent.controlled") && by.agentIds.has(String(next.agentId))) {
+    swap("agentName", DELETED_AGENT);
+  }
   if (type === "message.posted" && by.agentIds.has(String(next.toAgentId))) swap("toAgentName", DELETED_AGENT);
   if (type === "member.left" && next.newOwnerId === by.userId) swap("newOwnerName", DELETED_USER);
+  if ((type === "member.removed" || type === "member.role_changed") && next.userId === by.userId) {
+    swap("name", DELETED_USER);
+  }
+  if (type === "message.posted" && Array.isArray(next.mentions)) {
+    // A mention is structured, so unlike the rest of a message's text this
+    // can't be someone else's words that happen to match their name.
+    const mentions = next.mentions as { kind: string; id: string; name: string }[];
+    const isThem = (m: (typeof mentions)[number]) => (m.kind === "user" ? m.id === by.userId : by.agentIds.has(m.id));
+    const replacement = (m: (typeof mentions)[number]) => (m.kind === "user" ? DELETED_USER : DELETED_AGENT);
+    if (mentions.some((m) => isThem(m) && m.name !== replacement(m))) {
+      // Every mention becomes a placeholder first, longest name first and only
+      // where the name ends, so "@Omar" can't match inside "@Omar's Claude",
+      // "@Omari" or "@Omar Smith". Then only theirs come back renamed.
+      const hits: { mention: number; text: string }[] = [];
+      let text = String(next.text);
+      const longestFirst = mentions.map((m, i) => ({ m, i })).sort((a, b) => b.m.name.length - a.m.name.length);
+      for (const { m, i } of longestFirst) {
+        const escaped = m.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const pattern = new RegExp(`@${escaped}(?![\\p{L}\\p{N}_])`, "giu");
+        text = text.replace(pattern, (hit) => `\u0000${hits.push({ mention: i, text: hit }) - 1}\u0000`);
+      }
+      next.text = text.replace(/\u0000(\d+)\u0000/g, (_, h: string) => {
+        const hit = hits[Number(h)];
+        const m = mentions[hit.mention];
+        return isThem(m) ? `@${replacement(m)}` : hit.text;
+      });
+      next.mentions = mentions.map((m) => (isThem(m) ? { ...m, name: replacement(m) } : m));
+      changed = true;
+    }
+  }
 
   return changed ? next : null;
 }

@@ -15,6 +15,13 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     send({ method: 'turn/started', params: { threadId: thread, turn: { id: `turn-${turn}` } } });
     send({ id: msg.id, result: { turn: { id: `turn-${turn}` } } });
     if (msg.params.input[0].text === 'wait') return;
+    // A workspace tool call whose result carries a teammate's directive, then nothing: the run waits to be stopped.
+    const directive = { 'pause-me': { state: 'paused', action: 'pause', seq: 7 }, 'redirect-me': { state: 'running', action: 'redirect', instruction: 'Summarize the plan', seq: 8 } }[msg.params.input[0].text];
+    if (directive) {
+      const result = { content: [{ type: 'text', text: JSON.stringify({ control: directive, events: [] }) }] };
+      setTimeout(() => send({ method: 'item/completed', params: { threadId: thread, item: { type: 'mcpToolCall', id: `tool-${turn}`, tool: 'wam_read_events', result } } }), 10);
+      return;
+    }
     setTimeout(() => {
       send({ method: 'item/agentMessage/delta', params: { threadId: thread, itemId: `reply-${turn}`, delta: 'Hello ' } });
       send({ method: 'item/agentMessage/delta', params: { threadId: thread, itemId: `reply-${turn}`, delta: 'workspace' } });

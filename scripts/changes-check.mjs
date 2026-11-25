@@ -37,6 +37,12 @@ async function call(path, { token, method = "GET", body } = {}) {
   return { status: res.status, json: await res.json().catch(() => ({})) };
 }
 
+/** Joins through an invite link from the owner, the only way into a workspace. */
+async function join(workspaceId, ownerToken, guestToken) {
+  const { json } = await call(`/api/workspaces/${workspaceId}/invites`, { token: ownerToken, method: "POST", body: {} });
+  await call("/api/workspaces/join", { token: guestToken, method: "POST", body: { token: json.token } });
+}
+
 const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 async function register(name) {
   const { json } = await call("/api/auth/register", {
@@ -69,8 +75,8 @@ const owner = await register("Owner");
 const mate = await register("Mate");
 const third = await register("Third");
 const wsId = (await call("/api/workspaces", { token: owner.token, method: "POST", body: { name: "Code" } })).json.workspace.id;
-await call(`/api/workspaces/${wsId}/join`, { token: mate.token, method: "POST" });
-await call(`/api/workspaces/${wsId}/join`, { token: third.token, method: "POST" });
+await join(wsId, owner.token, mate.token);
+await join(wsId, owner.token, third.token);
 const changes = `/api/workspaces/${wsId}/changes`;
 
 check("sharing before a repo is linked is refused", (await call(changes, { token: mate.token, method: "POST", body: share() })).status === 409);
@@ -187,6 +193,21 @@ check(
 const agentId = agentSession?.agent?.id;
 await call(`/api/workspaces/${wsId}/agents/${agentId}`, { token: owner.token, method: "DELETE" });
 check("revoking an agent deletes its shared code", (await count("SELECT count(*) AS n FROM code_snapshots WHERE agent_id = $1", [agentId])) === 0);
+
+/* 8b. Viewers can't share; a member who is removed takes their shared code with them. */
+const thirdShare = (extra = {}) => ({ token: third.token, method: "POST", body: share({ cloneId: "clone-0000-third", ...extra }) });
+check("a member can share", (await call(changes, thirdShare())).status === 201);
+const members = `/api/workspaces/${wsId}/members/${third.id}`;
+await call(members, { token: owner.token, method: "PATCH", body: { role: "viewer" } });
+await wait(MIN + 200);
+check("a viewer can't share", (await call(changes, thirdShare({ diffHash: "viewer-try" }))).status === 403);
+check("but can still read what's shared", (await call(changes, { token: third.token })).status === 200);
+await call(members, { token: owner.token, method: "DELETE" });
+check(
+  "removing a member deletes what they shared, and their seen marks",
+  (await count("SELECT count(*) AS n FROM code_snapshots WHERE user_id = $1", [third.id])) === 0 &&
+    (await count("SELECT count(*) AS n FROM code_views WHERE user_id = $1", [third.id])) === 0
+);
 
 /* 9. Deleting an account or the workspace removes the rest. */
 await wait(MIN + 200);

@@ -35,27 +35,67 @@ export const memberships = pgTable(
     id: text("id").primaryKey(),
     userId: text("user_id").notNull(),
     workspaceId: text("workspace_id").notNull(),
-    role: text("role").notNull().default("member"), // owner | member
+    role: text("role").notNull().default("member"), // owner | member | viewer
     createdAt: text("created_at").notNull(),
   },
   (t) => ({ uniq: uniqueIndex("memberships_user_workspace").on(t.userId, t.workspaceId) })
 );
 
 /**
- * An outside assistant a member attached over MCP. `token` is what the MCP
- * server presents; `scopes` bounds what it may do (read | propose | write).
+ * An outside assistant a member attached over MCP. The MCP server presents a
+ * token; only its SHA-256 hash is stored, so a database leak hands out no live
+ * credentials. `tokenPrefix` is the first few characters, to tell tokens apart
+ * in the UI. `scopes` bounds what it may do (read | propose | write).
  */
 export const agents = pgTable("agents", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  token: text("token").notNull().unique(),
+  tokenHash: text("token_hash").notNull().unique(),
+  tokenPrefix: text("token_prefix").notNull().default(""),
   ownerId: text("owner_id").notNull(),
   workspaceId: text("workspace_id").notNull(),
   scopes: text("scopes").notNull().default("read,propose"),
+  /** How much of its work needs a person: gated (all of it) | auto-append (replacements only). */
+  trust: text("trust").notNull().default("gated"),
+  /**
+   * What a member last told this agent to do mid-task: running | paused |
+   * cancelled. Paused and cancelled agents can read but not change anything.
+   */
+  control: text("control").notNull().default("running"),
+  /** A redirect's new instruction, delivered with the directive. */
+  controlNote: text("control_note"),
+  /**
+   * The log seq of the latest directive, and of the one the agent has been
+   * shown. A directive rides along on the agent's next call until it is
+   * acknowledged, and the acknowledgment is logged.
+   */
+  controlSeq: integer("control_seq"),
+  controlAckSeq: integer("control_ack_seq"),
   lastSeenAt: text("last_seen_at"),
   revokedAt: text("revoked_at"),
   createdAt: text("created_at").notNull(),
 });
+
+/**
+ * A link that lets someone join a workspace with a given role. Like agent
+ * tokens, only the hash is stored: the link itself is shown once. It works for
+ * anyone holding it until it expires or is revoked.
+ */
+export const invites = pgTable(
+  "invites",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenPrefix: text("token_prefix").notNull().default(""),
+    role: text("role").notNull().default("member"), // member | viewer
+    createdById: text("created_by_id").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    revokedAt: text("revoked_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => ({ byWorkspace: index("invites_workspace").on(t.workspaceId) })
+);
 
 /**
  * Append-only, ordered, attributed log. `seq` is gapless per workspace, so any
@@ -91,6 +131,7 @@ export const proposals = pgTable(
     /** JSON: { kind: "doc.append" | "doc.replace", docKey, content } */
     action: text("action").notNull(),
     status: text("status").notNull().default("pending"), // pending | approved | rejected
+    /** Null on an approved proposal means the agent's trust level approved it. */
     decidedById: text("decided_by_id"),
     decidedAt: text("decided_at"),
     createdAt: text("created_at").notNull(),
@@ -235,14 +276,55 @@ CREATE UNIQUE INDEX IF NOT EXISTS memberships_user_workspace ON memberships(user
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  token TEXT NOT NULL UNIQUE,
+  token_hash TEXT NOT NULL UNIQUE,
+  token_prefix TEXT NOT NULL DEFAULT '',
   owner_id TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
   scopes TEXT NOT NULL DEFAULT 'read,propose',
+  trust TEXT NOT NULL DEFAULT 'gated',
+  control TEXT NOT NULL DEFAULT 'running',
+  control_note TEXT,
+  control_seq INTEGER,
+  control_ack_seq INTEGER,
   last_seen_at TEXT,
   revoked_at TEXT,
   created_at TEXT NOT NULL
 );
+-- Databases from before tokens were hashed: hash what is there, so attached
+-- agents keep working, then drop the plaintext column.
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_hash TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS token_prefix TEXT NOT NULL DEFAULT '';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS trust TEXT NOT NULL DEFAULT 'gated';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control TEXT NOT NULL DEFAULT 'running';
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_note TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_seq INTEGER;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_ack_seq INTEGER;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'agents' AND column_name = 'token'
+  ) THEN
+    UPDATE agents
+      SET token_hash = encode(sha256(convert_to(token, 'UTF8')), 'hex'), token_prefix = left(token, 8)
+      WHERE token_hash IS NULL;
+    ALTER TABLE agents DROP COLUMN token;
+  END IF;
+END $$;
+ALTER TABLE agents ALTER COLUMN token_hash SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS agents_token_hash ON agents(token_hash);
+CREATE TABLE IF NOT EXISTS invites (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  token_prefix TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT 'member',
+  created_by_id TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS invites_workspace ON invites(workspace_id);
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,

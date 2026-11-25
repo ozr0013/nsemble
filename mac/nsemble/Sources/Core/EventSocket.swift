@@ -20,7 +20,7 @@ final class EventSocket: NSObject, URLSessionWebSocketDelegate {
         let participants: [Participant]?
     }
 
-    private let url: URL
+    private let request: URLRequest
     private let onFrame: @MainActor (Frame) -> Void
     private var session: URLSession?
     private var task: URLSessionWebSocketTask?
@@ -28,8 +28,8 @@ final class EventSocket: NSObject, URLSessionWebSocketDelegate {
     private var closed = false
     private var attempt = 0
 
-    init(url: URL, onFrame: @escaping @MainActor (Frame) -> Void) {
-        self.url = url
+    init(request: URLRequest, onFrame: @escaping @MainActor (Frame) -> Void) {
+        self.request = request
         self.onFrame = onFrame
     }
 
@@ -38,7 +38,7 @@ final class EventSocket: NSObject, URLSessionWebSocketDelegate {
         if session == nil {
             session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
         }
-        let t = session!.webSocketTask(with: url)
+        let t = session!.webSocketTask(with: request)
         task = t
         t.resume()
         receive(on: t)

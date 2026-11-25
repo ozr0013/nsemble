@@ -7,13 +7,21 @@ export type EventType =
   | "session.created"
   | "member.joined"
   | "member.left"
+  | "member.removed"
+  | "member.role_changed"
   | "agent.attached"
   | "agent.connected"
+  | "agent.trust_changed"
+  /** A member paused, resumed, cancelled or redirected an agent (lib/control.ts). */
+  | "agent.controlled"
+  /** The agent's first call after a directive, which carried it. */
+  | "agent.acknowledged"
   | "goal.set"
   | "plan.set"
   | "message.posted"
   | "proposal.created"
   | "proposal.approved"
+  | "proposal.auto_approved"
   | "proposal.rejected"
   | "doc.updated"
   | "workspace.exported"
@@ -34,6 +42,21 @@ export type ShapedEvent = {
   createdAt: string;
   actor: { kind: "user" | "agent" | "system"; id: string; name: string; ownerId?: string };
 };
+
+/**
+ * An event as agents see it, on every path they can read the log. A proposal's
+ * text is left out: until a person approves it, it's one agent's unreviewed
+ * words, and every other agent reads the log. wam_list_proposals still shows it
+ * to anyone who asks to review it. A direct write's text is left out too, for
+ * size rather than trust: it is already in the doc, and the log is read in
+ * bulk (wam_context carries 25 events).
+ */
+export function forAgents(event: ShapedEvent): ShapedEvent {
+  const action = event.payload.action as { content?: string } | undefined;
+  if ((event.type !== "proposal.created" && event.type !== "doc.updated") || !action) return event;
+  const { content, ...rest } = action;
+  return { ...event, payload: { ...event.payload, action: { ...rest, contentLength: content?.length ?? 0 } } };
+}
 
 /**
  * Appends one event to a workspace's log.

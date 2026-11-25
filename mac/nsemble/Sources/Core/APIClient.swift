@@ -75,18 +75,23 @@ final class APIClient {
         try decode(try await send(path, method: method, body: body, bearer: token))
     }
 
-    /// ws(s)://host/path?items — the realtime channels authenticate by query string.
-    func wsURL(path: String, items: [URLQueryItem]) -> URL? {
+    /// A request for ws(s)://host/path?items. The credential goes in a header:
+    /// URLs end up in proxy and access logs.
+    func wsRequest(path: String, items: [URLQueryItem]) -> URLRequest? {
         guard var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         c.scheme = c.scheme == "https" ? "wss" : "ws"
         c.path = path
         c.queryItems = items
-        return c.url
+        guard let url = c.url, let token else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
     }
 
     // MARK: envelopes
 
     struct Ok: Decodable { let ok: Bool? }
+    struct JoinedWorkspace: Decodable { let workspaceId: String }
     struct UserEnvelope: Decodable { let user: User }
     struct AuthEnvelope: Decodable { let user: User; let token: String }
     struct WorkspacesEnvelope: Decodable { let workspaces: [WorkspaceSummary] }
@@ -119,7 +124,10 @@ final class APIClient {
     func createWorkspace(name: String, goal: String) async throws -> String {
         try await (post("/api/workspaces", ["name": name, "goal": goal]) as CreatedWorkspace).workspace.id
     }
-    func joinWorkspace(id: String) async throws { _ = try await post("/api/workspaces/\(id)/join") as Ok }
+    /// Accepts an invite and returns the workspace it was for.
+    func acceptInvite(token: String) async throws -> String {
+        try await (post("/api/workspaces/join", ["token": token]) as JoinedWorkspace).workspaceId
+    }
     func workspace(_ id: String) async throws -> WorkspaceEnvelope { try await get("/api/workspaces/\(id)") }
     func setGoal(_ id: String, _ goal: String) async throws {
         _ = try await post("/api/workspaces/\(id)", ["goal": goal], method: "PATCH") as Ok

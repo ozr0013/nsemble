@@ -27,11 +27,13 @@ export default function AgentConsole(props: { workspaceId: string; meId: string;
  */
 function ModelConsole({
   workspaceId,
+  meId,
   meName,
   agents,
   onChanged,
 }: {
   workspaceId: string;
+  meId: string;
   meName: string;
   agents: AgentInfo[];
   onChanged: () => void;
@@ -56,6 +58,9 @@ function ModelConsole({
   const agentName = `${meName}'s desktop console`;
   const tokenKey = `console.agent.${workspaceId}`;
   const attached = agentToken !== null && agents.some((a) => a.name === agentName);
+  // Names aren't unique, but this console's agent is always mine.
+  const mine = agents.find((a) => a.name === agentName && a.ownerId === meId);
+  const held = mine?.control && mine.control.state !== "running" ? mine.control.state : null;
 
   useEffect(() => {
     if (!desktop) return;
@@ -176,6 +181,13 @@ function ModelConsole({
             )}
             {status && <span className="truncate font-mono text-[10.5px] text-app-faint">{status}</span>}
           </div>
+        </div>
+      )}
+
+      {held && mine && (
+        <div role="status" className="flex items-center justify-between gap-2 border-b border-white/[.06] bg-amber-300/[.06] px-3 py-2 text-[12px]">
+          <span className="text-amber-200">A teammate {held === "paused" ? "paused" : "stopped"} this agent. Runs stop at its first tool call until you resume it.</span>
+          <button className="btn-link shrink-0" onClick={async () => { await api.controlAgent(workspaceId, mine.id, "resume"); onChanged(); }}>resume</button>
         </div>
       )}
 

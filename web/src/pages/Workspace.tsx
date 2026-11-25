@@ -5,6 +5,8 @@ import {
   getToken,
   wsBase,
   type ChangeSummary,
+  wsProtocols,
+  type Participant,
   type Proposal,
   type User,
   type WamEvent,
@@ -21,9 +23,11 @@ import Proposals from "../components/Proposals";
 import Agents from "../components/Agents";
 import AgentConsole from "../components/AgentConsole";
 import MasterAgent from "../components/MasterAgent";
+import WorkspacePlan from "../components/WorkspacePlan";
 import AgentChannel from "../components/AgentChannel";
 import Members from "../components/Members";
 import Onboarding from "../components/Onboarding";
+import { ReplayControls, ReplayDocument, useReplay } from "../components/Replay";
 import { isUIPreview } from "../lib/preview-mode";
 import { WorkspaceLocation, workspaceSection, workspaceSections, type WorkspaceSection } from "../lib/workspace-navigation";
 import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
@@ -61,11 +65,11 @@ export default function Workspace({ me }: { me: User }) {
     });
   const setWorkspaceLocation = useContext(WorkspaceLocation);
   const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop || isUIPreview ? "console" : "notes");
-  const [copied, setCopied] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
+  const replay = useReplay(id, tab === "replay");
   // Re-render every 15s so the "agents active" pill ages out without new events.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -127,7 +131,7 @@ export default function Workspace({ me }: { me: User }) {
       });
       return () => { alive = false; unsubscribe?.(); };
     }
-    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}&token=${encodeURIComponent(getToken() ?? "")}`);
+    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}`, wsProtocols());
     wsRef.current = ws;
 
     ws.onmessage = (raw) => {
@@ -136,7 +140,7 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "event") {
         setEvents((prev) => (prev.some((e) => e.id === msg.event.id) ? prev : [...prev, msg.event]));
         const t = msg.event.type as string;
-        if (t === "agent.attached" || t === "agent.connected" || t === "member.joined" || t === "member.left" || t === "plan.set" || t === "goal.set" || t === "repo.linked") void loadDetail();
+        if (t === "agent.attached" || t === "agent.connected" || t === "agent.trust_changed" || t === "agent.controlled" || t === "agent.acknowledged" || t === "member.joined" || t === "member.left" || t === "member.removed" || t === "member.role_changed" || t === "plan.set" || t === "goal.set" || t === "repo.linked") void loadDetail();
         if (t === "code.changed") void loadChanges();
       } else if (msg.type === "proposals") void loadProposals();
       else if (msg.type === "changes") void loadChanges(); // a session updated in place, or was removed
@@ -162,18 +166,6 @@ export default function Workspace({ me }: { me: User }) {
     await api.postMessage(id, text);
   }
 
-  // Clipboard access can be refused (an unfocused window, a locked-down
-  // browser); then show the id itself so it can be copied by hand.
-  async function copyId() {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(id);
-      ok = true;
-    } catch { /* refused */ }
-    setCopied(ok ? "Copied" : id);
-    setTimeout(() => setCopied(null), ok ? 1200 : 8000);
-  }
-
   async function exportData() {
     if (!detail) return;
     setExporting(true);
@@ -197,7 +189,14 @@ export default function Workspace({ me }: { me: User }) {
     (a) => a.lastSeenAt !== null && Date.now() - new Date(a.lastSeenAt).getTime() < 2 * 60_000,
   ).length;
   const isOnline = (userId: string) => presence.some((p) => p.kind === "user" && p.id === userId);
-  const isOwner = detail.members.some((m) => m.id === me.id && m.role === "owner");
+  const myRole = detail.members.find((m) => m.id === me.id)?.role;
+  const isOwner = myRole === "owner";
+  // The server enforces this; here it only avoids offering what would be refused.
+  const readOnly = myRole === "viewer";
+  const participants: Participant[] = [
+    ...detail.agents.map((a) => ({ kind: "agent" as const, id: a.id, name: a.name })),
+    ...detail.members.filter((m) => m.id !== me.id).map((m) => ({ kind: "user" as const, id: m.id, name: m.name })),
+  ];
   const memberIds = detail.members.map((m) => m.id);
   const tintOf = (c: ChangeSummary) => tintFor(memberIds, c);
   const changesById = new Map((changes ?? []).map((c) => [c.id, c]));
@@ -227,12 +226,13 @@ export default function Workspace({ me }: { me: User }) {
         >
           <label htmlFor="workspace-goal" className="shrink-0 text-[12px] text-app-muted">Goal</label>
           <input id="workspace-goal"
+            readOnly={readOnly}
             className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-[13px] text-app-muted outline-none placeholder:text-app-faint hover:border-white/15 focus:border-white/25 focus:bg-white/[.04] focus:text-app-text"
             value={goalDraft}
             placeholder="What is this session for?"
             onChange={(e) => setGoalDraft(e.target.value)}
           />
-          {goalDraft !== detail.goal && <button className="btn-quiet py-1">Save goal</button>}
+          {!readOnly && goalDraft !== detail.goal && <button className="btn-quiet py-1">Save goal</button>}
         </form>
         </div>
         <button className="no-drag flex shrink-0 items-center gap-2" onClick={() => setTab("team")} title="People and agents in this workspace">
@@ -250,16 +250,20 @@ export default function Workspace({ me }: { me: User }) {
             {detail.agents.length} agent{detail.agents.length === 1 ? "" : "s"}
           </span>
         </button>
-        <button className="btn-quiet no-drag select-all py-1" onClick={() => void copyId()} title="Copy the workspace id for a teammate">
-          {copied ?? "Copy workspace ID"}
-        </button>
+        {readOnly && <span className="pill shrink-0">View only</span>}
+        {isOwner && (
+          <button className="btn-quiet no-drag py-1" onClick={() => setTab("team")} title="Create an invite link for a teammate">
+            Invite people
+          </button>
+        )}
       </div>
 
       {/* the board */}
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-        {/* The doc stays mounted (hidden) while code changes are open, so its live connection and your place survive. */}
-        <SharedDoc workspaceId={id} me={me.name} className={openChange ? "hidden" : ""} />
-        {openChange && (
+        {/* The live doc stays mounted under the replay and the code changes, so leaving them doesn't reconnect. */}
+        {tab === "replay" && <ReplayDocument replay={replay} onExit={() => setTab("chat")} />}
+        <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} className={tab === "replay" || openChange ? "hidden" : ""} />
+        {openChange && tab !== "replay" && (
           <ChangesView
             workspaceId={id}
             snapshotId={openChange}
@@ -276,14 +280,16 @@ export default function Workspace({ me }: { me: User }) {
         )}
 
         <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
-          <Onboarding
-            hasPlan={detail.plan.trim().length > 0}
-            hasAgent={detail.agents.length > 0}
-            hasTeammate={detail.members.length > 1}
-            onOpenTeam={() => setTab("team")}
-          />
+          {!readOnly && (
+            <Onboarding
+              hasPlan={detail.plan.trim().length > 0}
+              hasAgent={detail.agents.length > 0}
+              hasTeammate={detail.members.length > 1}
+              onOpenTeam={() => setTab("team")}
+            />
+          )}
           {pending > 0 && (
-            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact className="max-h-[35%] min-h-[12.5rem] shrink-0" />
+            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact readOnly={readOnly} className="max-h-[35%] min-h-[12.5rem] shrink-0" />
           )}
           <section className="panel min-h-[22rem] flex-1 shrink-0">
             <div className="flex shrink-0 flex-col border-b border-white/[.08] px-3 pt-2">
@@ -298,17 +304,20 @@ export default function Workspace({ me }: { me: User }) {
               )}
             </div>
             <FlatPanels.Provider value={true}>
-              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} className="flex-1" code={code} />}
+              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" code={code} />}
+              {tab === "replay" && <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />}
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  <MasterAgent workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
-                  <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} />
-                  <Members members={detail.members} online={presence} agents={detail.agents} />
+                  {!readOnly && <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}
+                  <MasterAgent />
+                  <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
+                  <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
                   <CodeSharing
                     workspaceId={id}
                     repoUrl={detail.repoUrl ?? ""}
                     baseBranch={detail.baseBranch || "main"}
                     isOwner={isOwner}
+                    canShare={!readOnly}
                     ownerName={detail.members.find((m) => m.role === "owner")?.name ?? "The owner"}
                     myEmail={me.email}
                     changes={changes ?? []}
@@ -330,7 +339,9 @@ export default function Workspace({ me }: { me: User }) {
                 </div>
               )}
               {tab === "console" &&
-                (consoleTab === "console" ? (
+                (readOnly ? (
+                  <p className="p-5 text-[13px] text-app-muted">Viewers can't run agents in this workspace.</p>
+                ) : consoleTab === "console" ? (
                   <AgentConsole workspaceId={id} meId={me.id} meName={me.name} agents={detail.agents} onChanged={loadDetail} />
                 ) : (
                   <AgentChannel workspaceId={id} agents={detail.agents} events={events} />

@@ -15,6 +15,7 @@ export default function CodeSharing({
   repoUrl,
   baseBranch,
   isOwner,
+  canShare,
   ownerName,
   myEmail,
   changes,
@@ -26,6 +27,8 @@ export default function CodeSharing({
   repoUrl: string;
   baseBranch: string;
   isOwner: boolean;
+  /** False for viewers, who can read shared code but not share their own. */
+  canShare: boolean;
   ownerName: string;
   myEmail: string;
   changes: ChangeSummary[];
@@ -110,7 +113,7 @@ export default function CodeSharing({
         </div>
       )}
 
-      {repoUrl && (
+      {repoUrl && canShare && (
         <details className="group text-[12px] text-app-muted">
           <summary className="cursor-pointer select-none text-app-text/90 hover:text-app-text">Share your code</summary>
           <div className="mt-2 space-y-2 leading-relaxed">

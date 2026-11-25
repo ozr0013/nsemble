@@ -1,8 +1,9 @@
-import { Router, type NextFunction, type Request, type Response } from "express";
+import { Router, type Request } from "express";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db, agents } from "../db/index.js";
+import { guarded, requireEditor } from "../lib/auth.js";
 import { getChange, listChanges, markSeen, recordShare, stopSharing } from "../lib/code-changes.js";
 
 /**
@@ -36,16 +37,13 @@ export const shareSchema = z.object({
   truncated: z.boolean().default(false),
 });
 
-/** Express 4 doesn't catch rejected promises; this passes them to the error handler. */
-export const wrap =
-  (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) =>
-    fn(req, res).catch(next);
-
 const workspaceOf = (req: Request) => (req.params as { workspaceId: string }).workspaceId;
 
+// Sharing adds to the workspace, so viewers can't; they can still read it all.
 changesRouter.post(
   "/",
-  wrap(async (req, res) => {
+  requireEditor,
+  guarded(async (req, res) => {
     const parsed = shareSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
     const out = await recordShare(workspaceOf(req), { userId: req.user!.id, agentId: null }, parsed.data);
@@ -55,14 +53,14 @@ changesRouter.post(
 
 changesRouter.get(
   "/",
-  wrap(async (req, res) => {
+  guarded(async (req, res) => {
     res.json({ changes: await listChanges(workspaceOf(req), req.user!.id) });
   })
 );
 
 changesRouter.get(
   "/:snapshotId",
-  wrap(async (req, res) => {
+  guarded(async (req, res) => {
     const change = await getChange(workspaceOf(req), req.params.snapshotId, req.user!.id);
     if (!change) return res.status(404).json({ error: "those changes are no longer shared" });
     res.json({ change });
@@ -71,7 +69,7 @@ changesRouter.get(
 
 changesRouter.post(
   "/:snapshotId/seen",
-  wrap(async (req, res) => {
+  guarded(async (req, res) => {
     if (!(await markSeen(workspaceOf(req), req.params.snapshotId, req.user!.id))) {
       return res.status(404).json({ error: "those changes are no longer shared" });
     }
@@ -86,7 +84,7 @@ changesRouter.post(
  */
 changesRouter.delete(
   "/",
-  wrap(async (req, res) => {
+  guarded(async (req, res) => {
     const clone = typeof req.query.clone === "string" ? req.query.clone : undefined;
     const agentId = typeof req.query.agent === "string" ? req.query.agent : null;
     if (agentId) {
