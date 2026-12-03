@@ -68,6 +68,13 @@ export function Privacy() {
           so that you can tell tokens apart; the token itself can't be read back.
         </li>
         <li>
+          <strong>Master agent keys:</strong> if you add an AI provider API key to run a workspace's master agent, we keep
+          it encrypted (AES-256-GCM) so the master agent can use it, with which provider and model you chose and that you
+          added it. Nobody can read the key back through the app, you included; members see only its last four characters.
+          It is sent only to the provider you chose, and it is deleted when the master agent is turned off, when you leave or
+          are removed from the workspace, or when you delete your account.
+        </li>
+        <li>
           <strong>Invite links:</strong> who made each link, the role it grants, and when it expires. As with agent tokens,
           we keep only a one-way hash of the link.
         </li>

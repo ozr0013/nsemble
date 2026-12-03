@@ -315,7 +315,7 @@ export default function Workspace({ me }: { me: User }) {
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   {!readOnly && <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}
-                  <MasterAgent />
+                  <MasterAgent workspaceId={id} readOnly={readOnly} refreshKey={detail.agents} />
                   <Agents workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
                   <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
                   <CodeSharing

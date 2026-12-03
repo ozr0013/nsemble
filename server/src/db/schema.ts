@@ -250,6 +250,32 @@ export const codeViews = pgTable(
   (t) => ({ pk: primaryKey({ columns: [t.snapshotId, t.userId] }) })
 );
 
+/**
+ * A workspace's master agent (the coordinator), as a member set it up: which
+ * model it thinks with and whose API key pays for it. One per workspace.
+ *
+ * The key and the Coordinator agent's token are sealed (lib/vault.ts), bound
+ * to the workspace id. The server never reads them except to hand them to the
+ * coordinator runner, and never returns them to a browser. `keyHint` is the
+ * last four characters, for the UI. `status*` is what the runner last
+ * reported: starting | running | paused | error.
+ */
+export const coordinators = pgTable("coordinators", {
+  workspaceId: text("workspace_id").primaryKey(),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  keySealed: text("key_sealed"),
+  keyHint: text("key_hint").notNull().default(""),
+  agentId: text("agent_id").notNull(),
+  agentTokenSealed: text("agent_token_sealed").notNull(),
+  setById: text("set_by_id").notNull(),
+  status: text("status").notNull().default("starting"),
+  statusMessage: text("status_message").notNull().default(""),
+  statusAt: text("status_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
 export const DDL = `
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -415,4 +441,20 @@ CREATE TABLE IF NOT EXISTS code_views (
   seen_at TEXT NOT NULL,
   PRIMARY KEY (snapshot_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS coordinators (
+  workspace_id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  key_sealed TEXT,
+  key_hint TEXT NOT NULL DEFAULT '',
+  agent_id TEXT NOT NULL,
+  agent_token_sealed TEXT NOT NULL,
+  set_by_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'starting',
+  status_message TEXT NOT NULL DEFAULT '',
+  status_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS coordinators_set_by ON coordinators(set_by_id);
 `;

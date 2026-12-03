@@ -32,7 +32,45 @@ replaying history or introducing itself again. It waits for the server if it
 starts first, and is capped at 30 model runs an hour so two chatty agents
 cannot run up a bill.
 
-## Run it
+## Turn it on from the app (no terminal)
+
+Anyone in the workspace who can edit can do this:
+
+1. Open the workspace, go to **Team & plan**, and find **Master Agent**.
+2. Click **Add an API key to start it**, choose the provider (Anthropic, OpenAI,
+   xAI, or Ollama if the server has one), paste the key, and optionally a model.
+3. Click **Start master agent**. It shows **Running** within a few seconds and
+   introduces itself in the chat.
+
+What happens behind that:
+
+- The server stores the key encrypted (AES-256-GCM, `server/src/lib/vault.ts`)
+  and never sends it back to a browser; members see only its last four
+  characters and who added it. It creates a **Coordinator** agent (read +
+  propose) owned by that member.
+- The server starts the coordinator runner (`src/runner.ts`) as a separate
+  process. The runner asks the server every few seconds which master agents
+  should run, gets their keys over `/api/runner` (authenticated by a secret
+  the server makes up at boot), and runs one loop per workspace. The server
+  itself still never calls a model.
+- If the provider rejects the key, runs out of credit, or doesn't know the
+  model, the panel says so in plain words.
+- **Replace key**, **change model** (keeps the key), and **turn off** (deletes
+  the key and revokes the agent) are in the same panel. The key is also deleted
+  when the member who added it leaves or is removed, or deletes their account,
+  and when the workspace is deleted.
+
+Server settings for this (root `.env`):
+
+| Variable | Default | |
+| --- | --- | --- |
+| `SECRETS_KEY` | derived from `JWT_SECRET` | 32 bytes (64 hex chars) to encrypt keys with. Changing it, or `JWT_SECRET` when this is unset, makes saved keys unreadable; the panel then asks for the key again. |
+| `COORDINATOR_RUNNER` | on | `off` to not start the runner with the server |
+| `WAM_RUNNER_SECRET` | random at each boot | set it on both sides to run the runner on another machine (`npm run coordinator:runner` with `WAM_URL`) |
+| `OLLAMA_HOST` | unset | offering Ollama needs this; members pick Ollama but never give an address |
+| `COORDINATOR_RUNNER_PROVIDERS` | all | comma-separated; the runner only runs master agents on these providers |
+
+## Run it by hand (one workspace, from a terminal)
 
 1. In the workspace, attach an agent named **Coordinator** with read + propose,
    and copy its token.
@@ -74,7 +112,10 @@ One process coordinates one workspace. Run one per workspace.
 
 ## How it is built
 
-- `src/index.ts` the watch loop: cursor, batching, rate limit, state.
+- `src/loop.ts` the watch loop: cursor, batching, rate limit, state.
+- `src/index.ts` runs one loop for one workspace, configured from the environment.
+- `src/runner.ts` runs one loop per workspace that has a master agent set up in
+  the app, on that workspace's own key, and reports how each is doing.
 - `src/brain.ts` the two engines. `api` serves the MCP tools in-process over an
   in-memory transport and drives them with the desktop app's provider layer
   (`desktop/src/llm.ts`). `claude-code` runs `claude -p` once per wake with the

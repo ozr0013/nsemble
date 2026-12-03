@@ -10,7 +10,8 @@
  *   unit       every workspace's unit tests (node:test through tsx)
  *   build      the web app and the MCP bridge
  *   e2e        the real server on a throwaway Postgres: the smoke test, the
- *              CRDT check, the MCP bridge check and the deletion check
+ *              CRDT check, the MCP bridge check, the deletion check and the
+ *              master-agent check (on a fake model, no API key needed)
  *
  * e2e uses CHECK_DATABASE_URL when it is set (CI sets it to its Postgres
  * service). Otherwise it starts an embedded Postgres in a temp folder and
@@ -39,6 +40,19 @@ const FAST_CODE_SHARING = { CODE_SHARE_MIN_INTERVAL_MS: "1000", CODE_SESSION_GAP
  * checks that limit on a server of its own, so lifting it here hides nothing.
  */
 const E2E_SERVER_ENV = { ...FAST_CODE_SHARING, RATE_LIMIT_AUTH_IP: "10000" };
+/**
+ * The coordinator runner the server starts. coordinator-check.mjs runs a fake
+ * model as "Ollama" on FAKE_MODEL_PORT; limiting the runner to Ollama means it
+ * never sends the made-up keys in that check to a real provider.
+ */
+const RUNNER_ENV = (modelPort) => ({
+  OLLAMA_HOST: `http://127.0.0.1:${modelPort}`,
+  COORDINATOR_RUNNER_PROVIDERS: "ollama",
+  COORDINATOR_REFRESH_MS: "500",
+  COORDINATOR_POLL_MS: "300",
+  COORDINATOR_QUIET_MS: "300",
+  COORDINATOR_STATE_DIR: path.join(os.tmpdir(), `nsemble-check-coordinator-${process.pid}`),
+});
 const isWindows = process.platform === "win32";
 const SERVER_LOG = path.join(".check", "server.log");
 
@@ -51,7 +65,7 @@ if (unknown.length || (only && !only.length)) {
 }
 
 /** `--e2e a,b` runs only those end-to-end scripts (npm run test:changes uses this). */
-const E2E_SCRIPTS = ["smoke", "crdt-check", "mcp-check", "deletion-check", "changes-check", "changes-sim"];
+const E2E_SCRIPTS = ["smoke", "crdt-check", "mcp-check", "deletion-check", "changes-check", "changes-sim", "coordinator-check"];
 const e2eAt = process.argv.indexOf("--e2e");
 const E2E = e2eAt > -1 ? (process.argv[e2eAt + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
 if (E2E && (!E2E.length || E2E.some((s) => !E2E_SCRIPTS.includes(s)))) {
@@ -177,11 +191,11 @@ async function withDatabase(fn) {
   }
 }
 
-async function startServer(databaseUrl, port, jwtSecret) {
+async function startServer(databaseUrl, port, jwtSecret, extraEnv = {}) {
   fs.mkdirSync(path.dirname(SERVER_LOG), { recursive: true });
   const log = fs.openSync(SERVER_LOG, "w");
   const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "server/src/index.ts"], {
-    env: { ...process.env, ...E2E_SERVER_ENV, PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret },
+    env: { ...process.env, ...E2E_SERVER_ENV, ...extraEnv, PORT: String(port), HOST: "127.0.0.1", DATABASE_URL: databaseUrl, JWT_SECRET: jwtSecret },
     stdio: ["ignore", log, log],
   });
   const stop = () =>
@@ -238,9 +252,10 @@ function showServerLog(lines = 40) {
 async function e2e() {
   return withDatabase(async (databaseUrl) => {
     const jwtSecret = randomBytes(24).toString("hex");
+    const modelPort = await freePort();
     let server;
     try {
-      server = await startServer(databaseUrl, await freePort(), jwtSecret);
+      server = await startServer(databaseUrl, await freePort(), jwtSecret, RUNNER_ENV(modelPort));
     } catch (err) {
       console.log(`  FAIL  ${err.message}`);
       showServerLog();
@@ -265,6 +280,9 @@ async function e2e() {
       // The simulation imports the TypeScript capture library, so it runs with tsx loaded.
       if (want("changes-sim")) {
         results.push(["changes-sim", await node(["--import", import.meta.resolve("tsx"), "scripts/changes-sim.mjs"], env)]);
+      }
+      if (want("coordinator-check")) {
+        results.push(["coordinator-check", await node(["scripts/coordinator-check.mjs"], { ...env, FAKE_MODEL_PORT: String(modelPort) })]);
       }
     } catch (err) {
       results.push([`setup (${err.message})`, 1]);

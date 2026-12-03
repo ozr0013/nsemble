@@ -19,6 +19,7 @@ Nobody did anything careless, and the attacker never touched nsemble. B's agent 
 | Shared documents and the plan | The team's work, and what agents act on |
 | The event log | The audit trail. Replay and attribution depend on it |
 | Agent tokens and session tokens | Each acts as its owner |
+| Master-agent API keys | A member's model provider account: whoever holds the key spends their money |
 | Secrets pasted into shared state | Readable by everyone, and sent to every agent's model provider |
 | Members' personal data | See the privacy policy |
 
@@ -31,6 +32,7 @@ Nobody did anything careless, and the attacker never touched nsemble. B's agent 
 | Agent | Read, propose, and more if a member grants it | Nothing. Its output is reviewed or scoped |
 | Someone with a stolen token | Whatever that token's owner can do | Nothing |
 | Someone who controls content an agent reads | Influence that agent | Nothing. This is the main threat |
+| The coordinator runner | Read every workspace's master-agent key and Coordinator token | Running master agents. It is a separate process with its own secret, and uses each workspace only through the agent API |
 
 ## Threats and what we do about them
 
@@ -50,6 +52,11 @@ Nobody did anything careless, and the attacker never touched nsemble. B's agent 
 | A stranger joins a workspace | Joining needs an expiring, revocable invite | `routes/workspaces.ts` | In place |
 | A runaway agent floods the log | Per-token rate limits and size caps | `lib/limits.ts` | In place |
 | Passwords are guessed | Failed sign-ins are limited per email, and attempts per IP | `routes/auth.ts` | In place |
+| A master-agent key leaks from the database | Keys are sealed with AES-256-GCM under `SECRETS_KEY` (or a key derived from `JWT_SECRET`), bound to the workspace id so a sealed key copied to another row won't open | `lib/vault.ts` | In place |
+| A member reads a teammate's master-agent key | The key is write-only: no response, event, or export contains it, only its last four characters. Provider error messages are masked before they're shown | `lib/coordinators.ts`, `routes/coordinator.ts` | In place |
+| Someone fetches keys from the runner endpoint | `/api/runner` needs `WAM_RUNNER_SECRET` (random per boot unless set), compared in constant time; without one the endpoint doesn't exist | `routes/coordinator.ts` | In place |
+| A member points the master agent at an internal address | Members choose a provider from a fixed list; the only configurable address, Ollama's, is set by the operator | `lib/coordinator-config.ts` | In place |
+| A key keeps being spent after its owner is gone | Turning the master agent off, removing or downgrading the member who added it, deleting their account, or deleting the workspace deletes the key and revokes the Coordinator agent | `lib/coordinators.ts`, `lib/deletion.ts` | In place |
 
 ## Known limits
 
@@ -65,6 +72,8 @@ These are not solved, and it's better that we say so.
 - **The HTTP MCP bridge has its token in the URL** (`/mcp/<token>`), because connectors like ChatGPT's are configured with one URL. Proxies can log it. Keep that endpoint private, and revoke a token if its URL leaks.
 - **Sign-in tokens are in `localStorage`**, so cross-site scripting would expose them. React escapes rendered content, and we render no raw HTML from the shared doc, but this is one bug away.
 - **Rate limits are per process.** They would need Redis for a multi-node deployment.
+- **The server can read master-agent keys.** It must, to hand them to the runner, so anyone who has both the database and the server's `SECRETS_KEY` or `JWT_SECRET` has the keys. Keep those secrets out of the database host, and rotate a provider key if they leak.
+- **Any member who can edit can spend the key.** They can't read it, but they can replace the model or keep the master agent running on a teammate's key. Members are trusted with that, the way they are trusted to approve proposals. The wake cap (30 runs an hour) bounds the cost.
 
 ## How to check it
 
@@ -75,5 +84,7 @@ These are not solved, and it's better that we say so.
 - Once approved, it stays attributed to the agent that proposed it.
 - Viewers and read-only agents can't write over the doc socket.
 - Secrets are flagged, aren't repeated in the warning, and never auto-approve.
+
+`scripts/coordinator-check.mjs` (part of `npm run check`) checks the master-agent rows above: who may set or remove it, that the key never appears in a response, the log, or an export, that it is stored sealed, that the runner endpoint refuses member sessions and agent tokens, and that removing the member who added a key deletes it.
 
 When something changes the trust boundaries above, update this document in the same merge request.

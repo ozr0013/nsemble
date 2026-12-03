@@ -15,6 +15,7 @@ import { PROVIDERS as CONSOLE_PROVIDERS, TOOLS as CONSOLE_TOOLS } from "../../we
 import { COORDINATOR_TOOLS } from "./brain.js";
 import { normalizeRepoUrl as clientNormalize } from "../../mcp/src/changes.js";
 import { normalizeRepoUrl as serverNormalize } from "../../server/src/lib/code-sessions.js";
+import { COORDINATOR_PROVIDERS as SERVER_PROVIDERS } from "../../server/src/lib/coordinator-config.js";
 
 type Schema = { properties?: Record<string, { enum?: unknown[] }>; required?: string[] };
 
@@ -54,6 +55,15 @@ test("the coordinator's claude-code allowlist is exactly the MCP tools", async (
 
 test("the web console and the desktop app list the same model providers", () => {
   assert.deepEqual(CONSOLE_PROVIDERS, DESKTOP_PROVIDERS);
+});
+
+test("the server offers the master agent the providers the model client can call, with the same defaults", () => {
+  assert.deepEqual(Object.keys(SERVER_PROVIDERS).sort(), Object.keys(DESKTOP_PROVIDERS).sort());
+  for (const [id, p] of Object.entries(SERVER_PROVIDERS)) {
+    const desktop = DESKTOP_PROVIDERS[id as keyof typeof DESKTOP_PROVIDERS];
+    assert.equal(p.defaultModel, desktop.defaultModel, `${id} default model differs`);
+    assert.equal(p.needsKey, desktop.needsKey, `${id} needsKey differs`);
+  }
 });
 
 test("the sharing clients and the server agree on what counts as the linked repo", () => {
