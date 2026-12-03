@@ -171,7 +171,7 @@ function ModelConsole({
             <button className="btn-quiet py-1" onClick={loadModels}>Load models</button>
           </div>
           <p className="text-[11px] leading-snug text-app-faint">
-            This runs an agent inside nsemble. To connect Claude Code or Codex instead, use Team & plan → Agents → + attach.
+            To connect an agent you run separately, use Team &amp; plan → Connect agent.
           </p>
           <div className="flex items-center justify-between gap-2 text-[12px]">
             {attached ? (
