@@ -142,8 +142,8 @@ Open "Simulated sprint", go to **Activity**, and click a "changed code" entry. I
 
 The workspace acts as the MCP server and each assistant is a client.
 
-1. In a workspace, click **Attach agent**. You get a token that is shown only once.
-2. Add the bridge to your MCP client config:
+1. In a workspace, open **Team & plan → Connect agent**. Choose **Codex**, **Claude Code**, or **OpenCode**, then select **Generate setup**.
+2. Follow the displayed steps and copy the command or configuration for your client. For another MCP client, use **Show one-time token** and add the bridge to its config:
 
 ```json
 {
@@ -187,9 +187,9 @@ The Chat and Activity panels show the files in a Codex `apply_patch` operation w
 
 ### OpenCode
 
-OpenCode connects to the same bridge with its own config format. In the
-workspace's **Agents → + attach** panel, create an agent token and expand
-**Connect OpenCode**. Build the bridge with `npm run build -w mcp`, enter the
+OpenCode connects to the same bridge with its own config format. In
+**Team & plan → Connect agent**, select **OpenCode**, then **Generate setup**.
+Build the bridge with `npm run build -w mcp`, enter the
 absolute path to `mcp/dist/index.js` on the computer running OpenCode, and copy
 the generated config. Merge it into your project's `opencode.json`:
 
