@@ -143,7 +143,9 @@ Open "Simulated sprint", go to **Activity**, and click a "changed code" entry. I
 The workspace acts as the MCP server and each assistant is a client.
 
 1. In a workspace, open **Team & plan → Connect agent**. Choose **Codex**, **Claude Code**, or **OpenCode**, then select **Generate setup**.
-2. Follow the displayed steps and copy the command or configuration for your client. For another MCP client, use **Show one-time token** and add the bridge to its config:
+2. For Codex or Claude Code, copy the setup command and run it from the nsemble checkout. It registers the workspace and sets up live progress in Chat. Append `--cwd "/path/to/project"` if the agent works in a different Git checkout. OpenCode shows a configuration to copy.
+
+   For another MCP client, use **Show one-time token** and add the bridge to its config:
 
 ```json
 {
@@ -173,18 +175,20 @@ The workspace acts as the MCP server and each assistant is a client.
 
 > `WAM` is the internal codename for the codebase, so tool names and environment variables keep the `wam_` prefix.
 
-### Show Codex or Claude Code progress in Chat
+### Live progress for Codex and Claude Code
 
-Set up live-edit hooks in the checkout where the agent works:
+The setup command installs progress hooks in the checkout where the agent works and stores the connection credentials in private worktree Git metadata. Start the agent normally in that checkout. Review the hooks with `/hooks` if your client asks you to trust them.
+
+When the same client is paired with multiple workspaces in one checkout, start the client with the selected workspace's `WAM_URL` and `WAM_AGENT_TOKEN`. Separate checkouts keep the connections distinct.
+
+For an existing manual MCP setup, you can install the hooks separately and launch the agent with `WAM_URL` and `WAM_AGENT_TOKEN` in its environment:
 
 ```sh
 npm run live-edits -w mcp -- setup --client codex --cwd /path/to/agent-checkout
 npm run live-edits -w mcp -- setup --client claude --cwd /path/to/agent-checkout
 ```
 
-Choose the command for your client and run it from the nsemble repository. If you already installed live-edit hooks, run setup again to update them. It adds the hooks to `.codex/hooks.json` or `.claude/settings.local.json`, preserving existing settings. Keep the generated config local since it contains machine-specific paths.
-
-Start the client from the agent checkout with the workspace's `WAM_URL` and `WAM_AGENT_TOKEN` in its process environment. **Team & plan → Connect agent** provides the install and launch commands under **Enable live progress in Chat**. Review the hooks with `/hooks` in the client.
+Run the command for your client from the nsemble repository. It adds the hooks to `.codex/hooks.json` or `.claude/settings.local.json`, preserving existing settings. Keep the generated hook config local because it contains machine-specific paths.
 
 Chat shows a turn as soon as you submit the task in the client, including turns with no file edits. The Chat header jumps to its progress card, which shows elapsed time, reported edits, approval waits, and the outcome. Codex reports `apply_patch`; Claude Code reports its built-in file-editing tools. The card appears under the agent's first reply during the turn, or as its own row until the agent replies. If terminal updates go quiet, the card stays visible as **Awaiting update**. A chat mention waits for a reply.
 
