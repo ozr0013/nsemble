@@ -13,18 +13,9 @@ const clients = [
 type Client = typeof clients[number];
 type IssuedAgent = { id: string; token: string };
 
-function terminalCommand(client: "codex" | "claude", serverName: string, token: string, serverURL: string) {
+function terminalCommand(client: "codex" | "claude", workspaceId: string, serverName: string, token: string, serverURL: string) {
   const url = serverURL.replaceAll("'", "%27");
-  const vars = `'WAM_AGENT_TOKEN=${token}'`;
-  const endpoint = `'WAM_URL=${url}'`;
-  const launch = '-- node "$PWD/mcp/dist/index.js"';
-  return client === "codex"
-    ? `codex mcp add ${serverName} --env ${vars} --env ${endpoint} ${launch}`
-    : `claude mcp add --env ${vars} ${endpoint} --transport stdio --scope user ${serverName} ${launch}`;
-}
-
-function launchWithProgress(client: "codex" | "claude", token: string, serverURL: string) {
-  return `WAM_URL='${serverURL.replaceAll("'", "%27")}' WAM_AGENT_TOKEN='${token}' ${client}`;
+  return `npm run --silent live-edits -w mcp -- connect --client ${client} --workspace '${workspaceId}' --name '${serverName}' --url '${url}' --token '${token}'`;
 }
 
 export default function AgentSetup({ id, open, workspaceId, agents, onChanged, onClose }: {
@@ -123,38 +114,19 @@ export default function AgentSetup({ id, open, workspaceId, agents, onChanged, o
               <OpenCodeSetup token={issued.token} serverURL={serverURL} serverName={serverName} inline />
             ) : (
               <>
-                <p>From your nsemble checkout, run <code className="text-app-text">npm run build -w mcp</code>, then run this command in the same terminal.</p>
+                <p>Run this from your nsemble checkout. It connects {client.name} and shares live progress in workspace Chat.</p>
                 <SetupCode
                   title="Terminal"
-                  value={terminalCommand(client.id, serverName, issued.token, serverURL)}
-                  preview={terminalCommand(client.id, serverName, "••••••••", serverURL)}
-                  copyLabel="Copy command"
+                  value={terminalCommand(client.id, workspaceId, serverName, issued.token, serverURL)}
+                  preview={terminalCommand(client.id, workspaceId, serverName, "••••••••", serverURL)}
+                  copyLabel="Copy setup command"
                   terminal
                 />
-                <details className="rounded-lg border border-white/10 px-3 py-2">
-                  <summary className="cursor-pointer text-app-text">Enable live progress in Chat</summary>
-                  <div className="mt-2 space-y-2">
-                    <p>From your nsemble checkout, install hooks for {client.name}. Replace the example path with the project where your agent works.</p>
-                    <SetupCode
-                      title="Install hooks"
-                      value={`npm run live-edits -w mcp -- setup --client ${client.id} --cwd "/path/to/agent-checkout"`}
-                      copyLabel="Copy install command"
-                      terminal
-                    />
-                    <p>Start {client.name} from the agent checkout. On Windows, set <code>WAM_URL</code> and <code>WAM_AGENT_TOKEN</code> in the shell before launching.</p>
-                    <SetupCode
-                      title="Launch in macOS or Linux"
-                      value={launchWithProgress(client.id, issued.token, serverURL)}
-                      preview={launchWithProgress(client.id, "••••••••", serverURL)}
-                      copyLabel="Copy launch command"
-                      terminal
-                    />
-                  </div>
-                </details>
+                <p>Working in a different checkout? Append <code className="text-app-text">--cwd "/path/to/project"</code> to the command.</p>
               </>
             )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <p>Restart {client.name}, then paste the starter prompt.</p>
+              <p>{client.id === "opencode" ? `Restart ${client.name}` : `Open ${client.name} in your project`}, then paste the starter prompt.</p>
               <CopySetupText value={prompt} label="Copy starter prompt" onError={() => setShowPrompt(true)} />
               {showPrompt && <p className="w-full text-app-text">{prompt}</p>}
             </div>

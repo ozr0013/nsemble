@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { z } from "zod";
+import { connectionSchema, hookCredentials, registerConnection, saveConnection, type TerminalClient } from "./agent-connections.js";
 import { isSecretPath } from "./changes.js";
 
 const run = promisify(execFile);
@@ -15,7 +16,6 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 const codexEvents = ["UserPromptSubmit", "PreModelRequest", "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"] as const;
 const claudeEvents = ["UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "StopFailure", "SessionEnd"] as const;
 const claudeFileTools = /^(Edit|Write|MultiEdit|NotebookEdit)$/;
-type Client = "codex" | "claude";
 const hookInput = z.object({
   hook_event_name: z.enum([...codexEvents, "PostToolUseFailure", "PermissionDenied", "StopFailure"]),
   cwd: z.string(),
@@ -39,7 +39,12 @@ function quote(arg: string) {
   return "'" + arg.replaceAll("'", "'\\''") + "'";
 }
 
-async function setup(cwd: string, client: Client) {
+function nodeCommand(entry: string) {
+  const args = entry.endsWith(".ts") ? ["--import", createRequire(import.meta.url).resolve("tsx")] : [];
+  return [process.execPath, ...args, entry];
+}
+
+async function setup(cwd: string, client: TerminalClient) {
   const { stdout } = await run("git", ["rev-parse", "--show-toplevel"], { cwd });
   const root = await realpath(stdout.trim());
   const directory = path.join(root, client === "claude" ? ".claude" : ".codex");
@@ -54,11 +59,9 @@ async function setup(cwd: string, client: Client) {
     }).passthrough())).default({}),
   }).passthrough().parse(JSON.parse(contents));
 
-  const args = [process.execPath];
-  if (script.endsWith(".ts")) args.push("--import", createRequire(import.meta.url).resolve("tsx"));
   // Keep the original Codex command so rerunning setup updates its existing hooks.
   const clientArgs = client === "claude" ? ["--client", client] : [];
-  const command = [...args, script, "hook", "--cwd", root, ...clientArgs].map(quote).join(" ");
+  const command = [...nodeCommand(script), "hook", "--cwd", root, ...clientArgs].map(quote).join(" ");
   let added = false;
   for (const event of (client === "claude" ? claudeEvents : codexEvents)) {
     const groups = config.hooks[event] ?? [];
@@ -90,7 +93,7 @@ async function setup(cwd: string, client: Client) {
     }
   }
   console.log("Installed nsemble live-edit hooks in " + target);
-  console.log(`Launch ${client === "claude" ? "Claude Code" : "Codex"} here with WAM_URL and WAM_AGENT_TOKEN in its environment, then review the hooks with /hooks.`);
+  return root;
 }
 
 function within(root: string, fullPath: string) {
@@ -183,9 +186,7 @@ async function claudeUpdate(input: HookInput, root: string, workdir: string) {
   return { ...scope, phase: "finished", id, paths, applied: event === "PostToolUse" };
 }
 
-async function hook(root: string, client: Client) {
-  const token = process.env.WAM_AGENT_TOKEN;
-  const url = process.env.WAM_URL;
+async function hook(root: string, client: TerminalClient) {
   process.stdin.setEncoding("utf8");
   let body = "";
   for await (const chunk of process.stdin) {
@@ -194,11 +195,13 @@ async function hook(root: string, client: Client) {
   }
   const input = hookInput.parse(JSON.parse(body));
   if (client === "codex" && input.hook_event_name === "Stop") process.stdout.write("{}\n");
-  if (!token || !url) return;
   const workdir = await realpath(input.cwd);
   if (!within(root, workdir)) return;
   const update = await (client === "claude" ? claudeUpdate(input, root, workdir) : codexUpdate(input, root, workdir));
   if (!update) return;
+  const credentials = await hookCredentials(root, client);
+  if (!credentials) return;
+  const { url, token } = credentials;
   const response = await fetch(url.replace(/\/+$/, "") + "/api/agent/live-edits", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
@@ -211,22 +214,43 @@ async function hook(root: string, client: Client) {
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { cwd: { type: "string" }, client: { type: "string", default: "codex" } },
+  options: {
+    cwd: { type: "string" },
+    client: { type: "string", default: "codex" },
+    workspace: { type: "string" },
+    name: { type: "string" },
+    url: { type: "string" },
+    token: { type: "string" },
+  },
 });
 const cwd = values.cwd ?? process.env.INIT_CWD ?? process.cwd();
 const client = values.client;
 if (client !== "codex" && client !== "claude") {
   console.error("Choose --client codex or --client claude.");
   process.exitCode = 1;
-} else if (positionals[0] === "setup") {
-  await setup(cwd, client).catch((err: Error) => {
-    console.error("nsemble live edits: " + err.message);
+} else if (positionals[0] === "connect" || positionals[0] === "setup") {
+  try {
+    if (positionals[0] === "connect") {
+      const connection = connectionSchema.safeParse(values);
+      if (!connection.success) throw new Error("Use the full setup command from Team & plan → Connect agent.");
+      const root = await setup(cwd, client);
+      const bridge = fileURLToPath(new URL(script.endsWith(".ts") ? "./index.ts" : "./index.js", import.meta.url));
+      await registerConnection(root, client, connection.data, nodeCommand(bridge));
+      const multiple = await saveConnection(root, client, connection.data);
+      console.log(`Connected ${connection.data.name}. Start ${client} in ${root} and paste the starter prompt.`);
+      if (multiple) console.log("This checkout has multiple workspace connections. Set WAM_URL and WAM_AGENT_TOKEN for the workspace you want to report progress to, or use a separate checkout.");
+    } else {
+      await setup(cwd, client);
+      console.log(`Start ${client} with WAM_URL and WAM_AGENT_TOKEN in its environment, then review the hooks with /hooks.`);
+    }
+  } catch (err) {
+    console.error("nsemble connection: " + (err instanceof Error ? err.message : String(err)));
     process.exitCode = 1;
-  });
+  }
 } else if (positionals[0] === "hook") {
   // Telemetry is advisory: an offline workspace must leave normal Codex
   // approvals and editing intact.
   await hook(cwd, client).catch(() => console.error("nsemble live-edit status is unavailable."));
 } else {
-  console.log("Usage: wam-live-edits setup [--client codex|claude] [--cwd <agent worktree>]");
+  console.log("Use the connect command from Team & plan → Connect agent, or run wam-live-edits setup [--client codex|claude] [--cwd <agent worktree>].");
 }
