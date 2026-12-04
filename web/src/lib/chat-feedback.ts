@@ -1,6 +1,6 @@
 import type { LiveRun, Participant, WamEvent } from "./api";
 
-/** Anchor terminal runs to a chat reply made during that run. */
+/** Anchor visible terminal runs to a chat reply made during that run. */
 export function chatFeedback(events: WamEvent[], runs: LiveRun[], participants: Participant[], now: number) {
   const replies = new Map<string, WamEvent[]>();
   const waiting = new Map<string, WamEvent>();
@@ -34,6 +34,7 @@ export function chatFeedback(events: WamEvent[], runs: LiveRun[], participants: 
   const ordered = runs.filter((run) => names.has(run.agent.id)).sort((a, b) => a.startedAt - b.startedAt);
   const openRuns = ordered.filter((run) => run.status === "working" || run.status === "stale").reverse();
   for (const run of ordered) {
+    if (run.status === "finished") continue;
     const nextRun = ordered.find((next) => next.agent.id === run.agent.id && next.startedAt > run.startedAt);
     const message = replies.get(run.agent.id)?.find((reply) => {
       const time = Date.parse(reply.createdAt);
