@@ -143,7 +143,7 @@ export default function Members({
           </div>
 
           {link && (
-            <div className="rounded-lg bg-app-accent/10 p-2.5 ring-1 ring-app-accent/30">
+            <div className="rounded bg-app-accent/10 p-2.5 ring-1 ring-app-accent/30">
               <p className="label text-app-accent">Invite link · shown once</p>
               <code className="mt-1 block break-all font-mono text-[11px] text-app-text">{link}</code>
               <div className="mt-2 flex gap-1.5">

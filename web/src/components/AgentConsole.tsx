@@ -229,7 +229,7 @@ function Item({ item }: { item: ConsoleItem }) {
   switch (item.kind) {
     case "user":
       return (
-        <div className="mb-2 rounded-lg bg-white/[.04] p-2">
+        <div className="mb-2 rounded bg-white/[.04] p-2">
           <div className="label">{item.title}</div>
           <div className="mt-0.5 whitespace-pre-wrap">{item.body}</div>
         </div>

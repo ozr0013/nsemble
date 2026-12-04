@@ -125,7 +125,7 @@ export default function CodexConsole({ workspaceId, onChanged }: { workspaceId: 
           </>
         )}
         {connected && status.auth.needsWelcome && (
-          <div role="dialog" aria-label="ChatGPT plan connected" className="rounded-lg bg-white/[.04] p-3 text-[12px]">
+          <div role="dialog" aria-label="ChatGPT plan connected" className="rounded bg-white/[.04] p-3 text-[12px]">
             <p className="font-medium">You’re using your ChatGPT plan</p>
             <p className="mt-1 leading-relaxed text-app-muted">Eligible requests in Ensemble use your ChatGPT plan and its usage limits. Manage usage in ChatGPT settings.</p>
             <button className="btn-quiet mt-2 py-1" onClick={() => void action(() => desktop!.codex.acknowledge())}>Got it</button>

@@ -66,7 +66,7 @@ export default function AgentChannel({ workspaceId, agents, events }: { workspac
           <button
             key={a.id}
             onClick={() => setSelected(a.id)}
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[10.5px] transition ${a.id === selected ? "bg-app-text text-app-bg" : "bg-white/[.06] text-app-muted hover:text-app-text"}`}
+            className={`rounded-sm px-2 py-0.5 font-mono text-[10.5px] transition ${a.id === selected ? "bg-app-text text-app-bg" : "bg-white/[.06] text-app-muted hover:text-app-text"}`}
           >
             {a.name}
           </button>

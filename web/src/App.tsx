@@ -56,16 +56,16 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
           </nav>
           {user ? (
             <details className="no-drag relative shrink-0">
-              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-app-muted hover:bg-white/[.06] hover:text-app-text">
+              <summary className="flex cursor-pointer list-none items-center gap-2 rounded px-2 py-1.5 text-[13px] text-app-muted hover:bg-white/[.06] hover:text-app-text">
                 <span className="grid h-7 w-7 place-items-center rounded-full border border-white/15 bg-app-raised text-[11px] font-medium text-app-text">{user.name.slice(0, 1)}</span>
                 {user.name}<span aria-hidden="true">⌄</span>
               </summary>
-              <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-white/15 bg-app-surface p-2 shadow-xl">
+              <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded border border-white/15 bg-app-surface p-2 shadow-xl">
                 <p className="truncate px-2 py-2 text-[12px] text-app-muted">{user.email}</p>
-              <Link to="/account" className="block w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]">
+              <Link to="/account" className="block w-full rounded px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]">
                 Account
               </Link>
-              <button className="w-full rounded-lg px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]" onClick={onSignOut}>
+              <button className="w-full rounded px-2 py-2 text-left text-[13px] text-app-text hover:bg-white/[.08]" onClick={onSignOut}>
                 Sign out
               </button>
               </div>

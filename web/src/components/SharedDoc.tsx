@@ -113,18 +113,18 @@ export default function SharedDoc({ workspaceId, me, meId, className = "", readO
       className={className}
       bodyClassName="flex flex-col"
       right={
-        readOnly ? undefined : <div className="flex gap-1 rounded-lg border border-white/10 bg-black/15 p-0.5" aria-label="Document mode">
+        readOnly ? undefined : <div className="flex gap-1 rounded border border-white/10 bg-black/15 p-0.5" aria-label="Document mode">
           <button aria-pressed={!editing} onClick={() => setEditing(false)} className={`rounded-md px-3 py-1.5 text-[12px] ${!editing ? "bg-white/[.1] text-app-text" : "text-app-muted hover:text-app-text"}`}>Read</button>
           <button aria-pressed={editing} onClick={() => setEditing(true)} className={`rounded-md px-3 py-1.5 text-[12px] ${editing ? "bg-white/[.1] text-app-text" : "text-app-muted hover:text-app-text"}`}>Edit</button>
         </div>
       }
     >
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[.06] px-5 py-2.5 text-[11.5px] text-app-muted">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[.06] px-3 py-1.5 text-[11.5px] text-app-muted">
         <span>{editing ? "Editing · changes sync as you type" : "Shared notes for your team and agents"}</span>
         <span className="flex shrink-0 items-center gap-2"><LiveDot on={status === "connected"} />{isUIPreview ? "Preview" : status === "connected" ? "Live" : status}{peers > 1 && ` · ${peers} here`}</span>
       </div>
       <div className="scroll min-h-0 flex-1 overflow-y-auto bg-app-surface/50">
-        {!editing && <article aria-label="Shared document content" className="workspace-document mx-auto w-full max-w-[72ch] px-8 py-8 lg:px-10">
+        {!editing && <article aria-label="Shared document content" className="workspace-document mx-auto w-full max-w-[72ch] px-5 py-5 lg:px-7">
           {content ? <DocumentContent text={content} /> : <div className="py-12 text-center"><h2>Make room for your team's ideas.</h2><p>Add shared notes, questions, or context for your agents.</p>{!readOnly && <button className="btn-quiet mt-3" onClick={() => setEditing(true)}>Start writing</button>}</div>}
         </article>}
       <textarea aria-label="Edit shared document"
@@ -132,10 +132,10 @@ export default function SharedDoc({ workspaceId, me, meId, className = "", readO
         readOnly={readOnly}
         spellCheck={false}
         placeholder="Write shared notes, questions, and context here…"
-        className={`scroll mx-auto h-full min-h-64 w-full max-w-[80ch] resize-none bg-transparent px-8 py-8 font-mono text-[13px] leading-[1.8] text-app-text outline-none placeholder:text-app-muted lg:px-10 ${editing ? "block" : "hidden"}`}
+        className={`scroll mx-auto h-full min-h-64 w-full max-w-[80ch] resize-none bg-transparent px-5 py-5 font-mono text-[13px] leading-[1.8] text-app-text outline-none placeholder:text-app-muted lg:px-7 ${editing ? "block" : "hidden"}`}
       />
       </div>
-      <div className="flex shrink-0 items-center justify-between border-t border-white/[.06] px-5 py-2.5 text-[11px] text-app-muted">
+      <div className="flex shrink-0 items-center justify-between border-t border-white/[.06] px-3 py-1.5 text-[11px] text-app-muted">
         <span>{content.trim() ? content.trim().split(/\s+/).length : 0} words</span>
         {editing ? <button className="font-medium text-app-text hover:underline" onClick={() => setEditing(false)}>Done editing →</button> : <span>Agent changes are reviewed before they appear here.</span>}
       </div>

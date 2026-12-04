@@ -145,7 +145,7 @@ export default function Splitter({
       // no-drag: in the desktop app, a window drag region would swallow the drag.
       // A thin one overlaps the panes either side by 3px, so it's easy to grab, and sits above them.
       className={`no-drag group relative shrink-0 touch-none select-none outline-none ${vertical ? "cursor-col-resize" : "cursor-row-resize"} ${
-        thin ? `z-10 ${vertical ? "-mx-[3px] w-[7px]" : "-my-[3px] h-[7px]"}` : vertical ? "w-5" : "h-4"
+        thin ? `z-10 ${vertical ? "-mx-[3px] w-[7px]" : "-my-[3px] h-[7px]"}` : vertical ? "w-2" : "h-2"
       } ${className}`}
     >
       <span aria-hidden="true" className={`pointer-events-none absolute rounded-full transition-colors group-focus-visible:bg-app-text/60 ${rule} ${color}`} />

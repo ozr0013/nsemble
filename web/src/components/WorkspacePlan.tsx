@@ -81,7 +81,7 @@ export default function WorkspacePlan({
         <button
           type="button"
           onClick={() => { setDraft(plan); setEditing(true); }}
-          className="block w-full rounded-lg px-2 py-1.5 text-left text-[13px] leading-relaxed transition hover:bg-white/[.04]"
+          className="block w-full rounded px-2 py-1.5 text-left text-[13px] leading-relaxed transition hover:bg-white/[.04]"
         >
           <span className="whitespace-pre-wrap">{plan}</span>
         </button>

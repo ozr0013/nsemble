@@ -97,8 +97,8 @@ export function Privacy() {
           Your sign-in token, in a cookie and in your browser's local storage. It lasts 30 days, or until you sign out.
         </li>
         <li>
-          How you arranged the workspace screen: the sizes you dragged its panels to, in your browser's local storage. It
-          never leaves your device.
+          How you arranged the workspace screen: the sizes you dragged its panels to, where you moved each one, and the cards you closed,
+          in your browser's local storage. It never leaves your device.
         </li>
         <li>
           In the desktop app: the server address and your settings, plus any AI provider API keys and agent tokens you

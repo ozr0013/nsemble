@@ -34,7 +34,7 @@ export default function SetupCode({ title, value, preview, copyLabel, terminal =
   const [showFullText, setShowFullText] = useState(false);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-white/15 bg-black/20">
+    <div className="overflow-hidden rounded border border-white/15 bg-black/20">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
         <span className="text-[12px] text-app-muted">{title}</span>
         <CopySetupText key={value} value={value} label={copyLabel} onError={() => setShowFullText(true)} />

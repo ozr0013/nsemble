@@ -124,7 +124,7 @@ export default function Agents({
           const held = a.control && a.control.state !== "running" ? a.control.state : null;
           const mine = a.ownerId === meId;
           return (
-            <li key={a.id} className="group rounded-lg px-1.5 py-1 text-[13px]">
+            <li key={a.id} className="group rounded px-1.5 py-1 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2">
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-app-accent shadow-[0_0_0_3px_rgba(255,107,71,.22)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />
