@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, type AgentInfo, type ControlAction, type WamEvent } from "../lib/api";
-import { desktop } from "../lib/desktop";
 import Panel, { clock } from "./Panel";
 import { detail as describe } from "./Timeline";
-import OpenCodeSetup from "./OpenCodeSetup";
+import AgentSetup from "./AgentSetup";
 
 /** Attach your own assistant. The token is shown once, at creation. */
 export default function Agents({
@@ -24,13 +23,9 @@ export default function Agents({
   /** Whether I own the workspace, which lets me change any agent's trust. */
   isOwner?: boolean;
 }) {
-  const [name, setName] = useState("");
-  const [canWrite, setCanWrite] = useState(false);
-  const [issued, setIssued] = useState<string | null>(null);
-  // Who the shown token belongs to, and when, so the box can watch for its first call.
-  const [issuedFor, setIssuedFor] = useState<{ name: string; at: number } | null>(null);
   const [adding, setAdding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const setupId = useId();
+  const setupButton = useRef<HTMLButtonElement>(null);
   // The agent being given a new task, and the task as typed.
   const [redirecting, setRedirecting] = useState<string | null>(null);
   const [instruction, setInstruction] = useState("");
@@ -54,25 +49,6 @@ export default function Agents({
     return () => clearInterval(t);
   }, []);
 
-  async function create(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim()) return;
-    const scopes = canWrite ? ["read", "propose", "write"] : ["read", "propose"];
-    setError(null);
-    let token: string;
-    try {
-      ({ token } = await api.createAgent(workspaceId, name.trim(), scopes));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-    setIssued(token);
-    setIssuedFor({ name: name.trim(), at: Date.now() });
-    setName("");
-    setAdding(false);
-    onChanged();
-  }
-
   function activity(a: AgentInfo): "live" | "recent" | "idle" | "never" {
     if (!a.lastSeenAt) return "never";
     const age = Date.now() - new Date(a.lastSeenAt).getTime();
@@ -82,52 +58,30 @@ export default function Agents({
   }
 
   const lastAction = (a: AgentInfo) => [...events].reverse().find((e) => e.actor.kind === "agent" && e.actor.id === a.id);
-  const serverURL = desktop?.serverURL ?? (typeof location !== "undefined" ? location.origin : "http://localhost:4000");
-  const mcpCommand = (token: string) =>
-    `claude mcp add nsemble -e WAM_AGENT_TOKEN=${token} -e WAM_URL=${serverURL} -- npx tsx <path-to-nsemble>/mcp/src/index.ts`;
-  // Names aren't unique, so only a call made after this token was issued counts.
-  const connected =
-    issuedFor !== null &&
-    agents.some((a) => a.name === issuedFor.name && a.lastSeenAt !== null && new Date(a.lastSeenAt).getTime() >= issuedFor.at - 5_000);
 
   return (
     <Panel
-      label={`Agents · ${agents.length}`}
-      className="max-h-[48%] shrink-0"
-      right={readOnly ? undefined : <button className="btn-link" onClick={() => setAdding(!adding)}>{adding ? "cancel" : "+ attach"}</button>}
-      bodyClassName="px-3 py-2"
+      label={<span className="font-sans text-[14px] font-semibold normal-case tracking-normal text-app-text">Agents <span className="ml-1 text-app-muted">{agents.length}</span></span>}
+      className="shrink-0"
+      right={readOnly ? undefined : (
+        <button ref={setupButton} type="button" className="btn-go px-3" aria-expanded={adding} aria-controls={setupId} onClick={() => setAdding((open) => !open)}>
+          <span aria-hidden="true">{adding ? "−" : "+"}</span> Connect agent
+        </button>
+      )}
+      bodyClassName="px-4 py-2"
     >
-      {adding && (
-        <form onSubmit={create} className="mb-2 space-y-2 rounded-lg bg-white/[.04] p-2.5">
-          <input className="field" autoFocus placeholder="Name, e.g. Omar's Claude Code" value={name} onChange={(e) => setName(e.target.value)} />
-          <label className="flex items-center gap-2 text-[12px] text-app-muted">
-            <input type="checkbox" checked={canWrite} onChange={(e) => setCanWrite(e.target.checked)} className="accent-[#ff6b47]" />
-            allow direct writes (skips the gate)
-          </label>
-          <button className="btn-go" disabled={!name.trim()}>Create token</button>
-          {error && <p className="text-[12px] text-red-300">Couldn't create the token: {error}</p>}
-        </form>
+      {!readOnly && (
+        <AgentSetup
+          id={setupId}
+          open={adding}
+          workspaceId={workspaceId}
+          agents={agents}
+          onChanged={onChanged}
+          onClose={() => { setAdding(false); setupButton.current?.focus(); }}
+        />
       )}
 
-      {issued && (
-        <div className="mb-2 rounded-lg bg-app-accent/10 p-2.5 ring-1 ring-app-accent/30">
-          <p className="label text-app-accent">Token · shown once</p>
-          <code className="mt-1 block break-all font-mono text-[11px] text-app-text">{issued}</code>
-          <p className="label mt-2 text-app-muted">Command · replace &lt;path-to-nsemble&gt; with your clone</p>
-          <code className="mt-1 block break-all font-mono text-[10.5px] text-app-faint">{mcpCommand(issued)}</code>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(issued)}>Copy token</button>
-            <button className="btn-quiet py-1" onClick={() => void navigator.clipboard?.writeText(mcpCommand(issued))}>Copy `claude mcp add`</button>
-            <button className="btn-link" onClick={() => { setIssued(null); setIssuedFor(null); }}>dismiss</button>
-          </div>
-          <p className={`mt-2 text-[12px] ${connected ? "text-app-accent" : "text-app-muted"}`}>
-            {connected ? "Connected ✓" : "Waiting for first connection…"}
-          </p>
-          <OpenCodeSetup key={issued} token={issued} serverURL={serverURL} />
-        </div>
-      )}
-
-      {agents.length === 0 && !adding && <p className="px-1 py-1 text-[12.5px] text-app-muted">None attached yet. Each member brings their own assistant over MCP.</p>}
+      {agents.length === 0 && !adding && <p className="py-1 text-[12.5px] text-app-muted">No agents connected yet.</p>}
 
       <ul className="space-y-1.5">
         {agents.map((a) => {
@@ -156,13 +110,13 @@ export default function Agents({
                       {a.trust === "auto-append" ? "gate all" : "trust appends"}
                     </button>
                   )}
-                  {a.ownerId === meId && (
+                  {!readOnly && mine && (
                     <button className="btn-link opacity-0 transition group-hover:opacity-100 focus:opacity-100" onClick={async () => { await api.revokeAgent(workspaceId, a.id); onChanged(); }}>revoke</button>
                   )}
                 </span>
               </div>
-              <p className="mt-0.5 truncate pl-3.5 font-mono text-[10.5px] text-app-faint">
-                {a.tokenPrefix && `${a.tokenPrefix}… · `}{last ? `${describe(last) || last.type} · ${clock(last.createdAt)}` : a.lastSeenAt ? `last call ${clock(a.lastSeenAt)}` : "token issued, never connected"}
+              <p className="mt-0.5 truncate pl-3.5 text-[11px] text-app-muted">
+                {last ? `${describe(last) || last.type} · ${clock(last.createdAt)}` : a.lastSeenAt ? `Last call ${clock(a.lastSeenAt)}` : "Awaiting connection"}
               </p>
               {/* Interrupting it mid-task. Anyone who can edit may stop it; starting it again or giving it a new task is its owner's call. */}
               {!readOnly && (act !== "never" || held) && (
