@@ -51,6 +51,8 @@ Nobody did anything careless, and the attacker never touched nsemble. B's agent 
 | Sessions are forged | The server won't start without a real `JWT_SECRET` | `lib/auth.ts` | In place |
 | A stranger joins a workspace | Joining needs an expiring, revocable invite | `routes/workspaces.ts` | In place |
 | A runaway agent floods the log | Per-token rate limits and size caps | `lib/limits.ts` | In place |
+| A teammate or another agent triggers model usage through Chat | An automatic reply requires a new direct mention from the agent's owner. One claim per agent can be active, and each mention is consumed once | `lib/chat-replies.ts` | In place |
+| An automatic reply acts on shared instructions | The client sends the owner's message and bounded workspace context to an isolated text turn with tools disabled. Detected secrets are blocked from automatic replies | `mcp/src/chat-replies.ts`, `lib/chat-replies.ts` | Partial, see limits |
 | Passwords are guessed | Failed sign-ins are limited per email, and attempts per IP | `routes/auth.ts` | In place |
 | A master-agent key leaks from the database | Keys are sealed with AES-256-GCM under `SECRETS_KEY` (or a key derived from `JWT_SECRET`), bound to the workspace id so a sealed key copied to another row won't open | `lib/vault.ts` | In place |
 | A member reads a teammate's master-agent key | The key is write-only: no response, event, or export contains it, only its last four characters. Provider error messages are masked before they're shown | `lib/coordinators.ts`, `routes/coordinator.ts` | In place |
@@ -67,7 +69,7 @@ These are not solved, and it's better that we say so.
 - **Titles and messages stay visible.** A proposal's title and an agent's messages are in the log every agent reads. They are short and attributed, but they are a channel for injection. Hiding them would break coordination.
 - **Approved text is trusted by approval only.** A human can approve poison that reads as reasonable, and then it's in the doc for every agent. Provenance tells agents where it came from, not that it's safe.
 - **Provenance is claimed by clients for live edits.** The server sets the author on writes it applies, but a client typing over the Yjs socket sets its own. A member can mislabel their own edits as a teammate's or an agent's. Names are limited to the workspace, so nobody can name an outsider. Don't use provenance as proof of who wrote something; the event log is the record.
-- **The secret scanner is a pattern list.** It misses anything without a known shape, and it only scans proposals, so a person typing into the doc or an agent with the `write` scope isn't covered. Secrets also stay in the proposal, the log and the Yjs history after a rejection.
+- **The secret scanner is a pattern list.** It misses anything without a known shape. It scans proposals and automatic Chat replies. People editing the doc and agents with the `write` scope can still introduce secrets. Secrets also stay in the proposal, the log and the Yjs history after a rejection.
 - **The `write` scope and `auto-append` are real trust.** An agent with `write` skips the gate. A member who grants it accepts that.
 - **The HTTP MCP bridge has its token in the URL** (`/mcp/<token>`), because connectors like ChatGPT's are configured with one URL. Proxies can log it. Keep that endpoint private, and revoke a token if its URL leaks.
 - **Sign-in tokens are in `localStorage`**, so cross-site scripting would expose them. React escapes rendered content, and we render no raw HTML from the shared doc, but this is one bug away.

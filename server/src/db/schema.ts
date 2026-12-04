@@ -71,6 +71,8 @@ export const agents = pgTable("agents", {
    */
   controlSeq: integer("control_seq"),
   controlAckSeq: integer("control_ack_seq"),
+  chatReplySeq: integer("chat_reply_seq"),
+  chatReplyUntil: text("chat_reply_until"),
   lastSeenAt: text("last_seen_at"),
   revokedAt: text("revoked_at"),
   createdAt: text("created_at").notNull(),
@@ -325,6 +327,8 @@ ALTER TABLE agents ADD COLUMN IF NOT EXISTS control TEXT NOT NULL DEFAULT 'runni
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_note TEXT;
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_seq INTEGER;
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS control_ack_seq INTEGER;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS chat_reply_seq INTEGER;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS chat_reply_until TEXT;
 DO $$
 BEGIN
   IF EXISTS (

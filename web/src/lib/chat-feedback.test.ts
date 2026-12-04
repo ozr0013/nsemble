@@ -30,6 +30,19 @@ test("a reply clears the waiting label and anchors that turn's card", () => {
   assert.deepEqual(feedback.unattached, []);
 });
 
+test("a finished turn leaves its reply in chat without a progress card", () => {
+  const request = message("request", user, 0, { mentions: [codex] });
+  const reply = message("reply", codex, 3_000);
+  const finished: LiveRun = { ...run, status: "finished", endedAt: time + 4_000 };
+  const finishedWithoutReply = { ...finished, id: "silent", startedAt: time + 5_000, endedAt: time + 6_000 };
+  const feedback = chatFeedback([request, reply], [finished, finishedWithoutReply], [codex], time + 10_000);
+
+  assert.equal(feedback.waitingByMessage.size, 0);
+  assert.equal(feedback.runsByMessage.size, 0);
+  assert.deepEqual(feedback.unattached, []);
+  assert.deepEqual(feedback.openRuns, []);
+});
+
 test("the chat status still points to a quiet turn after newer messages", () => {
   const stale: LiveRun = { ...run, status: "stale" };
   const replies = [message("reply", codex, 2_000), message("new-message", user, 60_000)];

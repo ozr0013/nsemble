@@ -1,9 +1,10 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessByStdio, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import type { Writable } from "node:stream";
 import type { ChatGPTAuth, AuthStatus } from "./chatgpt-auth";
 
 type Json = Record<string, any>;
@@ -192,11 +193,14 @@ export class CodexRpc extends EventEmitter {
 type Session = {
   key: string;
   workspaceId: string;
+  serverURL: string;
   token: string;
   accountId: string;
   accessToken: string;
+  executable: string;
   rpc: CodexRpc;
   snapshot: CodexSnapshot;
+  replyWorker?: ChildProcessByStdio<Writable, null, null>;
   turnId?: string;
   cancelled?: boolean;
   /** The last directive acted on, so a held pause (repeated on every call) stops the run once. */
@@ -244,6 +248,7 @@ type Options = {
   getSecret: (key: string) => string | null;
   setSecret: (key: string, value: string) => void;
   event: (event: CodexEvent) => void;
+  mentionReplies?: boolean;
   createRpc?: (executable: string, args: string[], env: NodeJS.ProcessEnv, cwd: string) => CodexRpc;
 };
 
@@ -259,6 +264,7 @@ export const WORKSPACE_TOOLS = [
 export class CodexService {
   private sessions = new Map<string, Session>();
   private opening = new Map<string, Promise<Session>>();
+  private replyWorkspace: string | null = null;
   private epoch = 0;
 
   constructor(private options: Options) {}
@@ -295,7 +301,7 @@ export class CodexService {
     fs.writeFileSync(file, JSON.stringify({ ...session.snapshot, running: false }), { mode: 0o600 });
   }
 
-  private async session(workspaceId: string): Promise<Session> {
+  private async session(workspaceId: string, existingOnly = false): Promise<Session> {
     if (!workspaceId || workspaceId.length > 200) {
       throw new Error("Invalid workspace.");
     }
@@ -318,6 +324,7 @@ export class CodexService {
       if (session.snapshot.running) {
         throw new Error("Wait for the current Codex response before renewing the connection.");
       }
+      this.stopReplies(session);
       session.rpc.close();
       this.sessions.delete(key);
       session = undefined;
@@ -325,11 +332,12 @@ export class CodexService {
     if (session) {
       return session;
     }
+    if (existingOnly && !this.options.getSecret(`codex.agent.${key}`)) throw new Error("Connect Codex in this workspace first.");
     const pendingSession = this.opening.get(key);
     if (pendingSession) {
       return pendingSession;
     }
-    const opening = this.openSession(key, workspaceId, me.user, detail, credentials, serverURL, epoch);
+    const opening = this.openSession(key, workspaceId, me.user, detail, credentials, serverURL, epoch, existingOnly);
     this.opening.set(key, opening);
     try {
       return await opening;
@@ -383,6 +391,7 @@ export class CodexService {
     credentials: { id: string; token: string },
     serverURL: string,
     epoch: number,
+    existingOnly: boolean,
   ) {
     let binding: { id: string; token: string } | undefined;
     try {
@@ -397,6 +406,7 @@ export class CodexService {
     }
     const agentName = `${user.name}'s Codex`;
     if (!binding) {
+      if (existingOnly) throw new Error("Connect Codex in this workspace first.");
       const created = await this.api(`/api/workspaces/${encodeURIComponent(workspaceId)}/agents`, {
         method: "POST",
         body: JSON.stringify({ name: agentName, scopes: ["read", "propose"] }),
@@ -421,8 +431,9 @@ export class CodexService {
     for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "ELECTRON_RUN_AS_NODE", "NODE_OPTIONS"]) {
       delete env[name];
     }
-    const rpc = this.options.createRpc?.(this.options.executable(), args, env, workDir)
-      ?? new CodexRpc(this.options.executable(), args, env, workDir);
+    const executable = this.options.executable();
+    const rpc = this.options.createRpc?.(executable, args, env, workDir)
+      ?? new CodexRpc(executable, args, env, workDir);
     let snapshot: CodexSnapshot = { items: [], running: false, model: "", agentName };
     try {
       snapshot = {
@@ -436,14 +447,17 @@ export class CodexService {
     const session: Session = {
       key,
       workspaceId,
+      serverURL,
       token: binding.token,
       accountId: credentials.id,
       accessToken: credentials.token,
+      executable,
       rpc,
       snapshot,
     };
     rpc.on("notification", (method, params) => this.notification(session, method, params));
     rpc.on("disconnected", (error: Error) => {
+      this.stopReplies(session);
       if (session.snapshot.running) {
         session.snapshot.running = false;
         this.add(session, "error", "Codex disconnected", error.message);
@@ -456,11 +470,53 @@ export class CodexService {
         throw new Error("Connection changed. Please reconnect.");
       }
       this.sessions.set(key, session);
+      this.startReplies(session);
       return session;
     } catch (error) {
       rpc.close();
       throw error;
     }
+  }
+
+  /** The desktop can follow a saved agent even while the Console tab is hidden. */
+  watchWorkspace(workspaceId: string | null) {
+    if (!this.options.mentionReplies || this.replyWorkspace === workspaceId) return;
+    this.replyWorkspace = workspaceId;
+    for (const session of this.sessions.values()) {
+      if (session.workspaceId === workspaceId) this.startReplies(session);
+      else this.stopReplies(session);
+    }
+    if (workspaceId) void this.session(workspaceId, true).catch(() => {});
+  }
+
+  private startReplies(session: Session) {
+    if (!this.options.mentionReplies || session.workspaceId !== this.replyWorkspace || session.replyWorker) return;
+    const child = spawn(this.options.nodeExecutable, [this.options.bridgePath, "--chat-replies"], {
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: "1",
+        WAM_URL: session.serverURL,
+        WAM_AGENT_TOKEN: session.token,
+        ACCESS_TOKEN: session.accessToken,
+        NSEMBLE_REPLY_CODEX_BIN: session.executable,
+      },
+      stdio: ["pipe", "ignore", "ignore"],
+      windowsHide: true,
+    });
+    session.replyWorker = child;
+    child.stdin.on("error", () => {});
+    const forget = () => { if (session.replyWorker === child) session.replyWorker = undefined; };
+    child.once("error", forget);
+    child.once("exit", forget);
+  }
+
+  private stopReplies(session: Session) {
+    const child = session.replyWorker;
+    if (!child) return;
+    session.replyWorker = undefined;
+    child.stdin.end();
+    const timer = setTimeout(() => child.kill(), 1500).unref();
+    child.once("exit", () => clearTimeout(timer));
   }
 
   async models(workspaceId: string) {
@@ -684,6 +740,7 @@ export class CodexService {
   close() {
     this.epoch++;
     for (const session of this.sessions.values()) {
+      this.stopReplies(session);
       if (session.snapshot.running) {
         session.snapshot.running = false;
         this.add(session, "error", "Disconnected", "Connection closed. Reconnect to continue this conversation.");
@@ -692,5 +749,6 @@ export class CodexService {
     }
     this.sessions.clear();
     this.opening.clear();
+    this.replyWorkspace = null;
   }
 }

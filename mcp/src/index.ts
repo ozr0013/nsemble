@@ -16,6 +16,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "./tools.js";
 import { startAutoShare } from "./autoshare.js";
+import { startChatReplies } from "./chat-replies.js";
 
 const baseUrl = (process.env.WAM_URL ?? "http://localhost:4000").replace(/\/$/, "");
 const token = process.env.WAM_AGENT_TOKEN;
@@ -28,6 +29,13 @@ if (!token) {
 const server = createServer({ baseUrl, token });
 await server.connect(new StdioServerTransport());
 console.error(`[wam-mcp] connected to ${baseUrl}`);
+
+const replyClient = process.env.WAM_REPLY_CLIENT;
+if (replyClient === "codex" || replyClient === "claude") {
+  const stopReplies = startChatReplies({ baseUrl, token, client: replyClient });
+  process.stdin.once("end", stopReplies);
+  server.server.onclose = stopReplies;
+}
 
 // Shares this folder's code changes if it opted in as this agent
 // (`wam-share setup --as agent`); otherwise does nothing at all.

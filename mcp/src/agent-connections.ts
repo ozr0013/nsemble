@@ -72,9 +72,10 @@ export async function registerConnection(root: string, client: TerminalClient, c
   const { name, token, url } = connection;
   const tokenArg = `WAM_AGENT_TOKEN=${token}`;
   const urlArg = `WAM_URL=${url}`;
+  const replyClient = `WAM_REPLY_CLIENT=${client}`;
   const args = client === "codex"
-    ? ["mcp", "add", name, "--env", tokenArg, "--env", urlArg, "--", ...bridge]
-    : ["mcp", "add", "--env", tokenArg, urlArg, "--transport", "stdio", "--scope", "local", name, "--", ...bridge];
+    ? ["mcp", "add", name, "--env", tokenArg, "--env", urlArg, "--env", replyClient, "--", ...bridge]
+    : ["mcp", "add", "--env", tokenArg, urlArg, replyClient, "--transport", "stdio", "--scope", "local", name, "--", ...bridge];
   try {
     if (process.platform === "win32") {
       // PowerShell also resolves npm-installed .cmd shims. Keep arguments out

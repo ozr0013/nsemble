@@ -114,7 +114,7 @@ export default function AgentSetup({ id, open, workspaceId, agents, onChanged, o
               <OpenCodeSetup token={issued.token} serverURL={serverURL} serverName={serverName} inline />
             ) : (
               <>
-                <p>Run this from your nsemble checkout. It connects {client.name} and shares live progress in workspace Chat.</p>
+                <p>Run this from your nsemble checkout. It connects {client.name}, shares progress, and lets it answer your @mentions while it’s open.</p>
                 <SetupCode
                   title="Terminal"
                   value={terminalCommand(client.id, workspaceId, serverName, issued.token, serverURL)}
