@@ -51,3 +51,34 @@ test("preserves the earlier edit protocol and validates paths in finish reports"
   assert.deepEqual(liveFeedback(workspace).edits, []);
   assert.equal(liveEditSchema.safeParse({ phase: "finished", session, turn, id, applied: true, paths: ["../secret"] }).success, false);
 });
+
+test("quiet turns remain visible and model activity refreshes them without any edits", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const workspace = "quiet-feedback";
+  updateLiveEdit(workspace, agent, { phase: "started", session, turn });
+  const startedAt = liveFeedback(workspace).runs[0].startedAt;
+  t.mock.timers.tick(30 * 60_000);
+  assert.equal(liveFeedback(workspace).runs[0].status, "stale");
+  assert.equal(liveFeedback(workspace).runs[0].endedAt, undefined);
+
+  updateLiveEdit(workspace, agent, { phase: "heartbeat", session, turn });
+  assert.equal(liveFeedback(workspace).runs[0].status, "working");
+  assert.equal(liveFeedback(workspace).runs[0].startedAt, startedAt);
+  assert.deepEqual(liveFeedback(workspace).runs[0].steps, []);
+
+  updateLiveEdit(workspace, agent, { phase: "clear", session, turn, outcome: "finished" });
+  updateLiveEdit(workspace, agent, { phase: "heartbeat", session, turn });
+  assert.equal(liveFeedback(workspace).runs[0].status, "finished");
+  t.mock.timers.tick(15 * 60_000);
+  assert.deepEqual(liveFeedback(workspace).runs, []);
+});
+
+test("a new prompt replaces the same terminal session's unresolved turn", () => {
+  const workspace = "replacement-feedback";
+  const nextTurn = "d".repeat(64);
+  updateLiveEdit(workspace, agent, { phase: "editing", session, turn, id, paths });
+  updateLiveEdit(workspace, agent, { phase: "started", session, turn: nextTurn });
+  updateLiveEdit(workspace, agent, { phase: "heartbeat", session, turn });
+  assert.deepEqual(liveFeedback(workspace).runs.map((run) => run.status), ["superseded", "working"]);
+  assert.deepEqual(liveFeedback(workspace).edits, []);
+});

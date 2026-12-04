@@ -31,9 +31,9 @@ export function chatFeedback(events: WamEvent[], runs: LiveRun[], participants: 
 
   const runsByMessage = new Map<string, LiveRun[]>();
   const unattached: LiveRun[] = [];
-  const ordered = [...runs].sort((a, b) => a.startedAt - b.startedAt);
+  const ordered = runs.filter((run) => names.has(run.agent.id)).sort((a, b) => a.startedAt - b.startedAt);
+  const openRuns = ordered.filter((run) => run.status === "working" || run.status === "stale").reverse();
   for (const run of ordered) {
-    if (!names.has(run.agent.id)) continue;
     const nextRun = ordered.find((next) => next.agent.id === run.agent.id && next.startedAt > run.startedAt);
     const message = replies.get(run.agent.id)?.find((reply) => {
       const time = Date.parse(reply.createdAt);
@@ -46,5 +46,5 @@ export function chatFeedback(events: WamEvent[], runs: LiveRun[], participants: 
       unattached.push(run);
     }
   }
-  return { waitingByMessage, runsByMessage, unattached };
+  return { waitingByMessage, runsByMessage, unattached, openRuns };
 }

@@ -13,22 +13,24 @@ function elapsed(start: number, end: number) {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-export default function ChatRun({ run, control, onStop }: {
+export default function ChatRun({ id, run, control, onStop }: {
+  id: string;
   run: LiveRun;
   control?: AgentControl;
   onStop?: () => Promise<void>;
 }) {
-  const [open, setOpen] = useState(run.status === "working");
+  const [open, setOpen] = useState(run.status === "working" || run.status === "stale");
   const [now, setNow] = useState(Date.now);
   const [requested, setRequested] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const working = run.status === "working";
+  const ongoing = working || run.status === "stale";
   useEffect(() => {
-    if (!working) return;
+    if (!ongoing) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [working]);
+  }, [ongoing]);
 
   async function stop() {
     if (!onStop || stopping) return;
@@ -44,21 +46,22 @@ export default function ChatRun({ run, control, onStop }: {
     }
   }
 
-  const stopRequested = working && (requested || control?.state === "cancelled");
+  const stopRequested = ongoing && (requested || control?.state === "cancelled");
   const stopAcknowledged = control?.state === "cancelled" && control.acknowledged;
   const waitingForApproval = run.steps.some((step) => step.phase === "approval");
-  const status = {
-    working: stopRequested ? (stopAcknowledged ? "Stop acknowledged" : "Stop requested") : waitingForApproval ? "Waiting for approval" : "Working",
+  const status = stopRequested ? (stopAcknowledged ? "Stop acknowledged" : "Stop requested") : {
+    working: waitingForApproval ? "Waiting for approval" : "Working",
     finished: "Finished",
     interrupted: "Stopped",
-    stale: "Updates paused",
+    stale: "Awaiting update",
+    superseded: "Turn replaced",
   }[run.status];
   const count = new Set(run.steps.filter((step) => step.phase === "applied").flatMap((step) => step.paths)).size;
-  const showStop = working && onStop && !stopRequested && control?.state !== "paused";
+  const showStop = ongoing && onStop && !stopRequested && control?.state !== "paused";
   const spinning = working && !stopRequested;
 
   return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group mt-2 min-w-0 rounded-xl border border-white/15 bg-app-raised">
+    <details id={id} open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group mt-2 min-w-0 rounded-xl border border-white/15 bg-app-raised">
       <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium text-app-text [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className={spinning
           ? "h-3.5 w-3.5 shrink-0 rounded-full border-2 border-app-accent/35 border-t-app-accent motion-safe:animate-spin"
@@ -83,7 +86,8 @@ export default function ChatRun({ run, control, onStop }: {
               </li>
             ))}
           </ol>
-        ) : <p className="text-app-muted">{working ? "Waiting for the first reported edit." : "No file edits reported."}</p>}
+        ) : <p className="text-app-muted">{ongoing ? "Reported edits will appear here." : "No file edits reported."}</p>}
+        {run.status === "stale" && <p className="mt-2 text-app-muted">{run.agent.name} hasn’t sent a recent update. The turn’s outcome is still unknown.</p>}
         {(count > 0 || showStop || stopRequested) && (
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[.08] pt-2.5">
             <span className="text-app-muted">{count > 0 ? `${count} ${count === 1 ? "file" : "files"} modified` : ""}</span>

@@ -183,7 +183,7 @@ npm run live-edits -w mcp -- setup --cwd /path/to/agent-checkout
 
 Run this command from the nsemble repository. Run it again if the checkout already uses the earlier live-edit hooks. Start Codex in the agent checkout with its existing `WAM_URL` and `WAM_AGENT_TOKEN` in the Codex process environment. Review the project hooks in Codex with `/hooks`. The setup updates that checkout's `.codex/hooks.json` and preserves other commands. Keep the generated hook config local since it contains machine-specific paths.
 
-Chat shows the elapsed time, reported `apply_patch` steps, and a short finish or stop summary for each turn. A card appears under the agent's first reply during the turn, or as its own row until the agent replies. A chat mention waits for a reply. Start the task in Codex to begin a turn.
+Chat shows a turn as soon as you submit the task in Codex, including turns with no file edits. The Chat header jumps to its progress card, which shows elapsed time, reported `apply_patch` steps, and a short outcome. A card appears under the agent's first reply during the turn, or as its own row until the agent replies. If terminal updates go quiet, the card stays visible as **Awaiting update**. A chat mention waits for a reply.
 
 **Stop agent** sends the workspace's existing stop directive, which the agent sees on its next workspace call. Activity continues to show current edits and approval waits. Shell-driven edits appear through shared Git diffs. Hooks send status and filtered repository-relative paths. Run feedback is held in memory, and finished summaries expire after 15 minutes.
 

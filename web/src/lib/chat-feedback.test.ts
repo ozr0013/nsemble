@@ -29,3 +29,11 @@ test("a reply clears the waiting label and anchors that turn's card", () => {
   assert.equal(feedback.runsByMessage.has(newerReply.id), false);
   assert.deepEqual(feedback.unattached, []);
 });
+
+test("the chat status still points to a quiet turn after newer messages", () => {
+  const stale: LiveRun = { ...run, status: "stale" };
+  const replies = [message("reply", codex, 2_000), message("new-message", user, 60_000)];
+  const feedback = chatFeedback(replies, [stale, { ...run, id: "another", status: "finished", endedAt: time + 4_000 }], [codex], time + 120_000);
+  assert.deepEqual(feedback.openRuns, [stale]);
+  assert.ok(feedback.runsByMessage.get("reply")?.includes(stale));
+});

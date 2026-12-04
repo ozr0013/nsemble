@@ -13,10 +13,11 @@ const run = promisify(execFile);
 const script = fileURLToPath(import.meta.url);
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const hookInput = z.object({
-  hook_event_name: z.enum(["UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"]),
+  hook_event_name: z.enum(["UserPromptSubmit", "PreModelRequest", "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"]),
   cwd: z.string(),
   session_id: z.string(),
   turn_id: z.string().optional(),
+  agent_id: z.string().nullable().optional(),
   tool_name: z.string().optional(),
   tool_input: z.object({ command: z.string() }).optional(),
   tool_response: z.unknown(),
@@ -58,7 +59,8 @@ async function setup(cwd: string) {
       continue;
     }
     const matcher = /ToolUse$|^PermissionRequest$/.test(event) ? { matcher: "^apply_patch$" } : {};
-    config.hooks[event] = [...groups, { ...matcher, hooks: [{ type: "command", command, timeout }] }];
+    const modelRequest = event === "PreModelRequest" || event === "PostModelRequest";
+    config.hooks[event] = [...groups, { ...matcher, hooks: [{ type: "command", command, timeout, ...(modelRequest ? { async: true } : {}) }] }];
     added = true;
   }
 
@@ -127,6 +129,10 @@ async function hook(root: string) {
   if (event === "UserPromptSubmit") {
     if (!turn) return;
     update = { phase: "started", session, turn };
+  }
+  if (event === "PreModelRequest" || event === "PostModelRequest") {
+    if (!turn || input.agent_id) return;
+    update = { phase: "heartbeat", session, turn };
   }
   if (event === "PreToolUse" || event === "PermissionRequest" || event === "PostToolUse") {
     const command = input.tool_input?.command;

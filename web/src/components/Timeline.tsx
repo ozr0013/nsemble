@@ -131,6 +131,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
   const input = useRef<HTMLTextAreaElement>(null);
   const mentionList = useRef<HTMLUListElement>(null);
   const mentionListId = useId();
+  const runListId = useId();
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -140,18 +141,32 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [jumpRun, setJumpRun] = useState<string | null>(null);
   const entries = events.filter((e) => shown(e) && (view === "chat" ? e.type === "message.posted" : e.type !== "message.posted") && (filter === "all" || e.actor.kind === filter));
   const feedback = view === "chat" ? chatFeedback(events, runs ?? [], participants, Date.now()) : undefined;
   const unattached = filter === "user" ? [] : feedback?.unattached ?? [];
+  const openRuns = feedback?.openRuns ?? [];
+  const selectedRun = openRuns.find((run) => run.status === "working") ?? openRuns[0];
 
   function runCard(run: LiveRun) {
     const agent = agents?.find((a) => a.id === run.agent.id);
-    return <ChatRun key={run.id} run={run} control={agent?.control} onStop={!readOnly && agent && onStopAgent ? () => onStopAgent(agent.id) : undefined} />;
+    return <ChatRun key={run.id} id={`${runListId}-${run.id}`} run={run} control={agent?.control} onStop={!readOnly && agent && onStopAgent ? () => onStopAgent(agent.id) : undefined} />;
   }
 
   useEffect(() => {
     if (followLatest.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [events.length, view, filter, runs]);
+
+  useEffect(() => {
+    if (!jumpRun) return;
+    const card = document.getElementById(`${runListId}-${jumpRun}`);
+    if (card instanceof HTMLDetailsElement) {
+      card.open = true;
+      card.querySelector("summary")?.focus({ preventScroll: true });
+      card.scrollIntoView({ block: "nearest" });
+    }
+    setJumpRun(null);
+  }, [jumpRun, runListId]);
 
   const at = mentionStart(draft, caret);
   const query = at === -1 ? null : draft.slice(at + 1, caret).toLowerCase();
@@ -240,7 +255,21 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
             <button key={key} type="button" aria-pressed={filter === key} onClick={() => { followLatest.current = true; setFilter(key); }} className={`rounded-md px-2.5 py-1 text-[12px] transition ${filter === key ? "bg-white/[.1] font-medium text-app-text" : "text-app-muted hover:bg-white/[.04] hover:text-app-text"}`}>{name}</button>
           ))}
         </div>
-        <span className="text-[11px] text-app-muted">{view === "chat" ? "Messages" : "Updates"}</span>
+        {selectedRun ? (
+          <button
+            type="button"
+            className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-app-text hover:bg-white/[.07]"
+            aria-label={`View progress for ${selectedRun.agent.name}`}
+            onClick={() => {
+              followLatest.current = false;
+              if (filter === "user") setFilter("all");
+              setJumpRun(selectedRun.id);
+            }}
+          >
+            <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${selectedRun.status === "working" ? "bg-app-accent" : "bg-app-muted"}`} />
+            <span className="truncate">{openRuns.length > 1 ? `${openRuns.length} agent runs` : `${selectedRun.agent.name} · ${selectedRun.status === "stale" ? "Awaiting update" : "In progress"}`}</span>
+          </button>
+        ) : <span className="text-[11px] text-app-muted">{view === "chat" ? "Messages" : "Updates"}</span>}
       </div>
       <ul ref={list} aria-label={view === "chat" ? "Chat messages" : "Activity events"} onScroll={() => { const el = list.current; if (el) followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64; }} className={`scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 ${view === "chat" ? "space-y-4" : "space-y-1"}`}>
         {entries.length === 0 && unattached.length === 0 && <li className="py-8 text-center text-[13px] text-app-muted">{view === "chat" ? "No messages yet. Start a conversation below." : "No activity to show."}</li>}

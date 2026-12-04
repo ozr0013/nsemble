@@ -136,10 +136,12 @@ export default function Workspace({ me }: { me: User }) {
       });
       return () => { alive = false; unsubscribe?.(); };
     }
-    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}`, wsProtocols());
-    wsRef.current = ws;
+    let disposed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    let reconnecting = false;
 
-    ws.onmessage = (raw) => {
+    function onMessage(raw: MessageEvent) {
       const msg = JSON.parse(raw.data as string);
       if (msg.type === "replay") setEvents(msg.events);
       else if (msg.type === "event") {
@@ -153,15 +155,44 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "presence") setPresence(msg.participants);
       else if (msg.type === "live.edits") setLiveFeedback({ workspaceId: id, edits: msg.edits, runs: msg.runs });
       else if (msg.type === "workspace.deleted") leaveDeleted();
-    };
-    // 4403: this account lost access (deleted in another tab or device). A full
-    // reload re-checks the session and lands on sign-in.
-    ws.onclose = (e) => {
-      if (wsRef.current === ws) setLiveFeedback(null);
-      if (e.code === 4403) window.location.assign("/");
-    };
+    }
 
-    return () => ws.close();
+    function connect() {
+      const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}`, wsProtocols());
+      wsRef.current = ws;
+      ws.onmessage = (raw) => { if (!disposed && wsRef.current === ws) onMessage(raw); };
+      ws.onopen = () => {
+        attempts = 0;
+        if (reconnecting) void Promise.allSettled([loadDetail(), loadProposals(), loadChanges()]);
+      };
+      ws.onclose = (event) => {
+        if (disposed || wsRef.current !== ws) return;
+        // These close codes mean access is gone, so there is nothing to retry.
+        if (event.code === 4403) {
+          window.location.assign("/");
+          return;
+        }
+        if (event.code === 4404) {
+          leaveDeleted();
+          return;
+        }
+        setLiveFeedback((current) => current?.workspaceId === id ? {
+          ...current,
+          edits: [],
+          runs: current.runs?.map((run) => run.status === "working" ? { ...run, status: "stale" } : run),
+        } : current);
+        reconnecting = true;
+        retry = setTimeout(connect, Math.min(1000 * 2 ** attempts++, 15_000));
+      };
+    }
+
+    connect();
+    return () => {
+      disposed = true;
+      clearTimeout(retry);
+      wsRef.current?.close();
+      wsRef.current = null;
+    };
   }, [id, loadProposals, loadDetail, loadChanges, leaveDeleted]);
 
   useEffect(() => {

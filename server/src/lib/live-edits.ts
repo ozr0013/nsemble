@@ -14,6 +14,7 @@ const paths = z.array(file).min(1).max(16);
 
 export const liveEditSchema = z.discriminatedUnion("phase", [
   z.object({ phase: z.literal("started"), session: key, turn: key }),
+  z.object({ phase: z.literal("heartbeat"), session: key, turn: key }),
   z.object({ phase: z.literal("editing"), ...operation, paths }),
   z.object({ phase: z.literal("approval"), ...operation, paths }),
   z.object({ phase: z.literal("finished"), ...operation, applied: z.boolean().optional(), paths: paths.optional() }),
@@ -39,7 +40,7 @@ export type LiveRun = {
   agent: LiveEdit["agent"];
   startedAt: number;
   endedAt?: number;
-  status: "working" | "finished" | "interrupted" | "stale";
+  status: "working" | "finished" | "interrupted" | "stale" | "superseded";
   steps: Step[];
 };
 
@@ -48,7 +49,7 @@ type RunEntry = { run: LiveRun; session: string; turn: string; timeout?: ReturnT
 // File paths are transient, as with presence, and never enter the replay log.
 const workspaces = new Map<string, Map<string, Entry>>();
 const runsByWorkspace = new Map<string, Map<string, RunEntry>>();
-const RUN_TTL = 10 * 60_000;
+const QUIET_AFTER = 10 * 60_000;
 const SUMMARY_TTL = 15 * 60_000;
 const runId = (agent: string, session: string, turn: string) => `${agent}:${session}:${turn}`;
 
@@ -63,10 +64,11 @@ export function liveFeedback(workspaceId: string) {
 
 type Update = z.infer<typeof liveEditSchema>;
 const activeStep = (step: Step) => step.phase === "editing" || step.phase === "approval";
+const unresolved = (run: LiveRun) => run.status === "working" || run.status === "stale";
 
 function updateRun(workspaceId: string, agent: LiveEdit["agent"], update: Update) {
   const entries = runsByWorkspace.get(workspaceId) ?? new Map<string, RunEntry>();
-  function end(entry: RunEntry, status: Exclude<LiveRun["status"], "working">) {
+  function end(entry: RunEntry, status: Exclude<LiveRun["status"], "working" | "stale">) {
     clearTimeout(entry.timeout);
     entry.run.status = status;
     entry.run.endedAt = Date.now();
@@ -83,7 +85,7 @@ function updateRun(workspaceId: string, agent: LiveEdit["agent"], update: Update
     let changed = false;
     for (const entry of entries.values()) {
       if (entry.run.agent.id !== agent.id || entry.session !== update.session || (update.turn && entry.turn !== update.turn)) continue;
-      if (entry.run.status !== "working" && entry.run.status !== "stale") continue;
+      if (!unresolved(entry.run)) continue;
       end(entry, update.outcome);
       changed = true;
     }
@@ -94,8 +96,16 @@ function updateRun(workspaceId: string, agent: LiveEdit["agent"], update: Update
   const id = runId(agent.id, update.session, update.turn);
   let entry = entries.get(id);
   if (!entry) {
+    if (update.phase === "started") {
+      for (const previous of entries.values()) {
+        if (previous.session === update.session && previous.run.agent.id === agent.id && unresolved(previous.run)) {
+          end(previous, "superseded");
+        }
+      }
+    }
     if (entries.size >= 32) {
-      const oldestSummary = [...entries.values()].find(({ run }) => run.status !== "working");
+      const candidates = [...entries.values()];
+      const oldestSummary = candidates.find(({ run }) => !unresolved(run)) ?? candidates.find(({ run }) => run.status === "stale");
       if (!oldestSummary) return false;
       clearTimeout(oldestSummary.timeout);
       entries.delete(oldestSummary.run.id);
@@ -108,8 +118,9 @@ function updateRun(workspaceId: string, agent: LiveEdit["agent"], update: Update
     entries.set(id, entry);
     runsByWorkspace.set(workspaceId, entries);
   }
-  if (entry.run.status === "finished" || entry.run.status === "interrupted") return false;
-  if (update.phase !== "started") {
+  if (!unresolved(entry.run)) return false;
+  const showUpdate = entry.run.status !== "working" || update.phase !== "heartbeat" || !entry.timeout;
+  if (update.phase !== "started" && update.phase !== "heartbeat") {
     const index = entry.run.steps.findIndex((step) => step.id === update.id);
     const previous = entry.run.steps[index];
     const files = update.paths ?? previous?.paths;
@@ -121,14 +132,15 @@ function updateRun(workspaceId: string, agent: LiveEdit["agent"], update: Update
     }
   }
   entry.run.status = "working";
-  delete entry.run.endedAt;
   clearTimeout(entry.timeout);
   const current = entry;
   entry.timeout = setTimeout(() => {
-    end(current, "stale");
+    // A quiet terminal may be running a long command or waiting for approval.
+    // Keep the turn visible and let the next event confirm its state.
+    current.run.status = "stale";
     publish(liveFeedback(workspaceId));
-  }, RUN_TTL).unref();
-  return true;
+  }, QUIET_AFTER).unref();
+  return showUpdate;
 }
 
 export function updateLiveEdit(workspaceId: string, agent: LiveEdit["agent"], update: Update) {
@@ -147,7 +159,12 @@ export function updateLiveEdit(workspaceId: string, agent: LiveEdit["agent"], up
   }
 
   const runChanged = updateRun(workspaceId, agent, update);
-  if (update.phase === "started") {
+  if (update.phase === "started" || update.phase === "heartbeat") {
+    if (runChanged && update.phase === "started") {
+      for (const [id, { edit, session, turn }] of entries) {
+        if (edit.agent.id === agent.id && session === update.session && turn && turn !== update.turn) remove(id);
+      }
+    }
     if (runChanged) broadcast();
     return;
   }
@@ -170,7 +187,7 @@ export function updateLiveEdit(workspaceId: string, agent: LiveEdit["agent"], up
 
   const turnRunId = update.turn && runId(agent.id, update.session, update.turn);
   const run = turnRunId ? runsByWorkspace.get(workspaceId)?.get(turnRunId)?.run : undefined;
-  if (run?.status === "finished" || run?.status === "interrupted") return;
+  if (run && !unresolved(run)) return;
 
   if (!entries.has(id) && entries.size >= 32) {
     if (runChanged) broadcast();
