@@ -154,7 +154,7 @@ export async function agentFromToken(token: string): Promise<SessionAgent | null
 }
 
 /** Requires a valid agent token, presented by the MCP server on a member's behalf. */
-export async function requireAgent(req: Request, res: Response, next: NextFunction) {
+async function authenticateAgent(req: Request, res: Response, next: NextFunction, recordPresence: boolean) {
   const header = req.headers.authorization;
   const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: "missing agent token" });
@@ -162,10 +162,14 @@ export async function requireAgent(req: Request, res: Response, next: NextFuncti
   const agent = await agentFromToken(token);
   if (!agent) return res.status(401).json({ error: "invalid or revoked agent token" });
 
-  await noteAgentSeen(agent);
+  if (recordPresence) await noteAgentSeen(agent);
   req.agent = agent;
   next();
 }
+
+export const requireAgent = (req: Request, res: Response, next: NextFunction) => authenticateAgent(req, res, next, true);
+/** An idle reply poll should not masquerade as active workspace tool use. */
+export const requireReplyAgent = (req: Request, res: Response, next: NextFunction) => authenticateAgent(req, res, next, false);
 
 /**
  * Records that an agent is active right now so clients can show it as live,

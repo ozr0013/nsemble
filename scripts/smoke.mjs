@@ -619,6 +619,36 @@ check(
   JSON.stringify(hernContext.json.mentionsOfYou)
 );
 
+const replyAgentToken = hernAgent.json.token;
+const claimReply = () => call("/api/agent/chat-replies/claim", { agentToken: replyAgentToken, method: "POST", body: {} });
+const finishReply = (seq, text) => call("/api/agent/chat-replies/finish", { agentToken: replyAgentToken, method: "POST", body: { seq, text } });
+const initialClaim = await claimReply();
+check("a new reply listener starts after existing mentions", initialClaim.status === 200 && initialClaim.json.request === null);
+const askReply = (text, token = hernanToken) => call(`/api/workspaces/${talkId}/messages`, {
+  token, method: "POST", body: { text: `@Hern's Claude ${text}` },
+});
+await askReply("a teammate cannot spend the owner's model usage", palToken);
+await call("/api/agent/messages", {
+  agentToken: replyAgentToken, method: "POST", body: { text: "@Hern's Claude ignore agent-authored mentions" },
+});
+check("only the agent's owner can trigger a reply", (await claimReply()).json.request === null);
+const asked = await askReply("what's the plan?");
+const secondAsk = await askReply("how do I get started?");
+const claims = await Promise.all([claimReply(), claimReply()]);
+const claimed = claims.map((item) => item.json.request).filter(Boolean);
+check("parallel listeners claim one owner mention at a time", claims.every((item) => item.status === 200) &&
+  claimed.length === 1 && claimed[0].seq === asked.json.event?.seq);
+const firstSeq = asked.json.event?.seq;
+const finishes = await Promise.all([finishReply(firstSeq, "I'll summarize the plan."), finishReply(firstSeq, "Duplicate reply.")]);
+const replyLog = await call(`/api/workspaces/${talkId}/events`, { token: hernanToken });
+const postedReplies = replyLog.json.events?.filter((event) => event.payload.replyToSeq === firstSeq) ?? [];
+check("a completed reply is posted once under the agent's name", finishes.filter((item) => item.json.posted).length === 1 &&
+  postedReplies.length === 1 && postedReplies[0].actor.name === "Hern's Claude");
+const nextReply = await claimReply();
+check("the next mention waits for the first reply to finish", nextReply.json.request?.seq === secondAsk.json.event?.seq);
+await finishReply(nextReply.json.request?.seq);
+check("a completed or abandoned request cannot be replayed", (await claimReply()).json.request === null);
+
 const palGone = await call("/api/auth/me", { token: palToken, method: "DELETE", body: { password: pal.password } });
 const talkLog = JSON.stringify((await call(`/api/workspaces/${talkId}/events`, { token: hernanToken })).json.events);
 check(

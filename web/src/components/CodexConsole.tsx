@@ -97,6 +97,7 @@ export default function CodexConsole({ workspaceId, onChanged }: { workspaceId: 
         )}
         {connected && (
           <>
+            <p className="text-[12px] text-app-muted">Mention {snapshot.agentName} in workspace Chat for an automatic text reply while this workspace is open.</p>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <span className="min-w-0 truncate"><span className="agent-dot-dark" />{status.auth.email}</span>
               <button className="btn-link" disabled={busy || pending} onClick={() => void action(() => desktop!.codex.logout())}>Sign out</button>

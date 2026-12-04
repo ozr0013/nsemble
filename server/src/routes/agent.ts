@@ -3,7 +3,8 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db, id as newId, now, agents, memberships, proposals, users, workspaces } from "../db/index.js";
-import { canEdit, guarded, isMember, requireAgent, requireScope } from "../lib/auth.js";
+import { canEdit, guarded, isMember, requireAgent, requireReplyAgent, requireScope } from "../lib/auth.js";
+import { claimChatReply, finishChatReply } from "../lib/chat-replies.js";
 import { deliverControl, requireRunning } from "../lib/control.js";
 import { appendEvent, DELETED_AGENT, DELETED_USER, forAgents, listEvents, recentEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
@@ -30,6 +31,17 @@ import {
  * read and propose but never apply: writes go through the approval gate.
  */
 export const agentRouter = Router();
+const limitAgentCalls = rateLimit(agentCalls, (req) => req.agent!.id);
+const limitWrites = rateLimit(agentWrites, (req) => req.agent!.id);
+
+agentRouter.post("/chat-replies/claim", requireReplyAgent, limitAgentCalls, requireScope("read"), guarded(async (req, res) => {
+  res.json({ request: await claimChatReply(req.agent!) });
+}));
+agentRouter.post("/chat-replies/finish", requireReplyAgent, limitAgentCalls, limitWrites, requireScope("read"), guarded(async (req, res) => {
+  const finish = z.object({ seq: z.number().int().nonnegative(), text: z.string().trim().max(MAX_MESSAGE).optional() }).safeParse(req.body);
+  if (!finish.success) return void res.status(400).json({ error: "invalid chat reply" });
+  res.json({ posted: await finishChatReply(req.agent!, finish.data.seq, finish.data.text) });
+}));
 agentRouter.use(requireAgent);
 
 /**
@@ -78,7 +90,7 @@ async function namedPassages(workspaceId: string, key: string) {
         : { kind: "member", name: names.get(by) ?? DELETED_USER },
   }));
 }
-agentRouter.use(rateLimit(agentCalls, (req) => req.agent!.id));
+agentRouter.use(limitAgentCalls);
 
 // Telemetry doesn't deliver controls to the model, so it must not acknowledge one.
 agentRouter.post("/live-edits", requireScope("read"), guarded(async (req, res) => {
@@ -93,7 +105,6 @@ agentRouter.post("/live-edits", requireScope("read"), guarded(async (req, res) =
 
 // After the rate limit, so a refused call doesn't count as the agent having seen a directive.
 agentRouter.use(deliverControl);
-const limitWrites = rateLimit(agentWrites, (req) => req.agent!.id);
 
 /** Compact orientation payload — deliberately small to stay context-cheap. */
 agentRouter.get("/context", requireScope("read"), async (req, res) => {

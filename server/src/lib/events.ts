@@ -33,6 +33,7 @@ export type EventType =
   | "code.changed";
 
 type Actor = { userId?: string | null; agentId?: string | null };
+type EventTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // Re-exported so routes keep importing them from here; they live in
 // anonymize.ts with the rest of the deleted-account rules.
@@ -76,8 +77,20 @@ export async function appendEvent(
   payload: Record<string, unknown> = {},
   actor: Actor = {}
 ): Promise<ShapedEvent> {
+  return (await appendEventIf(workspaceId, type, payload, actor, async () => true))!;
+}
+
+/** Commits the caller's claim and the event together, or publishes neither. */
+export async function appendEventIf(
+  workspaceId: string,
+  type: EventType,
+  payload: Record<string, unknown>,
+  actor: Actor,
+  commit: (tx: EventTransaction) => Promise<boolean>,
+): Promise<ShapedEvent | null> {
   const row = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+    if (!(await commit(tx))) return null;
     const [last] = await tx
       .select({ maxSeq: max(events.seq) })
       .from(events)
@@ -97,6 +110,7 @@ export async function appendEvent(
     return record;
   });
 
+  if (!row) return null;
   const shaped = await shapeOne(row);
   publish({ type: "event", workspaceId, event: shaped });
   return shaped;

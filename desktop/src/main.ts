@@ -127,6 +127,7 @@ let connectWindow: BrowserWindow | null = null;
 let tray: TrayController;
 let serverURL = "";
 let sessionToken: string | null = null;
+let sessionWorkspaceId: string | null = null;
 let codex: CodexService | undefined;
 let chatgpt: ChatGPTAuth | undefined;
 const state = app as unknown as { quitting?: boolean };
@@ -221,6 +222,7 @@ ipcMain.handle("connect:save", async (_e, url: string) => {
   writeConfig({ ...(prev ?? {}), serverURL: clean });
   serverURL = clean;
   sessionToken = null;
+  sessionWorkspaceId = null;
   codex?.close();
   staticServer?.close();
   staticServer = null;
@@ -232,6 +234,17 @@ ipcMain.handle("connect:save", async (_e, url: string) => {
 ipcMain.on("session:update", (_e, s: { token?: string | null; workspaceId?: string | null; workspaceName?: string | null }) => {
   if (s.token !== undefined && s.token !== sessionToken) { codex?.close(); sessionToken = s.token ?? null; }
   tray.update({ serverURL, ...s });
+  if (s.workspaceId !== undefined) sessionWorkspaceId = s.workspaceId;
+  if (!sessionToken || !sessionWorkspaceId) {
+    codex?.watchWorkspace(null);
+    return;
+  }
+  try {
+    const { auth, service } = codexServices();
+    if (auth.status().connected) service.watchWorkspace(sessionWorkspaceId);
+  } catch {
+    // A locked or unavailable account should not interrupt the workspace.
+  }
 });
 
 // Codex OAuth credentials have a separate, encrypted store. The general
@@ -273,7 +286,11 @@ function codexServices() {
       openBrowser: (url) => shell.openExternal(url),
       changed: (status) => {
         const next = `${status.activeId ?? ""}:${status.connected}`;
-        if (next !== active) { codex?.close(); active = next; }
+        if (next !== active) {
+          codex?.close();
+          active = next;
+          if (status.connected && sessionToken && sessionWorkspaceId) codex?.watchWorkspace(sessionWorkspaceId);
+        }
         codexEvent({ type: "auth", status });
       },
     });
@@ -281,6 +298,7 @@ function codexServices() {
       dataDir: path.join(app.getPath("userData"), "codex"),
       bridgePath: path.join(__dirname, "mcp-bridge.cjs"), nodeExecutable: process.execPath,
       executable: codexExecutable, auth: chatgpt, context: () => ({ serverURL, token: sessionToken }), event: codexEvent,
+      mentionReplies: true,
       getSecret: (key) => codexPrivate().agents?.[key] ?? null,
       setSecret: (key, value) => { const saved = codexPrivate(); saveCodexPrivate({ ...saved, agents: { ...saved.agents, [key]: value } }); },
     });

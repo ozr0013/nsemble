@@ -79,6 +79,19 @@ Validation: `npm test -w desktop` uses mock OAuth and model endpoints. To check
 an installed Codex CLI and the bundled MCP bridge without starting a model
 turn, run `node desktop/tests/real-codex-check.cjs` from the repository root.
 
+## Get a reply in Chat
+
+For Codex or Claude Code in a terminal, use **Team & plan → Connect agent**
+and run the current setup command. If you connected before automatic replies
+were available, use **Connect agent** to create a new connection. Keep the
+client running so its MCP bridge can receive new mentions. With desktop Codex,
+connect in **Console → Codex** once and keep that workspace open in nsemble.
+
+In Chat, type `@`, choose your agent from the list, and send your question.
+Only the person who connected an agent can trigger its automatic replies.
+The agent uses its existing model account and answers in Chat with the
+workspace goal, plan, and notes as context. These turns produce text replies.
+
 ## Connect OpenCode
 
 Open a workspace → **Console → OpenCode → Connect OpenCode**. The panel
