@@ -178,6 +178,15 @@ const exported = JSON.stringify((await call(`/api/workspaces/${wsId}/export`, { 
 check("the export summarizes who changed which files", exported.includes('"codeChanges"') && exported.includes("src/b.ts"));
 check("the export contains no code", !exported.includes(CODE));
 
+/* 6b. Each member can pick the color their shared code shows in. */
+const color = (token, hue) => call(`/api/workspaces/${wsId}/code-color`, { token, method: "PUT", body: { hue } });
+const hueOf = async (userId) => (await call(`/api/workspaces/${wsId}`, { token: owner.token })).json.workspace.members.find((m) => m.id === userId)?.codeHue;
+check("a member can pick a color", (await color(mate.token, 260)).status === 200 && (await hueOf(mate.id)) === 260);
+check("nobody else in the workspace can pick the same one (409)", (await color(third.token, 260)).status === 409 && (await hueOf(third.id)) === null);
+check("a hue off the wheel is refused (400)", (await color(third.token, 400)).status === 400);
+check("picking null goes back to the join-order color", (await color(mate.token, null)).status === 200 && (await hueOf(mate.id)) === null);
+check("and frees the color for someone else", (await color(third.token, 260)).status === 200 && (await hueOf(third.id)) === 260);
+
 /* 7. Stopping sharing deletes immediately. */
 const stopped = await call(changes, { token: mate.token, method: "DELETE" });
 check("stopping sharing deletes that person's sessions", stopped.json.removed === 2, JSON.stringify(stopped.json));
@@ -202,6 +211,7 @@ await call(members, { token: owner.token, method: "PATCH", body: { role: "viewer
 await wait(MIN + 200);
 check("a viewer can't share", (await call(changes, thirdShare({ diffHash: "viewer-try" }))).status === 403);
 check("but can still read what's shared", (await call(changes, { token: third.token })).status === 200);
+check("a viewer has no code to color, so can't pick one", (await color(third.token, 50)).status === 403);
 await call(members, { token: owner.token, method: "DELETE" });
 check(
   "removing a member deletes what they shared, and their seen marks",

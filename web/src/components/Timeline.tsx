@@ -5,6 +5,7 @@ import type { Tint } from "../lib/colors";
 import Panel, { clock } from "./Panel";
 import { Dot, NewBadge } from "./CodeMarks";
 import ChatRun from "./ChatRun";
+import { useMessageBox } from "./Splitter";
 
 /** What Activity needs to make "changed code" entries live and clickable. */
 export type CodeLinks = {
@@ -128,7 +129,8 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
   onStopAgent?: (agentId: string) => Promise<void>;
 }) {
   const list = useRef<HTMLUListElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const box = useMessageBox("wam.layout.chat-box-height");
+  const input = box.ref;
   const mentionList = useRef<HTMLUListElement>(null);
   const mentionListId = useId();
   const runListId = useId();
@@ -317,7 +319,8 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
           </li>
         ))}
       </ul>
-      {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
+      {view === "chat" && !readOnly && box.divider}
+      {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 bg-app-surface/60 p-3">
         <label htmlFor="workspace-message" className="block text-[11px] font-medium text-app-muted">Message the workspace</label>
         <div className="flex items-end gap-2">
           <div className="relative min-w-0 flex-1">
@@ -353,7 +356,8 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
             <textarea
               id="workspace-message"
               ref={input}
-              className="field block min-h-[2.75rem] max-h-28"
+              style={box.style}
+              className={`field block ${box.sized ? "" : "min-h-[2.75rem] max-h-28"}`}
               rows={1}
               placeholder="Write a message…"
               aria-autocomplete="list"

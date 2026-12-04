@@ -13,6 +13,8 @@ export type BusMessage =
   | { type: "event"; workspaceId: string; event: unknown }
   | { type: "proposals"; workspaceId: string }
   | { type: "agents"; workspaceId: string }
+  /** A member's details changed (the color they picked for shared code): refetch the workspace. */
+  | { type: "members"; workspaceId: string }
   | { type: "presence"; workspaceId: string; participants: unknown[] }
   /** Shared code changed (a session updated, started, or was removed): refetch the list. */
   | { type: "changes"; workspaceId: string }

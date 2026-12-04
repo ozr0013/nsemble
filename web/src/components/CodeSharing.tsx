@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { API_BASE, api, type ChangeSummary } from "../lib/api";
-import type { Tint } from "../lib/colors";
+import { useEffect, useId, useState } from "react";
+import { API_BASE, api, type ChangeSummary, type Member } from "../lib/api";
+import { HUE_NAMES, PICKABLE_HUES, tint as tintOfHue, type Tint } from "../lib/colors";
 import Panel from "./Panel";
 import { Dot, NewBadge } from "./CodeMarks";
 import { changeSummary } from "./Timeline";
@@ -22,6 +22,9 @@ export default function CodeSharing({
   tintOf,
   onOpen,
   onLinked,
+  members,
+  meId,
+  hues,
 }: {
   workspaceId: string;
   repoUrl: string;
@@ -34,7 +37,12 @@ export default function CodeSharing({
   changes: ChangeSummary[];
   tintOf: (c: ChangeSummary) => Tint;
   onOpen: (snapshotId: string) => void;
+  /** After the repo or a color changes: reload the workspace. */
   onLinked: () => void;
+  members: Member[];
+  meId: string;
+  /** Each member's color (lib/colors.ts huesFor). */
+  hues: Map<string, number>;
 }) {
   const [url, setUrl] = useState(repoUrl);
   const [branch, setBranch] = useState(baseBranch);
@@ -91,6 +99,8 @@ export default function CodeSharing({
         </p>
       )}
 
+      {canShare && <ColorPicker workspaceId={workspaceId} members={members} meId={meId} hues={hues} onChanged={onLinked} />}
+
       {changes.length > 0 && (
         <div>
           <p className="mb-1 text-[11.5px] text-app-muted">Shared now</p>
@@ -132,6 +142,95 @@ export default function CodeSharing({
         </details>
       )}
     </Panel>
+  );
+}
+
+/**
+ * Your color for shared code here, which your agents wear a lighter shade of.
+ * Native radios underneath, so it works from the keyboard like any choice. A
+ * color someone else already shows is taken, so two people never look alike.
+ */
+function ColorPicker({ workspaceId, members, meId, hues, onChanged }: {
+  workspaceId: string;
+  members: Member[];
+  meId: string;
+  hues: Map<string, number>;
+  onChanged: () => void;
+}) {
+  const name = useId();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const mine = hues.get(meId);
+  const picked = members.find((m) => m.id === meId)?.codeHue ?? null;
+  const holder = new Map<number, string>();
+  for (const m of members) {
+    const hue = hues.get(m.id);
+    if (m.id !== meId && hue !== undefined) holder.set(hue, m.name);
+  }
+
+  async function choose(hue: number | null) {
+    setSaving(true);
+    setError("");
+    try {
+      await api.setCodeColor(workspaceId, hue);
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <fieldset className="space-y-2" disabled={saving}>
+      <legend className="mb-2 flex w-full items-center gap-2 text-[11.5px] text-app-muted">
+        Your color
+        {mine !== undefined && (
+          <span className="flex items-center gap-1.5 text-app-faint">
+            · <Dot tint={tintOfHue(mine, false)} agent={false} /> you <Dot tint={tintOfHue(mine, true)} agent /> your agents
+          </span>
+        )}
+      </legend>
+      <div className="flex flex-wrap gap-1.5">
+        {PICKABLE_HUES.map((hue) => {
+          const takenBy = holder.get(hue);
+          const label = takenBy ? `${HUE_NAMES[hue]}, ${takenBy}'s color` : HUE_NAMES[hue];
+          return (
+            // relative: the sr-only radio is absolutely positioned, and without
+            // this it sits outside the scrolling tab, so focusing it on click
+            // scrolls the whole panel (overflow: hidden) to reach it.
+            <label key={hue} title={label} className={`relative ${takenBy ? "cursor-not-allowed" : "cursor-pointer"}`}>
+              <input
+                type="radio"
+                name={name}
+                className="peer sr-only"
+                aria-label={label}
+                checked={mine === hue}
+                disabled={Boolean(takenBy)}
+                onChange={() => void choose(hue)}
+              />
+              <span
+                aria-hidden="true"
+                className="grid h-6 w-6 place-items-center rounded-full ring-offset-2 ring-offset-app-bg transition peer-checked:ring-2 peer-checked:ring-white/80 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-app-text/60 peer-disabled:opacity-25"
+                style={{ background: tintOfHue(hue, false).ink }}
+              >
+                {takenBy && <span className="text-[10px] font-semibold text-app-bg">{takenBy.slice(0, 1).toUpperCase()}</span>}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <p className="text-[11px] leading-relaxed text-app-faint">
+        Your shared code shows in this color for everyone here, and your agents' in a lighter shade.
+        {picked !== null && (
+          <>
+            {" "}
+            <button type="button" className="btn-link" onClick={() => void choose(null)}>Use the default</button>
+          </>
+        )}
+      </p>
+      {error && <p role="alert" className="text-[12px] text-red-400">{error}</p>}
+    </fieldset>
   );
 }
 

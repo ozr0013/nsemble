@@ -183,11 +183,12 @@ workspacesRouter.get("/:workspaceId", requireMember, async (req, res) => {
       name: users.name,
       email: users.email,
       role: memberships.role,
+      codeHue: memberships.codeHue,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(eq(memberships.workspaceId, workspaceId))
-    // Join order, ties broken by id: the web app colors each person by their place in it.
+    // Join order, ties broken by id: the web app colors each person who hasn't picked a color by their place in it.
     .orderBy(asc(memberships.createdAt), asc(users.id));
 
   const agentRows = await db
@@ -392,6 +393,7 @@ workspacesRouter.get("/:workspaceId/export", requireMember, async (req, res) => 
         name: users.name,
         email: users.email,
         role: memberships.role,
+        codeHue: memberships.codeHue,
         joinedAt: memberships.createdAt,
       })
       .from(memberships)
@@ -543,6 +545,38 @@ workspacesRouter.delete("/:workspaceId/invites/:inviteId", requireOwner, guarded
 }));
 
 /* --------------------------------- members -------------------------------- */
+
+/**
+ * The color you pick for your shared code in this workspace (your agents get a
+ * lighter shade of it), or null to go back to the one your join order gives.
+ * Viewers can't share code, so they have no color to pick. It's a display
+ * preference, not an action on the workspace, so it isn't logged.
+ */
+workspacesRouter.put("/:workspaceId/code-color", requireEditor, guarded(async (req, res) => {
+  const parsed = z.object({ hue: z.number().int().min(0).max(359).nullable() }).safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: "hue must be a whole number from 0 to 359, or null" });
+
+  const { workspaceId } = req.params;
+  const { hue } = parsed.data;
+  try {
+    await db
+      .update(memberships)
+      .set({ codeHue: hue })
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, req.user!.id)));
+  } catch (err) {
+    // memberships_workspace_hue: someone else here picked it first.
+    if (isUniqueViolation(err)) return void res.status(409).json({ error: "someone in this workspace already uses that color" });
+    throw err;
+  }
+  publish({ type: "members", workspaceId });
+  res.json({ ok: true });
+}));
+
+/** Postgres's unique_violation, whether or not the query builder wrapped the driver's error. */
+function isUniqueViolation(err: unknown): boolean {
+  const code = (e: unknown) => (e && typeof e === "object" && "code" in e ? (e as { code: unknown }).code : undefined);
+  return code(err) === "23505" || code((err as { cause?: unknown })?.cause) === "23505";
+}
 
 /** A member of this workspace, with what managing them needs. */
 async function manageableMember(workspaceId: string, userId: string) {

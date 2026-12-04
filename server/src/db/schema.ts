@@ -36,6 +36,11 @@ export const memberships = pgTable(
     userId: text("user_id").notNull(),
     workspaceId: text("workspace_id").notNull(),
     role: text("role").notNull().default("member"), // owner | member | viewer
+    /**
+     * The hue (0-359) this person picked for their shared code here, and their
+     * agents' lighter shade of it. Null keeps the one their join order gives.
+     */
+    codeHue: integer("code_hue"),
     createdAt: text("created_at").notNull(),
   },
   (t) => ({ uniq: uniqueIndex("memberships_user_workspace").on(t.userId, t.workspaceId) })
@@ -415,6 +420,9 @@ CREATE TABLE IF NOT EXISTS activity (
 CREATE INDEX IF NOT EXISTS activity_created ON activity(created_at);
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS repo_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS base_branch TEXT NOT NULL DEFAULT 'main';
+ALTER TABLE memberships ADD COLUMN IF NOT EXISTS code_hue INTEGER;
+-- Two people with one color would make their shared code indistinguishable.
+CREATE UNIQUE INDEX IF NOT EXISTS memberships_workspace_hue ON memberships(workspace_id, code_hue) WHERE code_hue IS NOT NULL;
 CREATE TABLE IF NOT EXISTS code_snapshots (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
