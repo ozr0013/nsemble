@@ -73,7 +73,7 @@ export default function AgentSetup({ id, open, workspaceId, agents, onChanged, o
 
   return (
     <div id={id} hidden={!open}>
-      <section aria-label="Connect agent" className="mb-3 space-y-3 rounded-xl border border-white/15 bg-white/[.045] p-3">
+      <section aria-label="Add agent" className="mb-3 space-y-3 rounded-xl border border-white/15 bg-white/[.045] p-3">
         {!issued && <div>
           <p id={`${id}-client`} className="mb-2 text-[12px] text-app-muted">Choose your agent</p>
           <div role="group" aria-labelledby={`${id}-client`} className="flex flex-wrap gap-2">

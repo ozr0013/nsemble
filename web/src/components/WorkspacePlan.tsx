@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type AgentInfo } from "../lib/api";
+import { reveal } from "../lib/reveal";
 import Panel from "./Panel";
 
 /**
@@ -11,15 +12,37 @@ export default function WorkspacePlan({
   plan,
   agents,
   onPlanSaved,
+  editRequest,
 }: {
   workspaceId: string;
   plan: string;
   agents: AgentInfo[];
   onPlanSaved: () => void;
+  /** Changes each time Get started asks to set the plan: opens the editor and goes to it. */
+  editRequest?: number;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(plan);
   const [saving, setSaving] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const pendingReveal = useRef(false);
+
+  // Only on a new request: reads the plan, and whether it's already being edited, as they are then.
+  useEffect(() => {
+    if (!editRequest) return;
+    pendingReveal.current = true;
+    if (!editing) {
+      setDraft(plan);
+      setEditing(true);
+    }
+  }, [editRequest]);
+
+  // Runs in the same commit when the editor was already open, otherwise once it opens.
+  useEffect(() => {
+    if (!editing || !pendingReveal.current) return;
+    pendingReveal.current = false;
+    reveal(box.current);
+  }, [editing, editRequest]);
 
   async function savePlan() {
     setSaving(true);
@@ -42,6 +65,7 @@ export default function WorkspacePlan({
       {editing ? (
         <>
           <textarea
+            ref={box}
             autoFocus
             className="field min-h-[7rem]"
             placeholder="Break the goal into steps the team and its agents should hit…"

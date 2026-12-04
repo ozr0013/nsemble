@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AgentInfo, type Invite, type Member } from "../lib/api";
 import { desktop } from "../lib/desktop";
+import { firstFocusable, reveal } from "../lib/reveal";
 import Panel from "./Panel";
 
 const EXPIRIES: [number, string][] = [[24, "1 day"], [24 * 7, "7 days"], [24 * 30, "30 days"]];
@@ -14,6 +15,7 @@ export default function Members({
   meId,
   isOwner,
   onChanged,
+  inviteRequest,
 }: {
   workspaceId: string;
   members: Member[];
@@ -22,7 +24,25 @@ export default function Members({
   meId: string;
   isOwner: boolean;
   onChanged: () => void;
+  /** Changes each time someone asks to invite from elsewhere (the header, Get started): goes to the invite form. */
+  inviteRequest?: number;
 }) {
+  const inviteArea = useRef<HTMLDivElement>(null);
+  // Only the owner can invite; anyone else who asks is told who can.
+  const [askedToInvite, setAskedToInvite] = useState(false);
+  const pendingReveal = useRef(false);
+  useEffect(() => {
+    if (!inviteRequest) return;
+    pendingReveal.current = true;
+    if (!isOwner) setAskedToInvite(true);
+  }, [inviteRequest, isOwner]);
+  // Runs in the same commit when the invite area is already there, otherwise once the note appears.
+  useEffect(() => {
+    if (!pendingReveal.current || !inviteArea.current) return;
+    pendingReveal.current = false;
+    reveal(inviteArea.current, isOwner ? firstFocusable(inviteArea.current) : inviteArea.current);
+  }, [inviteRequest, askedToInvite, isOwner]);
+  const ownerName = members.find((m) => m.role === "owner")?.name ?? "the owner";
   const [invites, setInvites] = useState<Invite[]>([]);
   const [role, setRole] = useState("member");
   const [hours, setHours] = useState(24 * 7);
@@ -102,8 +122,14 @@ export default function Members({
         })}
       </ul>
 
+      {!isOwner && askedToInvite && (
+        <div ref={inviteArea} tabIndex={-1} className="mt-3 border-t border-white/[.06] pt-3 text-[12px] leading-relaxed text-app-muted outline-none">
+          Only {ownerName}, who owns this workspace, can create invite links. Ask them to invite your teammate.
+        </div>
+      )}
+
       {isOwner && (
-        <div className="mt-3 space-y-2 border-t border-white/[.06] pt-3">
+        <div ref={inviteArea} className="mt-3 space-y-2 border-t border-white/[.06] pt-3">
           <div className="label">Invite someone</div>
           <div className="flex items-center gap-2">
             <select aria-label="Role for the invited person" className="field py-1 text-[12px]" value={role} onChange={(e) => setRole(e.target.value)}>

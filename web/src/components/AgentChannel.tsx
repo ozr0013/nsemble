@@ -56,7 +56,7 @@ export default function AgentChannel({ workspaceId, agents, events }: { workspac
   }
 
   if (agents.length === 0) {
-    return <p className="p-4 text-[12.5px] text-app-muted">Attach an agent to start leaving it notes. It sees them next time it polls.</p>;
+    return <p className="p-4 text-[12.5px] text-app-muted">Add an agent to start leaving it notes. It sees them next time it polls.</p>;
   }
 
   return (

@@ -29,7 +29,7 @@ import MasterAgent from "../components/MasterAgent";
 import WorkspacePlan from "../components/WorkspacePlan";
 import AgentChannel from "../components/AgentChannel";
 import Members from "../components/Members";
-import Onboarding from "../components/Onboarding";
+import Onboarding, { type OnboardingStep } from "../components/Onboarding";
 import { ReplayControls, ReplayDocument, useReplay } from "../components/Replay";
 import { isUIPreview } from "../lib/preview-mode";
 import { WorkspaceLocation, workspaceSection, workspaceSections, type WorkspaceSection } from "../lib/workspace-navigation";
@@ -86,6 +86,17 @@ export default function Workspace({ me }: { me: User }) {
     });
   const setWorkspaceLocation = useContext(WorkspaceLocation);
   const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop || isUIPreview ? "console" : "notes");
+  // A request to go straight to a form in Team & plan (add an agent, invite, the plan). `at` makes each click a new request.
+  const [teamFocus, setTeamFocus] = useState<{ step: OnboardingStep; at: number } | null>(null);
+  const openTeam = (step: OnboardingStep) => {
+    setTab("team");
+    setTeamFocus({ step, at: Date.now() });
+  };
+  const requested = (step: OnboardingStep) => (teamFocus?.step === step ? teamFocus.at : undefined);
+  // A request is for this visit to the tab: coming back later shouldn't open the form again.
+  useEffect(() => {
+    if (tab !== "team") setTeamFocus(null);
+  }, [tab]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -337,9 +348,15 @@ export default function Workspace({ me }: { me: User }) {
           </span>
         </button>
         {readOnly && <span className="pill shrink-0">View only</span>}
+        {/* The two ways a workspace grows, side by side: people (only the owner invites) and agents (anyone who can edit adds their own). */}
         {isOwner && (
-          <button className="btn-quiet no-drag py-1" onClick={() => setTab("team")} title="Create an invite link for a teammate">
+          <button className="btn-quiet no-drag py-1" onClick={() => openTeam("invite")} title="Create an invite link for a teammate">
             Invite people
+          </button>
+        )}
+        {!readOnly && (
+          <button className="btn-quiet no-drag py-1" onClick={() => openTeam("agent")} title="Connect Claude Code, Codex, OpenCode or another assistant to this workspace">
+            <span aria-hidden="true">+</span> Add agent
           </button>
         )}
       </div>
@@ -386,7 +403,7 @@ export default function Workspace({ me }: { me: User }) {
           {/* Each card above the tabs can be dragged taller or shorter; -my-4 cancels the column's gap either side of a divider, so it sits in one gap. */}
           {showOnboarding && (
             <SizedPane storageKey="wam.layout.get-started-height" label="Resize the getting-started card" bounds={cardBounds(CARD_MIN)} splitterClassName="-my-4">
-              <Onboarding hasPlan={hasPlan} hasAgent={hasAgent} hasTeammate={hasTeammate} onOpenTeam={() => setTab("team")} />
+              <Onboarding hasPlan={hasPlan} hasAgent={hasAgent} hasTeammate={hasTeammate} onStep={openTeam} />
             </SizedPane>
           )}
           {pending > 0 && (
@@ -414,16 +431,16 @@ export default function Workspace({ me }: { me: User }) {
                 <div ref={setTeamEl} className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
                   {/* Each section can be dragged taller or shorter by the rule under it; the tab scrolls. */}
                   <SizedPane storageKey="wam.layout.agents-height" label="Resize the agents list" bounds={sectionBounds} thin>
-                    <Agents key={id} workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
+                    <Agents key={id} workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} openRequest={requested("agent")} />
                   </SizedPane>
                   {!readOnly && (
                     <SizedPane storageKey="wam.layout.plan-height" label="Resize the plan" bounds={sectionBounds} thin>
-                      <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />
+                      <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} editRequest={requested("plan")} />
                     </SizedPane>
                   )}
                   <MasterAgent workspaceId={id} readOnly={readOnly} refreshKey={detail.agents} />
                   <SizedPane storageKey="wam.layout.people-height" label="Resize the people list" bounds={sectionBounds} thin>
-                    <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
+                    <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} inviteRequest={requested("invite")} />
                   </SizedPane>
                   <SizedPane storageKey="wam.layout.code-height" label="Resize the code section" bounds={sectionBounds} thin>
                     <CodeSharing

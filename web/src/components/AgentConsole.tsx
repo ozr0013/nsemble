@@ -174,7 +174,7 @@ function ModelConsole({
             <button className="btn-quiet py-1" onClick={loadModels}>Load models</button>
           </div>
           <p className="text-[11px] leading-snug text-app-faint">
-            To connect an agent you run separately, use Team &amp; plan → Connect agent.
+            To connect an agent you run separately, use Add agent at the top of the workspace.
           </p>
           <div className="flex items-center justify-between gap-2 text-[12px]">
             {attached ? (

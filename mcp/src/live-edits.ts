@@ -232,7 +232,7 @@ if (client !== "codex" && client !== "claude") {
   try {
     if (positionals[0] === "connect") {
       const connection = connectionSchema.safeParse(values);
-      if (!connection.success) throw new Error("Use the full setup command from Team & plan → Connect agent.");
+      if (!connection.success) throw new Error("Use the full setup command from Add agent in the workspace.");
       const root = await setup(cwd, client);
       const bridge = fileURLToPath(new URL(script.endsWith(".ts") ? "./index.ts" : "./index.js", import.meta.url));
       await registerConnection(root, client, connection.data, nodeCommand(bridge));
@@ -252,5 +252,5 @@ if (client !== "codex" && client !== "claude") {
   // approvals and editing intact.
   await hook(cwd, client).catch(() => console.error("nsemble live-edit status is unavailable."));
 } else {
-  console.log("Use the connect command from Team & plan → Connect agent, or run wam-live-edits setup [--client codex|claude] [--cwd <agent worktree>].");
+  console.log("Use the connect command from Add agent in the workspace, or run wam-live-edits setup [--client codex|claude] [--cwd <agent worktree>].");
 }
