@@ -53,6 +53,7 @@ export default function ChatRun({ id, run, control, onStop }: {
     working: waitingForApproval ? "Waiting for approval" : "Working",
     finished: "Finished",
     interrupted: "Stopped",
+    failed: "Run failed",
     stale: "Awaiting update",
     superseded: "Turn replaced",
   }[run.status];
@@ -65,7 +66,7 @@ export default function ChatRun({ id, run, control, onStop }: {
       <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium text-app-text [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className={spinning
           ? "h-3.5 w-3.5 shrink-0 rounded-full border-2 border-app-accent/35 border-t-app-accent motion-safe:animate-spin"
-          : run.status === "finished" ? "text-emerald-300" : "text-app-muted"}>
+          : run.status === "finished" ? "text-emerald-300" : run.status === "failed" ? "text-red-300" : "text-app-muted"}>
           {spinning ? "" : run.status === "finished" ? "✓" : "●"}
         </span>
         <span><span role="status">{status}</span> <span className="font-normal tabular-nums text-app-muted">· {elapsed(run.startedAt, run.endedAt ?? now)}</span></span>

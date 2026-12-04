@@ -173,17 +173,20 @@ The workspace acts as the MCP server and each assistant is a client.
 
 > `WAM` is the internal codename for the codebase, so tool names and environment variables keep the `wam_` prefix.
 
-### Show Codex progress in Chat
+### Show Codex or Claude Code progress in Chat
 
 Set up live-edit hooks in the checkout where the agent works:
 
 ```sh
-npm run live-edits -w mcp -- setup --cwd /path/to/agent-checkout
+npm run live-edits -w mcp -- setup --client codex --cwd /path/to/agent-checkout
+npm run live-edits -w mcp -- setup --client claude --cwd /path/to/agent-checkout
 ```
 
-Run this command from the nsemble repository. Run it again if the checkout already uses the earlier live-edit hooks. Start Codex in the agent checkout with its existing `WAM_URL` and `WAM_AGENT_TOKEN` in the Codex process environment. Review the project hooks in Codex with `/hooks`. The setup updates that checkout's `.codex/hooks.json` and preserves other commands. Keep the generated hook config local since it contains machine-specific paths.
+Choose the command for your client and run it from the nsemble repository. If you already installed live-edit hooks, run setup again to update them. It adds the hooks to `.codex/hooks.json` or `.claude/settings.local.json`, preserving existing settings. Keep the generated config local since it contains machine-specific paths.
 
-Chat shows a turn as soon as you submit the task in Codex, including turns with no file edits. The Chat header jumps to its progress card, which shows elapsed time, reported `apply_patch` steps, and a short outcome. A card appears under the agent's first reply during the turn, or as its own row until the agent replies. If terminal updates go quiet, the card stays visible as **Awaiting update**. A chat mention waits for a reply.
+Start the client from the agent checkout with the workspace's `WAM_URL` and `WAM_AGENT_TOKEN` in its process environment. **Team & plan → Connect agent** provides the install and launch commands under **Enable live progress in Chat**. Review the hooks with `/hooks` in the client.
+
+Chat shows a turn as soon as you submit the task in the client, including turns with no file edits. The Chat header jumps to its progress card, which shows elapsed time, reported edits, approval waits, and the outcome. Codex reports `apply_patch`; Claude Code reports its built-in file-editing tools. The card appears under the agent's first reply during the turn, or as its own row until the agent replies. If terminal updates go quiet, the card stays visible as **Awaiting update**. A chat mention waits for a reply.
 
 **Stop agent** sends the workspace's existing stop directive, which the agent sees on its next workspace call. Activity continues to show current edits and approval waits. Shell-driven edits appear through shared Git diffs. Hooks send status and filtered repository-relative paths. Run feedback is held in memory, and finished summaries expire after 15 minutes.
 

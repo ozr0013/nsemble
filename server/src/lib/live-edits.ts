@@ -9,20 +9,20 @@ const file = z.string().min(1).max(500).refine((value) =>
   findSecrets(value).length === 0,
 );
 
-const operation = { session: key, turn: key.optional(), id: key };
+const turnScope = { session: key, turn: key.optional(), currentTurn: z.literal(true).optional() };
+const operation = { ...turnScope, id: key };
 const paths = z.array(file).min(1).max(16);
 
 export const liveEditSchema = z.discriminatedUnion("phase", [
   z.object({ phase: z.literal("started"), session: key, turn: key }),
-  z.object({ phase: z.literal("heartbeat"), session: key, turn: key }),
+  z.object({ phase: z.literal("heartbeat"), ...turnScope }),
   z.object({ phase: z.literal("editing"), ...operation, paths }),
   z.object({ phase: z.literal("approval"), ...operation, paths }),
   z.object({ phase: z.literal("finished"), ...operation, applied: z.boolean().optional(), paths: paths.optional() }),
   z.object({
     phase: z.literal("clear"),
-    session: key,
-    turn: key.optional(),
-    outcome: z.enum(["finished", "interrupted"]).optional(),
+    ...turnScope,
+    outcome: z.enum(["finished", "interrupted", "failed"]).optional(),
   }),
 ]);
 
@@ -40,7 +40,7 @@ export type LiveRun = {
   agent: LiveEdit["agent"];
   startedAt: number;
   endedAt?: number;
-  status: "working" | "finished" | "interrupted" | "stale" | "superseded";
+  status: "working" | "finished" | "interrupted" | "failed" | "stale" | "superseded";
   steps: Step[];
 };
 
@@ -143,7 +143,16 @@ function updateRun(workspaceId: string, agent: LiveEdit["agent"], update: Update
   return showUpdate;
 }
 
-export function updateLiveEdit(workspaceId: string, agent: LiveEdit["agent"], update: Update) {
+export function updateLiveEdit(workspaceId: string, agent: LiveEdit["agent"], report: Update) {
+  // Older Claude Code hooks only report the session ID. Resolve those reports
+  // against the open turn for this authenticated agent, if one exists.
+  const inferTurn = report.phase !== "started" && report.currentTurn && !report.turn;
+  const turn = inferTurn
+    ? [...(runsByWorkspace.get(workspaceId)?.values() ?? [])].reverse().find((entry) =>
+      entry.session === report.session && entry.run.agent.id === agent.id && unresolved(entry.run))?.turn
+    : undefined;
+  if (inferTurn && !turn) return;
+  const update = turn ? { ...report, turn } : report;
   const entries = workspaces.get(workspaceId) ?? new Map<string, Entry>();
   function remove(id: string) {
     const entry = entries.get(id);

@@ -123,7 +123,7 @@ export type LiveRun = {
   agent: LiveEdit["agent"];
   startedAt: number;
   endedAt?: number;
-  status: "working" | "finished" | "interrupted" | "stale" | "superseded";
+  status: "working" | "finished" | "interrupted" | "failed" | "stale" | "superseded";
   steps: { id: string; phase: LiveEdit["phase"] | "applied" | "unconfirmed"; paths: string[] }[];
 };
 
