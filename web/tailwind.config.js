@@ -3,6 +3,16 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // Tailwind's own sizes, unless the app sets the variables: index.css makes
+      // them a little larger where corners are drawn as squircles, which read
+      // smaller than circular corners of the same radius.
+      borderRadius: {
+        sm: "var(--radius-sm, 0.125rem)",
+        DEFAULT: "var(--radius, 0.25rem)",
+        md: "var(--radius-md, 0.375rem)",
+        lg: "var(--radius-lg, 0.5rem)",
+        xl: "var(--radius-xl, 0.75rem)",
+      },
       fontFamily: {
         sans: ["'IBM Plex Sans'", "ui-sans-serif", "system-ui", "sans-serif"],
         mono: ["'IBM Plex Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],

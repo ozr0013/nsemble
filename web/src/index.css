@@ -185,6 +185,24 @@ body {
   .app .animate-ping { animation: none; }
 }
 
+/* Apple's continuous corners: a squircle, whose curve eases into the straight
+   edge instead of meeting it at an angle, so corners look smooth rather than
+   stamped on. Where a browser can't draw one (Safari and Firefox for now, and
+   the desktop app until its Electron is on Chromium 139+), corners stay
+   circular at Tailwind's sizes. Circles stay circles. */
+@supports (corner-shape: squircle) {
+  .app {
+    --radius-sm: 3px;
+    --radius: 6px;
+    --radius-md: 9px;
+    --radius-lg: 12px;
+    --radius-xl: 18px;
+  }
+  .app :is([class*="rounded"], .panel, .field, .btn-go, .btn-quiet, .btn-danger, .pill, .pill-amber, .pill-live, .mono-block, .workspace-document :is(pre, code)):not(.rounded-full) {
+    corner-shape: squircle;
+  }
+}
+
 /* A flat surface with a hairline border and small corners, like an editor's
    panes: it reads as structure, not decoration, and packs tightly. */
 .panel {

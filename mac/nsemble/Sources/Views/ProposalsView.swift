@@ -17,7 +17,7 @@ struct ProposalsView: View {
                         }
                     }
                     .padding(10)
-                    .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                    .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
                 if store.pending.isEmpty {
@@ -96,7 +96,7 @@ struct ProposalCard: View {
                     .textSelection(.enabled)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .onTapGesture { expanded.toggle() }
                 HStack {
                     Text("→ \(proposal.action.docKey ?? "notes")").font(.caption).foregroundStyle(.tertiary)

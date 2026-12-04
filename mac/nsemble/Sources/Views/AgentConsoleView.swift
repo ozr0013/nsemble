@@ -125,7 +125,7 @@ struct AgentConsoleView: View {
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 48, maxHeight: 140)
                 .padding(6)
-                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             VStack(spacing: 6) {
                 if runner.running {
                     Button("Stop") { runner.cancel() }
@@ -217,7 +217,7 @@ struct ConsoleItemView: View {
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         case .assistant:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
@@ -246,7 +246,7 @@ struct ConsoleItemView: View {
                     .textSelection(.enabled)
                     .padding(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             } label: {
                 Text("← \(item.title) · \(item.body.count) chars").font(.caption).foregroundStyle(.tertiary)
             }

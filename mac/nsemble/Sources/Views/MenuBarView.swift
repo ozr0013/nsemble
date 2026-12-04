@@ -38,7 +38,7 @@ struct MenuBarView: View {
                         }
                     }
                     .padding(8)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 if store.pending.count > 5 {
                     Text("+\(store.pending.count - 5) more in the app").font(.caption).foregroundStyle(.tertiary)
