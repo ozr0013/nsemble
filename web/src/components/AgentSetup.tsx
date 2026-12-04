@@ -23,6 +23,10 @@ function terminalCommand(client: "codex" | "claude", serverName: string, token: 
     : `claude mcp add --env ${vars} ${endpoint} --transport stdio --scope user ${serverName} ${launch}`;
 }
 
+function launchWithProgress(client: "codex" | "claude", token: string, serverURL: string) {
+  return `WAM_URL='${serverURL.replaceAll("'", "%27")}' WAM_AGENT_TOKEN='${token}' ${client}`;
+}
+
 export default function AgentSetup({ id, open, workspaceId, agents, onChanged, onClose }: {
   id: string;
   open: boolean;
@@ -127,6 +131,26 @@ export default function AgentSetup({ id, open, workspaceId, agents, onChanged, o
                   copyLabel="Copy command"
                   terminal
                 />
+                <details className="rounded-lg border border-white/10 px-3 py-2">
+                  <summary className="cursor-pointer text-app-text">Enable live progress in Chat</summary>
+                  <div className="mt-2 space-y-2">
+                    <p>From your nsemble checkout, install hooks for {client.name}. Replace the example path with the project where your agent works.</p>
+                    <SetupCode
+                      title="Install hooks"
+                      value={`npm run live-edits -w mcp -- setup --client ${client.id} --cwd "/path/to/agent-checkout"`}
+                      copyLabel="Copy install command"
+                      terminal
+                    />
+                    <p>Start {client.name} from the agent checkout. On Windows, set <code>WAM_URL</code> and <code>WAM_AGENT_TOKEN</code> in the shell before launching.</p>
+                    <SetupCode
+                      title="Launch in macOS or Linux"
+                      value={launchWithProgress(client.id, issued.token, serverURL)}
+                      preview={launchWithProgress(client.id, "••••••••", serverURL)}
+                      copyLabel="Copy launch command"
+                      terminal
+                    />
+                  </div>
+                </details>
               </>
             )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

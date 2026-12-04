@@ -112,9 +112,19 @@ export type ChangeDetail = ChangeSummary & { files: ChangedFile[]; patch: string
 
 export type LiveEdit = {
   id: string;
+  runId?: string;
   agent: { id: string; name: string };
   phase: "editing" | "approval";
   paths: string[];
+};
+
+export type LiveRun = {
+  id: string;
+  agent: LiveEdit["agent"];
+  startedAt: number;
+  endedAt?: number;
+  status: "working" | "finished" | "interrupted" | "failed" | "stale" | "superseded";
+  steps: { id: string; phase: LiveEdit["phase"] | "applied" | "unconfirmed"; paths: string[] }[];
 };
 
 /**

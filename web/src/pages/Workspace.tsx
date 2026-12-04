@@ -6,6 +6,7 @@ import {
   wsBase,
   type ChangeSummary,
   type LiveEdit,
+  type LiveRun,
   wsProtocols,
   type Participant,
   type Proposal,
@@ -52,7 +53,7 @@ export default function Workspace({ me }: { me: User }) {
   const [presence, setPresence] = useState<Presence[]>([]);
   // Shared code sessions (summaries only); null until first loaded.
   const [changes, setChanges] = useState<ChangeSummary[] | null>(null);
-  const [liveEdits, setLiveEdits] = useState<{ workspaceId: string; edits: LiveEdit[] } | null>(null);
+  const [liveFeedback, setLiveFeedback] = useState<{ workspaceId: string; edits: LiveEdit[]; runs?: LiveRun[] } | null>(null);
   const [goalDraft, setGoalDraft] = useState("");
   const [params, setParams] = useSearchParams();
   const tab = workspaceSection(params.get("view"));
@@ -124,6 +125,7 @@ export default function Workspace({ me }: { me: User }) {
         const update = () => {
           const snapshot = previewSnapshot(id);
           setEvents(snapshot.events);
+          setLiveFeedback({ workspaceId: id, edits: [], runs: snapshot.runs });
           setPresence(snapshot.detail.members.map((member) => ({ kind: "user", id: member.id, name: member.name })));
           void loadDetail();
           void loadProposals();
@@ -134,10 +136,12 @@ export default function Workspace({ me }: { me: User }) {
       });
       return () => { alive = false; unsubscribe?.(); };
     }
-    const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}`, wsProtocols());
-    wsRef.current = ws;
+    let disposed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    let reconnecting = false;
 
-    ws.onmessage = (raw) => {
+    function onMessage(raw: MessageEvent) {
       const msg = JSON.parse(raw.data as string);
       if (msg.type === "replay") setEvents(msg.events);
       else if (msg.type === "event") {
@@ -149,17 +153,46 @@ export default function Workspace({ me }: { me: User }) {
       else if (msg.type === "changes") void loadChanges(); // a session updated in place, or was removed
       else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
       else if (msg.type === "presence") setPresence(msg.participants);
-      else if (msg.type === "live.edits") setLiveEdits({ workspaceId: id, edits: msg.edits });
+      else if (msg.type === "live.edits") setLiveFeedback({ workspaceId: id, edits: msg.edits, runs: msg.runs });
       else if (msg.type === "workspace.deleted") leaveDeleted();
-    };
-    // 4403: this account lost access (deleted in another tab or device). A full
-    // reload re-checks the session and lands on sign-in.
-    ws.onclose = (e) => {
-      if (wsRef.current === ws) setLiveEdits(null);
-      if (e.code === 4403) window.location.assign("/");
-    };
+    }
 
-    return () => ws.close();
+    function connect() {
+      const ws = new WebSocket(`${wsBase()}/ws/events?workspace=${id}`, wsProtocols());
+      wsRef.current = ws;
+      ws.onmessage = (raw) => { if (!disposed && wsRef.current === ws) onMessage(raw); };
+      ws.onopen = () => {
+        attempts = 0;
+        if (reconnecting) void Promise.allSettled([loadDetail(), loadProposals(), loadChanges()]);
+      };
+      ws.onclose = (event) => {
+        if (disposed || wsRef.current !== ws) return;
+        // These close codes mean access is gone, so there is nothing to retry.
+        if (event.code === 4403) {
+          window.location.assign("/");
+          return;
+        }
+        if (event.code === 4404) {
+          leaveDeleted();
+          return;
+        }
+        setLiveFeedback((current) => current?.workspaceId === id ? {
+          ...current,
+          edits: [],
+          runs: current.runs?.map((run) => run.status === "working" ? { ...run, status: "stale" } : run),
+        } : current);
+        reconnecting = true;
+        retry = setTimeout(connect, Math.min(1000 * 2 ** attempts++, 15_000));
+      };
+    }
+
+    connect();
+    return () => {
+      disposed = true;
+      clearTimeout(retry);
+      wsRef.current?.close();
+      wsRef.current = null;
+    };
   }, [id, loadProposals, loadDetail, loadChanges, leaveDeleted]);
 
   useEffect(() => {
@@ -169,6 +202,11 @@ export default function Workspace({ me }: { me: User }) {
 
   async function send(text: string) {
     await api.postMessage(id, text);
+  }
+
+  async function stopAgent(agentId: string) {
+    await api.controlAgent(id, agentId, "cancel");
+    void loadDetail();
   }
 
   async function exportData() {
@@ -202,6 +240,8 @@ export default function Workspace({ me }: { me: User }) {
     ...detail.agents.map((a) => ({ kind: "agent" as const, id: a.id, name: a.name })),
     ...detail.members.filter((m) => m.id !== me.id).map((m) => ({ kind: "user" as const, id: m.id, name: m.name })),
   ];
+  const feedback = liveFeedback?.workspaceId === id ? liveFeedback : null;
+  const bannerEdits = feedback?.edits.filter((edit) => tab === "activity" || !feedback.runs?.some((run) => run.id === edit.runId)) ?? [];
   const memberIds = detail.members.map((m) => m.id);
   const tintOf = (c: ChangeSummary) => tintFor(memberIds, c);
   const changesById = new Map((changes ?? []).map((c) => [c.id, c]));
@@ -308,9 +348,9 @@ export default function Workspace({ me }: { me: User }) {
                 </div>
               )}
             </div>
-            {(tab === "chat" || tab === "activity") && <LiveEdits edits={liveEdits?.workspaceId === id ? liveEdits.edits : []} />}
+            {(tab === "chat" || tab === "activity") && <LiveEdits edits={bannerEdits} />}
             <FlatPanels.Provider value={true}>
-              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" code={code} />}
+              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" code={code} runs={tab === "chat" ? feedback?.runs : undefined} agents={detail.agents} onStopAgent={stopAgent} />}
               {tab === "replay" && <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />}
               {tab === "team" && (
                 <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">

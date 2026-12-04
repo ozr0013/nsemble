@@ -11,7 +11,7 @@ import { getRoom, flush, type Room } from "./ydocs.js";
 import { subscribe, publish, type BusMessage } from "./bus.js";
 import { forAgents, recentEvents, type ShapedEvent } from "./events.js";
 import { MAX_WS_FRAME } from "./limits.js";
-import { liveEdits } from "./live-edits.js";
+import { liveFeedback } from "./live-edits.js";
 import { clientFrom, closeUserSession, openUserSession, type Client } from "./sessions.js";
 
 const MSG_SYNC = 0;
@@ -258,7 +258,7 @@ function handleEvents(ws: WebSocket, workspaceId: string, who: Who, client: Clie
     if (msg.type === "workspace.deleted") ws.close(CLOSE_WORKSPACE_DELETED, "workspace deleted");
   });
 
-  if (who.kind === "user") sendJson(ws, { type: "live.edits", workspaceId, edits: liveEdits(workspaceId) });
+  if (who.kind === "user") sendJson(ws, liveFeedback(workspaceId));
 
   // Replay the tail of the log so a joining client has immediate context.
   void recentEvents(workspaceId, 100).then((events) => {
