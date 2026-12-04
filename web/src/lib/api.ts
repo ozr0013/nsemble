@@ -15,6 +15,22 @@ export type AgentInfo = {
   control?: AgentControl;
 };
 export type ControlAction = "pause" | "resume" | "cancel" | "redirect";
+export type CoordinatorProviderId = "anthropic" | "openai" | "xai" | "ollama";
+/** The workspace's master agent as the server shows it. The API key never comes back; `keyHint` is its last four characters. */
+export type CoordinatorInfo = {
+  configured: boolean;
+  providers: { id: CoordinatorProviderId; label: string; defaultModel: string; needsKey: boolean }[];
+  provider?: CoordinatorProviderId;
+  providerLabel?: string;
+  model?: string;
+  keyHint?: string;
+  agentId?: string;
+  setBy?: { id: string; name: string };
+  status?: "starting" | "running" | "paused" | "error";
+  statusMessage?: string;
+  statusAt?: string | null;
+  updatedAt?: string;
+};
 export type AgentControl = {
   state: "running" | "paused" | "cancelled";
   action: ControlAction;
@@ -247,6 +263,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, scopes }),
     }),
+  /** The workspace's master agent: which model it runs on and whether it is running. */
+  coordinator: (id: string) => request<CoordinatorInfo>(`/api/workspaces/${id}/coordinator`),
+  /** Adds or replaces the master agent's model and key. Leave `apiKey` out to keep the saved key and change only the model. */
+  setCoordinator: (id: string, settings: { provider: CoordinatorProviderId; model?: string; apiKey?: string }) =>
+    request<CoordinatorInfo>(`/api/workspaces/${id}/coordinator`, { method: "PUT", body: JSON.stringify(settings) }),
+  /** Turns the master agent off and deletes its key. */
+  removeCoordinator: (id: string) =>
+    request<CoordinatorInfo>(`/api/workspaces/${id}/coordinator`, { method: "DELETE" }),
   revokeAgent: (id: string, agentId: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}/agents/${agentId}`, { method: "DELETE" }),
   /** Pause, cancel, resume or redirect an agent mid-task. It hears on its next call. */

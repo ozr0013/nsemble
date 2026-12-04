@@ -31,6 +31,8 @@ import { deleteWorkspace } from "../lib/deletion.js";
 import { changesSummary, forgetMember, stopSharing } from "../lib/code-changes.js";
 import { normalizeRepoUrl } from "../lib/code-sessions.js";
 import { changesRouter } from "./changes.js";
+import { coordinatorRouter } from "./coordinator.js";
+import { removeCoordinatorSetBy } from "../lib/coordinators.js";
 import { allEvents, appendEvent, DELETED_AGENT, DELETED_USER, listEvents } from "../lib/events.js";
 import { publish } from "../lib/bus.js";
 import { mentionsIn } from "../lib/mentions.js";
@@ -44,6 +46,7 @@ workspacesRouter.use(requireUser);
 
 // Shared code changes (routes/changes.ts), for members of the workspace.
 workspacesRouter.use("/:workspaceId/changes", requireMember, changesRouter);
+workspacesRouter.use("/:workspaceId/coordinator", requireMember, coordinatorRouter);
 
 /* ------------------------------- workspaces ------------------------------- */
 
@@ -577,6 +580,8 @@ workspacesRouter.patch("/:workspaceId/members/:userId", requireOwner, guarded(as
   // An agent acts with its owner's standing, so a viewer's agents would let
   // them keep changing the workspace.
   const agentIds = role === "viewer" ? await revokeAgentsOf(userId, workspaceId) : [];
+  // A viewer's agents stop, and so does a master agent running on their key.
+  if (role === "viewer") await removeCoordinatorSetBy(workspaceId, userId);
   if (agentIds.length) publish({ type: "access.revoked", workspaceId, userId: "", agentIds });
   publish({ type: "role.changed", workspaceId, userId });
   await appendEvent(workspaceId, "member.role_changed", { userId, name: member.name, role }, { userId: req.user!.id });
@@ -591,6 +596,8 @@ workspacesRouter.delete("/:workspaceId/members/:userId", requireOwner, guarded(a
 
   await db.delete(memberships).where(eq(memberships.id, member.id));
   const agentIds = await revokeAgentsOf(userId, workspaceId);
+  // The master agent ran on their key, which leaves with them.
+  await removeCoordinatorSetBy(workspaceId, userId);
   await forgetMember(workspaceId, userId);
   publish({ type: "access.revoked", workspaceId, userId, agentIds });
   await appendEvent(workspaceId, "member.removed", { userId, name: member.name }, { userId: req.user!.id });

@@ -16,6 +16,10 @@ export type EventType =
   | "agent.controlled"
   /** The agent's first call after a directive, which carried it. */
   | "agent.acknowledged"
+  /** A member added or replaced the master agent's model and API key. The key is never in the payload. */
+  | "coordinator.configured"
+  /** A member turned the master agent off, which deletes its key. */
+  | "coordinator.removed"
   | "goal.set"
   | "plan.set"
   | "message.posted"

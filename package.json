@@ -29,7 +29,8 @@
     "test:ui": "node scripts/ui-demo.mjs",
     "desktop": "npm run dev -w desktop",
     "desktop:preview": "node scripts/preview-desktop.mjs",
-    "coordinator": "npm run start -w coordinator"
+    "coordinator": "npm run start -w coordinator",
+    "coordinator:runner": "npm run runner -w coordinator"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

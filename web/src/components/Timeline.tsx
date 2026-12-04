@@ -29,6 +29,8 @@ export const LABELS: Record<string, string> = {
   "proposal.auto_approved": "had this auto-approved",
   "proposal.rejected": "rejected",
   "agent.trust_changed": "changed an agent's trust",
+  "coordinator.configured": "set up the master agent",
+  "coordinator.removed": "turned off the master agent",
   "agent.controlled": "directed an agent",
   "agent.acknowledged": "acknowledged",
   "doc.updated": "wrote to the doc",
@@ -62,6 +64,7 @@ export function detail(e: WamEvent) {
   if (e.type === "goal.set") return p.goal;
   if (e.type === "plan.set") return p.plan;
   if (e.type === "agent.attached") return p.agentName;
+  if (e.type === "coordinator.configured") return `${p.providerLabel} ${p.model}${(e.payload as { newKey?: boolean }).newKey ? " · new key" : ""}`;
   if (e.type === "proposal.created" || e.type === "proposal.approved" || e.type === "proposal.auto_approved" || e.type === "proposal.rejected") return p.title;
   if (e.type === "agent.trust_changed") return `${p.agentName}: ${p.trust === "gated" ? "every change needs review" : "appends are auto-approved"}`;
   if (e.type === "agent.controlled") {

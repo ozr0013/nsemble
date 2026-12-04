@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 
-import { db, activity, agents, codeSnapshots, codeViews, events, invites, memberships, sessions, users } from "../db/index.js";
+import { db, activity, agents, codeSnapshots, codeViews, coordinators, events, invites, memberships, sessions, users } from "../db/index.js";
 import { publish } from "./bus.js";
 import { appendEvent } from "./events.js";
 import { NAME_COPYING_TYPES, scrubbed } from "./anonymize.js";
@@ -30,6 +30,7 @@ const WORKSPACE_TABLES = [
   "invites",
   "code_snapshots",
   "code_views",
+  "coordinators",
 ] as const;
 
 /**
@@ -162,6 +163,9 @@ export async function deleteAccount(userId: string) {
     await tx.delete(codeViews).where(or(eq(codeViews.userId, userId), inArray(codeViews.snapshotId, shared)));
     await tx.delete(codeSnapshots).where(eq(codeSnapshots.userId, userId));
     await tx.delete(agents).where(eq(agents.ownerId, userId));
+    // Master-agent keys they added are theirs, so they go with them; the
+    // Coordinator agent each one ran as is among the agents just deleted.
+    await tx.delete(coordinators).where(eq(coordinators.setById, userId));
     await tx.delete(memberships).where(eq(memberships.userId, userId));
     await tx.delete(invites).where(eq(invites.createdById, userId));
     // Agent sessions carry the owner's userId, so this covers their agents too.

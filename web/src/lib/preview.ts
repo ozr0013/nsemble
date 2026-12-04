@@ -117,6 +117,9 @@ export function setPreviewDoc(id: string, text: string) {
 }
 
 /** Mirrors the small REST surface used by the UI, without network requests. */
+/** Each preview workspace's fake master agent. The pasted key is never kept, only its last four characters. */
+const previewCoordinators = new Map<string, { provider: string; providerLabel: string; model: string; keyHint: string; updatedAt: string }>();
+
 export async function previewRequest(path: string, init: RequestInit = {}): Promise<unknown> {
   const method = init.method ?? "GET";
   const body = init.body ? JSON.parse(String(init.body)) : {};
@@ -166,6 +169,31 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
     } else if (resource === "members" && method === "PATCH") {
       room.detail.members = room.detail.members.map((member) => member.id === itemId ? { ...member, role: body.role } : member);
       result = { ok: true };
+    }
+    else if (resource === "coordinator") {
+      // The master agent, faked: it "starts" and runs, but no model is called and the key is dropped.
+      const providers = [
+        { id: "anthropic", label: "Anthropic Claude", defaultModel: "claude-sonnet-5", needsKey: true },
+        { id: "openai", label: "OpenAI", defaultModel: "gpt-5", needsKey: true },
+        { id: "xai", label: "xAI Grok", defaultModel: "grok-4", needsKey: true },
+      ] as const;
+      if (method === "PUT") {
+        const p = providers.find((x) => x.id === body.provider) ?? providers[0];
+        const prev = previewCoordinators.get(id);
+        const key = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        if (!key && !prev) throw new Error(`paste a ${p.label} API key`);
+        previewCoordinators.set(id, {
+          provider: p.id, providerLabel: p.label, model: body.model || p.defaultModel,
+          keyHint: key ? key.slice(-4) : prev!.keyHint, updatedAt: now(),
+        });
+        addEvent(room, "coordinator.configured", { provider: p.id, providerLabel: p.label, model: body.model || p.defaultModel, newKey: Boolean(key) });
+      } else if (method === "DELETE") {
+        if (previewCoordinators.delete(id)) addEvent(room, "coordinator.removed", {});
+      }
+      const c = previewCoordinators.get(id);
+      result = c
+        ? { configured: true, providers, ...c, setBy: { id: previewUser.id, name: previewUser.name }, status: "running", statusMessage: "Preview: no model is called.", statusAt: now() }
+        : { configured: false, providers };
     }
     else if (resource === "agents" && method === "POST") {
       const agent: AgentInfo = { id: newId(), name: body.name, ownerId: previewUser.id, scopes: body.scopes, lastSeenAt: null };

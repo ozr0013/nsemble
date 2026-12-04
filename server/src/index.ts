@@ -11,6 +11,8 @@ import cors from "cors";
 import { authRouter } from "./routes/auth.js";
 import { workspacesRouter } from "./routes/workspaces.js";
 import { agentRouter } from "./routes/agent.js";
+import { runnerRouter } from "./routes/coordinator.js";
+import { startCoordinatorRunner } from "./lib/runner-process.js";
 import { jwtSecret } from "./lib/auth.js";
 import { attachRealtime } from "./lib/realtime.js";
 import { startSessionUpkeep } from "./lib/sessions.js";
@@ -43,6 +45,7 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, service: "wam", versi
 app.use("/api/auth", authRouter);
 app.use("/api/workspaces", workspacesRouter);
 app.use("/api/agent", agentRouter);
+app.use("/api/runner", runnerRouter);
 
 // Serve the built frontend when it exists, so `npm run build && npm start`
 // gives a single-process deployment.
@@ -71,6 +74,7 @@ await startSessionUpkeep();
 const HOST = process.env.HOST;
 const onListening = () => {
   console.log(`[wam] api + ws listening on http://${HOST ?? "localhost"}:${PORT}`);
+  startCoordinatorRunner(PORT);
   if (!fs.existsSync(webDist)) console.log(`[wam] frontend dev server expected at ${WEB_ORIGIN}`);
 };
 if (HOST) server.listen(PORT, HOST, onListening);
