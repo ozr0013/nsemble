@@ -1,9 +1,9 @@
-import type { AgentInfo, ChangeDetail, Proposal, User, WamEvent, WorkspaceDetail } from "./api";
+import type { AgentInfo, ChangeDetail, LiveRun, Proposal, User, WamEvent, WorkspaceDetail } from "./api";
 
 // This module is loaded only by the frontend preview. All edits live in memory.
 export const previewUser: User = { id: "preview-luke", name: "Luke", email: "luke@example.test" };
 const teammate: User = { id: "preview-omar", name: "Omar", email: "omar@example.test" };
-type PreviewWorkspace = { detail: WorkspaceDetail; doc: string; events: WamEvent[]; proposals: Proposal[]; changes: ChangeDetail[] };
+type PreviewWorkspace = { detail: WorkspaceDetail; doc: string; events: WamEvent[]; proposals: Proposal[]; changes: ChangeDetail[]; runs: LiveRun[] };
 const changes = new EventTarget();
 const rooms = new Map<string, PreviewWorkspace>();
 const now = () => new Date().toISOString();
@@ -18,7 +18,7 @@ function addEvent(room: PreviewWorkspace, type: string, payload: WamEvent["paylo
 function createRoom(id: string, name: string, goal: string): PreviewWorkspace {
   const room: PreviewWorkspace = {
     detail: { id, name, goal, plan: "", members: [{ ...previewUser, role: "owner" }], agents: [] },
-    doc: "", events: [], proposals: [], changes: [],
+    doc: "", events: [], proposals: [], changes: [], runs: [],
   };
   addEvent(room, "session.created", { name });
   rooms.set(id, room);
@@ -35,6 +35,24 @@ addEvent(example, "member.joined", { name: teammate.name }, { kind: "user", id: 
 addEvent(example, "agent.attached", { agentName: sampleAgent.name });
 addEvent(example, "message.posted", { text: "Let's make the workspace easier to scan before we adjust the landing page." }, { kind: "user", id: teammate.id, name: teammate.name });
 addEvent(example, "message.posted", { text: "I've read the shared context. Here's a short introduction for the landing page." }, { kind: "agent", id: sampleAgent.id, name: sampleAgent.name });
+const sampleCodex: AgentInfo = { ...sampleAgent, id: "preview-codex", name: "Codex" };
+example.detail.agents.push(sampleCodex);
+addEvent(example, "message.posted", {
+  text: "@Codex update the note editor.", mentions: [{ kind: "agent", id: sampleCodex.id, name: sampleCodex.name }],
+});
+addEvent(example, "message.posted", {
+  text: "I’ll update the editor using the existing workspace components.",
+}, { kind: "agent", id: sampleCodex.id, name: sampleCodex.name });
+example.runs.push({
+  id: "preview-run",
+  agent: { id: sampleCodex.id, name: sampleCodex.name },
+  startedAt: Date.now() - 42_000,
+  status: "working",
+  steps: [
+    { id: "preview-controls", phase: "applied", paths: ["src/components/EditorControls.tsx"] },
+    { id: "preview-editor", phase: "editing", paths: ["src/components/NoteEditor.tsx"] },
+  ],
+});
 example.proposals.push({
   id: "preview-proposal", title: "Add a clearer introduction", rationale: "Explain the shared workspace and approval flow in two sentences.",
   action: { kind: "doc.append", docKey: "notes", content: "\n## Suggested introduction\n\nOne workspace for your team and its AI agents. Share context, follow progress, and approve changes together.\n" },

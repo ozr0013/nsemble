@@ -173,7 +173,7 @@ The workspace acts as the MCP server and each assistant is a client.
 
 > `WAM` is the internal codename for the codebase, so tool names and environment variables keep the `wam_` prefix.
 
-### Show what Codex is editing
+### Show Codex progress in Chat
 
 Set up live-edit hooks in the checkout where the agent works:
 
@@ -181,9 +181,11 @@ Set up live-edit hooks in the checkout where the agent works:
 npm run live-edits -w mcp -- setup --cwd /path/to/agent-checkout
 ```
 
-Run this command from the nsemble repository. Start Codex in the agent checkout with its existing `WAM_URL` and `WAM_AGENT_TOKEN` in the process environment. Review the new project hooks in Codex with `/hooks` before using them. The setup adds hooks to that checkout's `.codex/hooks.json` and preserves any hooks already present. Keep the generated hook config local since it contains machine-specific paths.
+Run this command from the nsemble repository. Run it again if the checkout already uses the earlier live-edit hooks. Start Codex in the agent checkout with its existing `WAM_URL` and `WAM_AGENT_TOKEN` in the Codex process environment. Review the project hooks in Codex with `/hooks`. The setup updates that checkout's `.codex/hooks.json` and preserves other commands. Keep the generated hook config local since it contains machine-specific paths.
 
-The Chat and Activity panels show the files in a Codex `apply_patch` operation while it runs or waits for approval. The hooks send repository-relative paths and status, and the row clears when the operation ends. Shell-driven edits still appear through the existing shared Git diff feature.
+Chat shows the elapsed time, reported `apply_patch` steps, and a short finish or stop summary for each turn. A card appears under the agent's first reply during the turn, or as its own row until the agent replies. A chat mention waits for a reply. Start the task in Codex to begin a turn.
+
+**Stop agent** sends the workspace's existing stop directive, which the agent sees on its next workspace call. Activity continues to show current edits and approval waits. Shell-driven edits appear through shared Git diffs. Hooks send status and filtered repository-relative paths. Run feedback is held in memory, and finished summaries expire after 15 minutes.
 
 ### OpenCode
 

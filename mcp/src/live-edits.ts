@@ -13,12 +13,13 @@ const run = promisify(execFile);
 const script = fileURLToPath(import.meta.url);
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const hookInput = z.object({
-  hook_event_name: z.enum(["PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"]),
+  hook_event_name: z.enum(["UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"]),
   cwd: z.string(),
   session_id: z.string(),
   turn_id: z.string().optional(),
   tool_name: z.string().optional(),
   tool_input: z.object({ command: z.string() }).optional(),
+  tool_response: z.unknown(),
 });
 
 function quote(arg: string) {
@@ -47,9 +48,17 @@ async function setup(cwd: string) {
   let added = false;
   for (const event of hookInput.shape.hook_event_name.options) {
     const groups = config.hooks[event] ?? [];
-    if (groups.some((group) => group.hooks.some((hook) => hook.command === command))) continue;
+    const existing = groups.flatMap((group) => group.hooks).find((hook) => hook.command === command);
+    const timeout = event === "Interrupt" ? 3 : 4;
+    if (existing) {
+      if (existing.timeout !== timeout) {
+        existing.timeout = timeout;
+        added = true;
+      }
+      continue;
+    }
     const matcher = /ToolUse$|^PermissionRequest$/.test(event) ? { matcher: "^apply_patch$" } : {};
-    config.hooks[event] = [...groups, { ...matcher, hooks: [{ type: "command", command, timeout: 4 }] }];
+    config.hooks[event] = [...groups, { ...matcher, hooks: [{ type: "command", command, timeout }] }];
     added = true;
   }
 
@@ -99,7 +108,6 @@ async function shareablePaths(root: string, cwd: string, patch: string) {
 async function hook(root: string) {
   const token = process.env.WAM_AGENT_TOKEN;
   const url = process.env.WAM_URL;
-  if (!token || !url) return;
 
   process.stdin.setEncoding("utf8");
   let body = "";
@@ -108,22 +116,32 @@ async function hook(root: string) {
     if (body.length > 2 * 1024 * 1024) return;
   }
   const input = hookInput.parse(JSON.parse(body));
+  const event = input.hook_event_name;
+  if (event === "Stop") process.stdout.write("{}\n");
+  if (!token || !url) return;
   const workdir = await realpath(input.cwd);
   if (!within(root, workdir)) return;
   const session = sha256(input.session_id);
-  let update: Record<string, unknown> = { phase: "clear", session };
-  const event = input.hook_event_name;
+  const turn = input.turn_id ? sha256(input.turn_id) : undefined;
+  let update: Record<string, unknown> = { phase: "clear", session, turn, outcome: event === "Stop" ? "finished" : "interrupted" };
+  if (event === "UserPromptSubmit") {
+    if (!turn) return;
+    update = { phase: "started", session, turn };
+  }
   if (event === "PreToolUse" || event === "PermissionRequest" || event === "PostToolUse") {
     const command = input.tool_input?.command;
     if (input.tool_name !== "apply_patch" || !command) return;
     // PermissionRequest doesn't include a tool-use ID. Its command and turn
     // let the approval replace the warning for the same operation.
     const id = sha256(JSON.stringify([input.session_id, input.turn_id, command]));
-    update = { phase: "finished", session, id };
-    if (event !== "PostToolUse") {
-      const paths = await shareablePaths(root, workdir, command);
+    const paths = await shareablePaths(root, workdir, command);
+    if (event === "PostToolUse") {
+      // The hook also fires after an edit fails. Count only the success response.
+      const applied = typeof input.tool_response === "string" && input.tool_response.startsWith("Success. Updated the following files:");
+      update = { phase: "finished", session, turn, id, applied, paths: paths.length ? paths : undefined };
+    } else {
       if (!paths.length) return;
-      update = { phase: event === "PreToolUse" ? "editing" : "approval", session, id, paths };
+      update = { phase: event === "PreToolUse" ? "editing" : "approval", session, turn, id, paths };
     }
   }
   const response = await fetch(url.replace(/\/+$/, "") + "/api/agent/live-edits", {
