@@ -5,6 +5,7 @@ import type { Tint } from "../lib/colors";
 import Panel, { clock } from "./Panel";
 import { Dot, NewBadge } from "./CodeMarks";
 import ChatRun from "./ChatRun";
+import { useMessageBox } from "./Splitter";
 
 /** What Activity needs to make "changed code" entries live and clickable. */
 export type CodeLinks = {
@@ -128,7 +129,8 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
   onStopAgent?: (agentId: string) => Promise<void>;
 }) {
   const list = useRef<HTMLUListElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const box = useMessageBox("wam.layout.chat-box-height");
+  const input = box.ref;
   const mentionList = useRef<HTMLUListElement>(null);
   const mentionListId = useId();
   const runListId = useId();
@@ -249,10 +251,10 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
 
   return (
     <Panel label={view === "chat" ? "Workspace chat" : "Workspace activity"} flatHeader={false} className={className} bodyClassName="flex flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[.06] px-4 py-2.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[.06] px-2 py-1">
         <div className="flex gap-1" aria-label="Filter by author">
           {FILTERS.map(([key, name]) => (
-            <button key={key} type="button" aria-pressed={filter === key} onClick={() => { followLatest.current = true; setFilter(key); }} className={`rounded-md px-2.5 py-1 text-[12px] transition ${filter === key ? "bg-white/[.1] font-medium text-app-text" : "text-app-muted hover:bg-white/[.04] hover:text-app-text"}`}>{name}</button>
+            <button key={key} type="button" aria-pressed={filter === key} onClick={() => { followLatest.current = true; setFilter(key); }} className={`rounded-sm px-2 py-0.5 text-[12px] transition ${filter === key ? "bg-white/[.1] font-medium text-app-text" : "text-app-muted hover:bg-white/[.04] hover:text-app-text"}`}>{name}</button>
           ))}
         </div>
         {selectedRun ? (
@@ -271,21 +273,21 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
           </button>
         ) : <span className="text-[11px] text-app-muted">{view === "chat" ? "Messages" : "Updates"}</span>}
       </div>
-      <ul ref={list} aria-label={view === "chat" ? "Chat messages" : "Activity events"} onScroll={() => { const el = list.current; if (el) followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64; }} className={`scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 ${view === "chat" ? "space-y-4" : "space-y-1"}`}>
+      <ul ref={list} aria-label={view === "chat" ? "Chat messages" : "Activity events"} onScroll={() => { const el = list.current; if (el) followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64; }} className={`scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2.5 ${view === "chat" ? "space-y-3" : "space-y-0"}`}>
         {entries.length === 0 && unattached.length === 0 && <li className="py-8 text-center text-[13px] text-app-muted">{view === "chat" ? "No messages yet. Start a conversation below." : "No activity to show."}</li>}
         {entries.map((e) => {
           const isAgent = e.actor.kind === "agent";
           const d = detail(e);
           return view === "chat" ? (
             <li key={e.id} className="flex items-start gap-2.5">
-              <span aria-hidden="true" className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center border text-[11px] font-medium ${isAgent ? "rounded-lg border-app-accent/25 bg-app-accent/10 text-app-accent" : "rounded-full border-white/15 bg-white/[.07] text-app-text"}`}>{isAgent ? "✳" : e.actor.name.slice(0, 1)}</span>
+              <span aria-hidden="true" className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center border text-[11px] font-medium ${isAgent ? "rounded border-app-accent/25 bg-app-accent/10 text-app-accent" : "rounded-full border-white/15 bg-white/[.07] text-app-text"}`}>{isAgent ? "✳" : e.actor.name.slice(0, 1)}</span>
               <div className="min-w-0 flex-1">
                 <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-[12.5px] font-semibold text-app-text">{e.actor.name}</span>
                   <span className={`text-[10px] ${isAgent ? "text-app-accent" : "text-app-muted"}`}>{isAgent ? "Agent" : "Person"}</span>
                   <time dateTime={e.createdAt} className="ml-auto text-[10.5px] text-app-muted">{clock(e.createdAt)}</time>
                 </div>
-                <div className={`rounded-xl rounded-tl-sm border px-3 py-2.5 text-[13px] leading-[1.65] ${isAgent ? "border-app-accent/15 bg-app-accent/[.045]" : "border-white/[.09] bg-white/[.04]"}`}>
+                <div className={`rounded border px-2.5 py-1.5 text-[13px] leading-[1.6] ${isAgent ? "border-app-accent/15 bg-app-accent/[.045]" : "border-white/[.09] bg-white/[.04]"}`}>
                   <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><MessageText text={d} mentions={(e.payload as { mentions?: Participant[] }).mentions} /></p>
                 </div>
                 {feedback?.waitingByMessage.get(e.id)?.map((name, index) => (
@@ -297,7 +299,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
           ) : e.type === "code.changed" ? (
             <CodeEntry key={e.id} event={e} code={code} />
           ) : (
-            <li key={e.id} className="flex items-start gap-3 border-b border-white/[.05] py-3 last:border-0">
+            <li key={e.id} className="flex items-start gap-2.5 border-b border-white/[.05] py-2 last:border-0">
               <span aria-hidden="true" className={`mt-0.5 text-[13px] ${TONE[e.type] ?? "text-app-muted"}`}>{e.type === "proposal.approved" || e.type === "proposal.auto_approved" ? "✓" : "·"}</span>
               <div className="min-w-0 flex-1">
                 <p className="text-[12px] leading-relaxed"><span className="font-medium text-app-text">{e.actor.name}</span> <span className={TONE[e.type] ?? "text-app-muted"}>{LABELS[e.type] ?? e.type}</span></p>
@@ -309,7 +311,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
         })}
         {unattached.map((run) => (
           <li key={run.id} className="flex items-start gap-2.5">
-            <span aria-hidden="true" className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-app-accent/25 bg-app-accent/10 text-[11px] text-app-accent">✳</span>
+            <span aria-hidden="true" className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded border border-app-accent/25 bg-app-accent/10 text-[11px] text-app-accent">✳</span>
             <div className="min-w-0 flex-1">
               <p className="break-words text-[13px] font-medium text-app-text">{run.agent.name}</p>
               {runCard(run)}
@@ -317,11 +319,12 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
           </li>
         ))}
       </ul>
-      {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-2 border-t border-white/[.08] bg-app-surface/60 p-3">
+      {view === "chat" && !readOnly && box.divider}
+      {view === "chat" && !readOnly && <form onSubmit={(e) => { e.preventDefault(); void send(); }} className="shrink-0 space-y-1.5 bg-app-surface/60 p-2">
         <label htmlFor="workspace-message" className="block text-[11px] font-medium text-app-muted">Message the workspace</label>
         <div className="flex items-end gap-2">
           <div className="relative min-w-0 flex-1">
-            <div hidden={!showMentions} className="absolute bottom-full left-0 z-10 mb-2 w-full max-w-xs overflow-hidden rounded-xl border border-white/15 bg-app-raised shadow-xl shadow-black/40">
+            <div hidden={!showMentions} className="absolute bottom-full left-0 z-10 mb-2 w-full max-w-xs overflow-hidden rounded border border-white/15 bg-app-raised shadow-xl shadow-black/40">
               <ul
                 id={mentionListId}
                 ref={mentionList}
@@ -338,9 +341,9 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
                     aria-selected={i === activeIndex}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => mention(p)}
-                    className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 ${i === activeIndex ? "bg-white/[.1]" : "hover:bg-white/[.05]"}`}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 ${i === activeIndex ? "bg-white/[.1]" : "hover:bg-white/[.05]"}`}
                   >
-                    <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center border text-[11px] font-medium ${p.kind === "agent" ? "rounded-lg border-app-accent/25 bg-app-accent/10 text-app-accent" : "rounded-full border-white/15 bg-white/[.07] text-app-text"}`}>{p.kind === "agent" ? "✳" : p.name.slice(0, 1).toUpperCase()}</span>
+                    <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center border text-[11px] font-medium ${p.kind === "agent" ? "rounded border-app-accent/25 bg-app-accent/10 text-app-accent" : "rounded-full border-white/15 bg-white/[.07] text-app-text"}`}>{p.kind === "agent" ? "✳" : p.name.slice(0, 1).toUpperCase()}</span>
                     <span className="min-w-0">
                       <span className="block truncate text-[13px] font-medium leading-4 text-app-text">{p.name}</span>
                       <span className={`block text-[11px] leading-4 ${p.kind === "agent" ? "text-app-accent" : "text-app-muted"}`}>{p.kind === "agent" ? "Agent" : "Person"}</span>
@@ -353,7 +356,8 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
             <textarea
               id="workspace-message"
               ref={input}
-              className="field block min-h-[2.75rem] max-h-28"
+              style={box.style}
+              className={`field block ${box.sized ? "" : "min-h-[2.75rem] max-h-28"}`}
               rows={1}
               placeholder="Write a message…"
               aria-autocomplete="list"
@@ -415,7 +419,7 @@ function CodeEntry({ event: e, code }: { event: WamEvent; code?: CodeLinks }) {
           aria-pressed={open}
           onClick={() => code.open(session.id)}
           title="Open these changes file by file"
-          className={`-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-lg px-2 py-3 text-left transition ${open ? "bg-white/[.07]" : "hover:bg-white/[.04]"}`}
+          className={`-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded px-2 py-3 text-left transition ${open ? "bg-white/[.07]" : "hover:bg-white/[.04]"}`}
         >
           {body}
         </button>

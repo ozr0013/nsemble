@@ -127,7 +127,7 @@ export default function Home() {
               // hold while the pointer is on the delete button beside the link.
               <li key={w.id} className="group relative transition hover:bg-white/[.05]">
                 <Link to={`/w/${w.id}`} className="flex items-start gap-4 py-6 pl-5 pr-14">
-                  <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[.04] text-app-muted">
+                  <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded border border-white/10 bg-white/[.04] text-app-muted">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" /></svg>
                   </span>
                   <div className="min-w-0 flex-1">
@@ -151,7 +151,7 @@ export default function Home() {
             ))}
           </ul>
         </Panel>
-        <div className="divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-app-surface/60">
+        <div className="divide-y divide-white/10 overflow-hidden rounded border border-white/10 bg-app-surface/60">
           <WorkspaceAction
             label="Create a workspace"
             icon="M12 5v14M5 12h14"

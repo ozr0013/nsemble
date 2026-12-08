@@ -20,7 +20,7 @@ import SharedDoc from "../components/SharedDoc";
 import ChangesView from "../components/ChangesView";
 import LiveEdits from "../components/LiveEdits";
 import CodeSharing from "../components/CodeSharing";
-import { tintFor } from "../lib/colors";
+import { huesFor, tintFor } from "../lib/colors";
 import Timeline from "../components/Timeline";
 import Proposals from "../components/Proposals";
 import Agents from "../components/Agents";
@@ -29,21 +29,65 @@ import MasterAgent from "../components/MasterAgent";
 import WorkspacePlan from "../components/WorkspacePlan";
 import AgentChannel from "../components/AgentChannel";
 import Members from "../components/Members";
-import Onboarding from "../components/Onboarding";
+import Onboarding, { type OnboardingStep } from "../components/Onboarding";
 import { ReplayControls, ReplayDocument, useReplay } from "../components/Replay";
 import { isUIPreview } from "../lib/preview-mode";
 import { WorkspaceLocation, workspaceSection, workspaceSections, type WorkspaceSection } from "../lib/workspace-navigation";
 import { DeleteWorkspaceDialog } from "../components/ConfirmDialog";
 import { downloadJson, slug } from "../lib/download";
+import Splitter, { offsetWithin, SizedPane, useElementSize, useStoredSize } from "../components/Splitter";
+import { DockTabs, DropStrip, EmptyDock, PanelGrip, useDockLayout, useStoredFlag, type DockActions, type Drag } from "../components/Dock";
+import { docking, type Dock } from "../lib/dock";
+import { clampSize } from "../lib/resize";
 
 type Presence = { kind: string; id: string; name: string };
 
 /**
- * One workspace on one screen, kept to two things: the shared document, and
- * a side column. The column shows the review card only while something waits
- * for a human, above one tabbed panel: activity, the team and plan, and the
- * agent console. Nothing on the page scrolls; every panel scrolls inside
- * itself.
+ * Every panel on the screen, each of which the person can move to any dock:
+ * the document, the sections (whose names `?view=` uses), and two cards.
+ */
+type PanelId = WorkspaceSection | "doc" | "start" | "review";
+const SECTIONS = Object.keys(workspaceSections) as WorkspaceSection[];
+const PANEL_LABELS: Record<PanelId, string> = { doc: "Document", ...workspaceSections, start: "Get started", review: "Review" };
+const isSection = (panel: PanelId): panel is WorkspaceSection => Object.hasOwn(workspaceSections, panel);
+/**
+ * Where each starts: the document in the middle, the rest on the right, as the
+ * screen was before panels moved. The cards are pinned: they stack above their
+ * dock's tabs whenever they have something to show.
+ */
+const PANELS = docking<PanelId>(
+  { left: [], center: ["doc"], right: ["start", "review", ...SECTIONS], bottom: [] },
+  ["start", "review"],
+);
+type Card = "start" | "review";
+
+/**
+ * Limits for the draggable panes, in pixels. The doc always keeps room to
+ * read; a side column, enough for its tabs; the review card, a couple of
+ * proposals; the tabbed panel under it, enough to use.
+ */
+const DOC_MIN = 360;
+const DOC_MIN_HEIGHT = 200;
+const SIDE_MIN = 288;
+const BOTTOM_MIN = 140;
+const REVIEW_MIN = 120;
+const CARD_MIN = 80;
+const SECTION_MIN = 64;
+const TABS_MIN = 240;
+/** TABS_MIN as a class, so the panel holds it however the cards above are sized. */
+const TABS_MIN_CLASS = "min-h-[15rem]";
+const SPLITTER_X = 8; // the gap a vertical Splitter fills (w-2)
+const SPLITTER_Y = 8; // the gap a horizontal one fills (h-2)
+/** The gap between panels stacked in a dock (gap-2), which a card's divider fills. */
+const STACK_GAP = 8;
+
+/**
+ * One workspace on one screen: the shared document in the middle, and the
+ * views around it (chat, activity, replay, the team and plan, the agent
+ * console) as tabs in up to three docks, left, right and below, which the
+ * person arranges as in VS Code. By default they are all on the right. The
+ * review card shows above a side dock's tabs only while something waits for a
+ * human. Nothing on the page scrolls; every panel scrolls inside itself.
  */
 export default function Workspace({ me }: { me: User }) {
   const { id = "" } = useParams();
@@ -69,11 +113,115 @@ export default function Workspace({ me }: { me: User }) {
     });
   const setWorkspaceLocation = useContext(WorkspaceLocation);
   const [consoleTab, setConsoleTab] = useState<"console" | "notes">(isDesktop || isUIPreview ? "console" : "notes");
+
+  // Which dock each panel is in and which tab each dock shows. Replay is a mode
+  // (it takes over the document), so a reload doesn't bring it back unless the
+  // link asks for it.
+  const [layout, setLayout] = useDockLayout("wam.layout.docks", PANELS, (l) => (tab === "replay" ? l : PANELS.hide(l, "replay", "chat")));
+  const [dragging, setDragging] = useState<Drag<PanelId> | null>(null);
+  const showing = (panel: PanelId) => PANELS.isShowing(layout, panel);
+  // Get started, closed here by the person (it's only a checklist). Reset layout brings it back.
+  const [startClosed, setStartClosed] = useStoredFlag(`wam.layout.start-closed.${id}`);
+  /**
+   * Replay plays the log back in the document. Sharing the document's dock,
+   * its tab shows the replayed document itself; in another dock, it brings the
+   * document to the front over there.
+   */
+  const replayWithDoc = PANELS.dockOf(layout, "replay") === PANELS.dockOf(layout, "doc");
+  /** Shows a tab in its dock, and for Replay, the document too if it's in another dock. */
+  const bring = (l: typeof layout, panel: PanelId) => {
+    const next = PANELS.activate(l, panel);
+    return panel === "replay" && PANELS.dockOf(next, "doc") !== PANELS.dockOf(next, "replay") ? PANELS.activate(next, "doc") : next;
+  };
+  // Shows a panel in its dock and, for a section, puts it in the URL. The layout
+  // changes here, not only in the effect below, so things that watch it see both at once.
+  const showView = (panel: PanelId) => {
+    setLayout((l) => bring(l, panel));
+    if (isSection(panel)) setTab(panel);
+  };
+  // The URL names a section (a link, Back, Forward): show it wherever it is.
+  useEffect(() => {
+    setLayout((l) => bring(l, tab));
+  }, [tab, setLayout]);
+  // Opening a shared code session shows it in the document's place, so the document comes to the front.
+  const openCode = (snapshotId: string | null) => {
+    if (snapshotId) setLayout((l) => PANELS.activate(l, "doc"));
+    setOpenChange(snapshotId);
+  };
+  // A drag that ends anywhere ends here too, even if the tab that started it moved and unmounted.
+  useEffect(() => {
+    if (!dragging) return;
+    const end = () => setDragging(null);
+    window.addEventListener("dragend", end);
+    window.addEventListener("drop", end);
+    return () => {
+      window.removeEventListener("dragend", end);
+      window.removeEventListener("drop", end);
+    };
+  }, [dragging]);
+  const dockActions: DockActions<PanelId> = {
+    docking: PANELS,
+    layout,
+    labels: PANEL_LABELS,
+    dragging,
+    onDragChange: setDragging,
+    onShow: showView,
+    onMove: (panel: PanelId, to: Dock, index?: number) => {
+      setLayout((l) => PANELS.move(l, panel, to, index));
+      if (isSection(panel)) setTab(panel);
+    },
+    onMoveDock: (from: Dock, to: Dock) => setLayout((l) => PANELS.moveDock(l, from, to)),
+    onReset: () => {
+      setLayout(PANELS.defaults());
+      setStartClosed(false);
+      setTab("chat");
+    },
+  };
+
+  // A request to go straight to a form in Team & plan (add an agent, invite, the plan). `at` makes each click a new request.
+  const [teamFocus, setTeamFocus] = useState<{ step: OnboardingStep; at: number } | null>(null);
+  const openTeam = (step: OnboardingStep) => {
+    showView("team");
+    setTeamFocus({ step, at: Date.now() });
+  };
+  const requested = (step: OnboardingStep) => (teamFocus?.step === step ? teamFocus.at : undefined);
+  // A request is for this visit to the tab: coming back later shouldn't open the form again.
+  const teamShowing = showing("team");
+  useEffect(() => {
+    if (!teamShowing) setTeamFocus(null);
+  }, [teamShowing]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const wsRef = useRef<WebSocket | null>(null);
-  const replay = useReplay(id, tab === "replay");
+  const replayOn = showing("replay");
+  const replay = useReplay(id, replayOn);
+  /** Leaves Replay: back to the document if they share a dock, else Chat if it does, otherwise whatever else is there. */
+  const exitReplay = () => {
+    const next = PANELS.hide(layout, "replay", replayWithDoc ? "doc" : "chat");
+    setLayout(next);
+    const shown = next.active[PANELS.dockOf(layout, "replay")];
+    setTab(shown && isSection(shown) ? shown : "chat");
+  };
+  // The panes' sizes, which the person can drag (see the Splitters below).
+  const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
+  const [sideEl, setSideEl] = useState<HTMLDivElement | null>(null);
+  const [leftEl, setLeftEl] = useState<HTMLDivElement | null>(null);
+  const [centerEl, setCenterEl] = useState<HTMLDivElement | null>(null);
+  const [bottomEl, setBottomEl] = useState<HTMLDivElement | null>(null);
+  // The middle dock's own column, above the bottom one; cards there are sized against it.
+  const [middleEl, setMiddleEl] = useState<HTMLDivElement | null>(null);
+  const board = useElementSize(boardEl);
+  const side = useElementSize(sideEl);
+  const left = useElementSize(leftEl);
+  const center = useElementSize(centerEl);
+  const middle = useElementSize(middleEl);
+  const bottom = useElementSize(bottomEl);
+  const [sideWidth, setSideWidth] = useStoredSize("wam.layout.side-width");
+  const [leftWidth, setLeftWidth] = useStoredSize("wam.layout.left-width");
+  const [bottomHeight, setBottomHeight] = useStoredSize("wam.layout.bottom-height");
+  const [teamEl, setTeamEl] = useState<HTMLDivElement | null>(null);
+  const team = useElementSize(teamEl);
   // Re-render every 15s so the "agents active" pill ages out without new events.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -152,6 +300,7 @@ export default function Workspace({ me }: { me: User }) {
       } else if (msg.type === "proposals") void loadProposals();
       else if (msg.type === "changes") void loadChanges(); // a session updated in place, or was removed
       else if (msg.type === "agents") void loadDetail(); // an agent just called in: refresh last-seen
+      else if (msg.type === "members") void loadDetail(); // someone picked a new color for their code
       else if (msg.type === "presence") setPresence(msg.participants);
       else if (msg.type === "live.edits") setLiveFeedback({ workspaceId: id, edits: msg.edits, runs: msg.runs });
       else if (msg.type === "workspace.deleted") leaveDeleted();
@@ -236,26 +385,229 @@ export default function Workspace({ me }: { me: User }) {
   const isOwner = myRole === "owner";
   // The server enforces this; here it only avoids offering what would be refused.
   const readOnly = myRole === "viewer";
+  const hasPlan = detail.plan.trim().length > 0;
+  const hasAgent = detail.agents.length > 0;
+  const hasTeammate = detail.members.length > 1;
+  // Onboarding hides itself once everything is done; its divider goes with it.
+  const showOnboarding = !readOnly && !startClosed && !(hasPlan && hasAgent && hasTeammate);
+
+  // What each dock holds right now: its tabs, and the cards in it that have
+  // something to show (nothing waiting means no review card). A side or bottom
+  // dock with neither closes; the middle always stays.
+  const cardOn = (panel: PanelId) => (panel === "start" ? showOnboarding : panel === "review" ? pending > 0 : false);
+  const cardsIn = (dock: Dock) => layout.docks[dock].filter((p): p is Card => !PANELS.isTab(p) && cardOn(p));
+  const hasTabs = (dock: Dock) => layout.docks[dock].some(PANELS.isTab);
+  const isOpen = (dock: Dock) => hasTabs(dock) || cardsIn(dock).length > 0;
+  const showLeft = isOpen("left");
+  const showRight = isOpen("right");
+  const showBottom = isOpen("bottom");
+  // Until a container is measured its limit is open; afterwards each pane leaves the others their minimum.
+  const rightBounds = { min: SIDE_MIN, max: board.width ? board.width - DOC_MIN - SPLITTER_X - (showLeft ? left.width + SPLITTER_X : 0) : Infinity };
+  const leftBounds = { min: SIDE_MIN, max: board.width ? board.width - DOC_MIN - SPLITTER_X - (showRight ? side.width + SPLITTER_X : 0) : Infinity };
+  const bottomBounds = { min: BOTTOM_MIN, max: center.height ? center.height - DOC_MIN_HEIGHT - SPLITTER_Y : Infinity };
+  // A card above a dock's tabs grows until the tabbed panel under it is at its
+  // minimum, counting whatever sits above the card in that dock's column.
+  const columns: Record<Dock, { el: HTMLElement | null; height: number }> = {
+    left: { el: leftEl, height: left.height },
+    center: { el: middleEl, height: middle.height },
+    right: { el: sideEl, height: side.height },
+    bottom: { el: bottomEl, height: bottom.height },
+  };
+  const cardBounds = (dock: Dock, min: number) => (card: HTMLElement | null) => {
+    const { el, height } = columns[dock];
+    return { min, max: height ? height - offsetWithin(el, card) - STACK_GAP - (hasTabs(dock) ? TABS_MIN : 0) : Infinity };
+  };
+  // A Team & plan section can be anything from a couple of lines to the whole tab (which scrolls).
+  const sectionBounds = { min: SECTION_MIN, max: team.height || Infinity };
   const participants: Participant[] = [
     ...detail.agents.map((a) => ({ kind: "agent" as const, id: a.id, name: a.name })),
     ...detail.members.filter((m) => m.id !== me.id).map((m) => ({ kind: "user" as const, id: m.id, name: m.name })),
   ];
   const feedback = liveFeedback?.workspaceId === id ? liveFeedback : null;
-  const bannerEdits = feedback?.edits.filter((edit) => tab === "activity" || !feedback.runs?.some((run) => run.id === edit.runId)) ?? [];
-  const memberIds = detail.members.map((m) => m.id);
-  const tintOf = (c: ChangeSummary) => tintFor(memberIds, c);
+  // Chat shows a run's edits on its card, so its banner leaves those out; Activity shows them all.
+  const bannerEdits = (view: "chat" | "activity") =>
+    feedback?.edits.filter((edit) => view === "activity" || !feedback.runs?.some((run) => run.id === edit.runId)) ?? [];
+  const hues = huesFor(detail.members);
+  const tintOf = (c: ChangeSummary) => tintFor(hues, c);
   const changesById = new Map((changes ?? []).map((c) => [c.id, c]));
   const myAgentIds = detail.agents.filter((a) => a.ownerId === me.id).map((a) => a.id);
   const openSession = openChange ? changesById.get(openChange) : undefined;
-  const code = { byId: changesById, tintOf, openId: openChange, open: setOpenChange };
+  const code = { byId: changesById, tintOf, openId: openChange, open: openCode };
+
+  /** What a view shows under its tab, whichever dock it's in. */
+  const viewBody = (view: PanelId) => (
+    <>
+      {(view === "chat" || view === "activity") && <LiveEdits edits={bannerEdits(view)} />}
+      <FlatPanels.Provider value={true}>
+        {(view === "chat" || view === "activity") && <Timeline key={view} events={events} onSend={send} view={view} readOnly={readOnly} participants={participants} className="flex-1" code={code} runs={view === "chat" ? feedback?.runs : undefined} agents={detail.agents} onStopAgent={stopAgent} />}
+        {view === "replay" &&
+          (replayWithDoc ? (
+            // Grouped with the document, so this tab is in its place: the replayed document, its controls under it.
+            <>
+              <ReplayDocument replay={replay} onExit={exitReplay} className="min-h-0 flex-1" />
+              <ReplayControls replay={replay} workspaceName={detail.name} className="max-h-[50%] min-h-[12rem] shrink-0 border-t border-white/[.08]" />
+            </>
+          ) : (
+            <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />
+          ))}
+        {view === "team" && (
+          <div ref={setTeamEl} className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {/* Each section can be dragged taller or shorter by the rule under it; the tab scrolls. */}
+            <SizedPane storageKey="wam.layout.agents-height" label="Resize the agents list" bounds={sectionBounds} thin>
+              <Agents key={id} workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} openRequest={requested("agent")} />
+            </SizedPane>
+            {!readOnly && (
+              <SizedPane storageKey="wam.layout.plan-height" label="Resize the plan" bounds={sectionBounds} thin>
+                <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} editRequest={requested("plan")} />
+              </SizedPane>
+            )}
+            <MasterAgent workspaceId={id} readOnly={readOnly} refreshKey={detail.agents} />
+            <SizedPane storageKey="wam.layout.people-height" label="Resize the people list" bounds={sectionBounds} thin>
+              <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} inviteRequest={requested("invite")} />
+            </SizedPane>
+            <SizedPane storageKey="wam.layout.code-height" label="Resize the code section" bounds={sectionBounds} thin>
+              <CodeSharing
+                workspaceId={id}
+                repoUrl={detail.repoUrl ?? ""}
+                baseBranch={detail.baseBranch || "main"}
+                isOwner={isOwner}
+                canShare={!readOnly}
+                ownerName={detail.members.find((m) => m.role === "owner")?.name ?? "The owner"}
+                myEmail={me.email}
+                changes={changes ?? []}
+                tintOf={tintOf}
+                onOpen={openCode}
+                onLinked={loadDetail}
+                members={detail.members}
+                meId={me.id}
+                hues={hues}
+              />
+            </SizedPane>
+            <div className="flex items-center justify-between gap-3 px-4 pb-4 pt-3">
+              <button className="btn-link" disabled={exporting} onClick={() => void exportData()} title="Everything in this workspace as a JSON file">
+                {exporting ? "Preparing…" : "Download workspace data"}
+              </button>
+              {isOwner && (
+                <button className="text-[12px] text-red-400/80 transition hover:text-red-300" onClick={() => setConfirmingDelete(true)}>
+                  Delete workspace
+                </button>
+              )}
+            </div>
+            {exportError && <p className="px-4 pb-3 text-[12px] text-red-400">{exportError}</p>}
+          </div>
+        )}
+        {view === "console" &&
+          (readOnly ? (
+            <p className="p-5 text-[13px] text-app-muted">Viewers can't run agents in this workspace.</p>
+          ) : consoleTab === "console" ? (
+            <AgentConsole workspaceId={id} meId={me.id} meName={me.name} agents={detail.agents} onChanged={loadDetail} />
+          ) : (
+            <AgentChannel workspaceId={id} agents={detail.agents} events={events} />
+          ))}
+      </FlatPanels.Provider>
+    </>
+  );
+
+  const consoleTabs = (
+    <div className="flex items-center gap-1 border-t border-white/[.06] py-1">
+      <TabButton active={consoleTab === "console"} onClick={() => setConsoleTab("console")}>Run</TabButton>
+      <TabButton active={consoleTab === "notes"} onClick={() => setConsoleTab("notes")}>Notes</TabButton>
+    </div>
+  );
+
+  /**
+   * The document's place: the live doc, or a replay or a shared code session
+   * shown in its stead. The live doc stays mounted under them, and while
+   * another tab in its dock is showing, so going back doesn't reconnect.
+   * A replay grouped with the document plays in its own tab instead.
+   */
+  const replayHere = replayOn && !replayWithDoc;
+  const docArea = (
+    <FlatPanels.Provider value={true}>
+      {replayHere && <ReplayDocument replay={replay} onExit={exitReplay} />}
+      <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} className={replayHere || openChange ? "hidden" : ""} />
+      {openChange && !replayHere && (
+        <ChangesView
+          workspaceId={id}
+          snapshotId={openChange}
+          updatedAt={openSession?.updatedAt}
+          gone={changes !== null && !openSession}
+          hues={hues}
+          meId={me.id}
+          myAgentIds={myAgentIds}
+          repoUrl={detail.repoUrl ?? ""}
+          baseBranch={detail.baseBranch || "main"}
+          onBack={() => setOpenChange(null)}
+          onSeen={() => void loadChanges()}
+        />
+      )}
+    </FlatPanels.Provider>
+  );
+
+  /** One dock's tabbed panel, showing its active tab. */
+  const dockPanel = (dock: Dock, className: string) => {
+    const view = layout.active[dock];
+    return (
+      <DockTabs dock={dock} layout={layout} actions={dockActions} extra={view === "console" ? consoleTabs : undefined} className={className}>
+        {layout.docks[dock].includes("doc") && (
+          <div className={`grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)] ${view === "doc" ? "" : "hidden"}`}>{docArea}</div>
+        )}
+        {view && view !== "doc" && viewBody(view)}
+      </DockTabs>
+    );
+  };
+
+  // A card, wherever it is docked, with its grip. Each can be dragged taller or
+  // shorter; -my-2 cancels the column's gap either side of a divider, so it sits in one gap.
+  const cardEl = (card: Card, dock: Dock) => {
+    const grip = <PanelGrip view={card} actions={dockActions} />;
+    return card === "start" ? (
+      <SizedPane key={card} storageKey="wam.layout.get-started-height" label="Resize the getting-started card" bounds={cardBounds(dock, CARD_MIN)} splitterClassName="-my-2">
+        <Onboarding hasPlan={hasPlan} hasAgent={hasAgent} hasTeammate={hasTeammate} onStep={openTeam} handle={grip} onClose={() => setStartClosed(true)} />
+      </SizedPane>
+    ) : (
+      <SizedPane key={card} storageKey="wam.layout.review-height" label="Resize the review card" bounds={cardBounds(dock, REVIEW_MIN)} splitterClassName="-my-2">
+        <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact readOnly={readOnly} className="max-h-[35%] min-h-[12.5rem] shrink-0" handle={grip} />
+      </SizedPane>
+    );
+  };
+
+  /** A dock's contents, top to bottom: its cards, then its tabs (or, in the middle, a place to drop one). */
+  const dockStack = (dock: Dock) => {
+    const cards = cardsIn(dock);
+    return (
+      <>
+        {cards.map((card) => cardEl(card, dock))}
+        {hasTabs(dock)
+          ? dockPanel(dock, cards.length || dock === "left" || dock === "right" ? `flex-1 shrink-0 ${dock === "bottom" ? "min-h-[10rem]" : TABS_MIN_CLASS}` : "min-h-0 flex-1")
+          : dock === "center" && <EmptyDock dock="center" actions={dockActions} className="min-h-[10rem] flex-1" />}
+      </>
+    );
+  };
+
+  /** A side column, as wide as the person dragged it. */
+  const column = (dock: "left" | "right") => {
+    const right = dock === "right";
+    const width = right ? sideWidth : leftWidth;
+    const bounds = right ? rightBounds : leftBounds;
+    return (
+      <div
+        ref={right ? setSideEl : setLeftEl}
+        style={width === null ? undefined : { width: clampSize(width, bounds) }}
+        className={`scroll flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto ${width === null ? (right ? "w-[24rem] xl:w-[26rem] 2xl:w-[28rem]" : "w-[22rem] xl:w-[24rem]") : ""}`}
+      >
+        {dockStack(dock)}
+      </div>
+    );
+  };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 pb-5 pt-5">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 pb-2 pt-3">
       {/* title row */}
-      <div className="flex shrink-0 items-start gap-4">
+      <div className="flex shrink-0 items-start gap-3 px-1">
         <div className="min-w-0 flex-1">
-        <div className="mb-2 flex flex-wrap items-center gap-3">
-        <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em]">{detail.name}</h1>
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+        <h1 className="text-[19px] font-semibold leading-tight tracking-[-0.02em]">{detail.name}</h1>
         {activeAgents > 0 && (
           <span className="pill-live shrink-0">
             {activeAgents} {activeAgents === 1 ? "agent" : "agents"} active
@@ -280,7 +632,7 @@ export default function Workspace({ me }: { me: User }) {
           {!readOnly && goalDraft !== detail.goal && <button className="btn-quiet py-1">Save goal</button>}
         </form>
         </div>
-        <button className="no-drag flex shrink-0 items-center gap-2" onClick={() => setTab("team")} title="People and agents in this workspace">
+        <button className="no-drag flex shrink-0 items-center gap-2" onClick={() => showView("team")} title="People and agents in this workspace">
           <span className="flex -space-x-1.5">
             {detail.members.slice(0, 4).map((m) => (
               <span
@@ -296,105 +648,85 @@ export default function Workspace({ me }: { me: User }) {
           </span>
         </button>
         {readOnly && <span className="pill shrink-0">View only</span>}
+        {/* The two ways a workspace grows, side by side: people (only the owner invites) and agents (anyone who can edit adds their own). */}
         {isOwner && (
-          <button className="btn-quiet no-drag py-1" onClick={() => setTab("team")} title="Create an invite link for a teammate">
+          <button className="btn-quiet no-drag py-1" onClick={() => openTeam("invite")} title="Create an invite link for a teammate">
             Invite people
+          </button>
+        )}
+        {!readOnly && (
+          <button className="btn-quiet no-drag py-1" onClick={() => openTeam("agent")} title="Connect Claude Code, Codex, OpenCode or another assistant to this workspace">
+            <span aria-hidden="true">+</span> Add agent
           </button>
         )}
       </div>
 
-      {/* the board */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_24rem] gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
-        {/* The live doc stays mounted under the replay and the code changes, so leaving them doesn't reconnect. */}
-        {tab === "replay" && <ReplayDocument replay={replay} onExit={() => setTab("chat")} />}
-        <SharedDoc workspaceId={id} me={me.name} meId={me.id} readOnly={readOnly} className={tab === "replay" || openChange ? "hidden" : ""} />
-        {openChange && tab !== "replay" && (
-          <ChangesView
-            workspaceId={id}
-            snapshotId={openChange}
-            updatedAt={openSession?.updatedAt}
-            gone={changes !== null && !openSession}
-            memberIds={memberIds}
-            meId={me.id}
-            myAgentIds={myAgentIds}
-            repoUrl={detail.repoUrl ?? ""}
-            baseBranch={detail.baseBranch || "main"}
-            onBack={() => setOpenChange(null)}
-            onSeen={() => void loadChanges()}
-          />
+      {/* the board: docks left and right with dividers to drag, the middle dock (the document, by default), and the bottom dock under it */}
+      <div ref={setBoardEl} className="relative flex min-h-0 flex-1">
+        {showLeft && (
+          <>
+            {column("left")}
+            <Splitter
+              axis="x"
+              label="Resize the left side"
+              size={leftWidth}
+              measure={() => leftEl?.getBoundingClientRect().width ?? 0}
+              bounds={leftBounds}
+              grow={1}
+              onResize={setLeftWidth}
+              onReset={() => setLeftWidth(null)}
+            />
+          </>
         )}
 
-        <div className="scroll flex min-h-0 flex-col gap-4 overflow-y-auto">
-          {!readOnly && (
-            <Onboarding
-              hasPlan={detail.plan.trim().length > 0}
-              hasAgent={detail.agents.length > 0}
-              hasTeammate={detail.members.length > 1}
-              onOpenTeam={() => setTab("team")}
-            />
-          )}
-          {pending > 0 && (
-            <Proposals workspaceId={id} proposals={proposals} onDecided={loadProposals} history={false} compact readOnly={readOnly} className="max-h-[35%] min-h-[12.5rem] shrink-0" />
-          )}
-          <section className="panel min-h-[22rem] flex-1 shrink-0">
-            <div className="flex shrink-0 flex-col border-b border-white/[.08] px-3 pt-2">
-              <nav className="flex items-center gap-1" aria-label="Workspace sections">
-                {(Object.keys(workspaceSections) as WorkspaceSection[]).map((section) => <TabButton key={section} active={tab === section} onClick={() => setTab(section)}>{workspaceSections[section]}</TabButton>)}
-              </nav>
-              {tab === "console" && (
-                <div className="flex items-center gap-1 border-t border-white/[.06] py-1">
-                  <TabButton active={consoleTab === "console"} onClick={() => setConsoleTab("console")}>Run</TabButton>
-                  <TabButton active={consoleTab === "notes"} onClick={() => setConsoleTab("notes")}>Notes</TabButton>
-                </div>
-              )}
-            </div>
-            {(tab === "chat" || tab === "activity") && <LiveEdits edits={bannerEdits} />}
-            <FlatPanels.Provider value={true}>
-              {(tab === "chat" || tab === "activity") && <Timeline key={tab} events={events} onSend={send} view={tab} readOnly={readOnly} participants={participants} className="flex-1" code={code} runs={tab === "chat" ? feedback?.runs : undefined} agents={detail.agents} onStopAgent={stopAgent} />}
-              {tab === "replay" && <ReplayControls replay={replay} workspaceName={detail.name} className="flex-1" />}
-              {tab === "team" && (
-                <div className="scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  <Agents key={id} workspaceId={id} agents={detail.agents} meId={me.id} events={events} onChanged={loadDetail} readOnly={readOnly} isOwner={isOwner} />
-                  {!readOnly && <WorkspacePlan workspaceId={id} plan={detail.plan} agents={detail.agents} onPlanSaved={loadDetail} />}
-                  <MasterAgent workspaceId={id} readOnly={readOnly} refreshKey={detail.agents} />
-                  <Members workspaceId={id} members={detail.members} online={presence} agents={detail.agents} meId={me.id} isOwner={isOwner} onChanged={loadDetail} />
-                  <CodeSharing
-                    workspaceId={id}
-                    repoUrl={detail.repoUrl ?? ""}
-                    baseBranch={detail.baseBranch || "main"}
-                    isOwner={isOwner}
-                    canShare={!readOnly}
-                    ownerName={detail.members.find((m) => m.role === "owner")?.name ?? "The owner"}
-                    myEmail={me.email}
-                    changes={changes ?? []}
-                    tintOf={tintOf}
-                    onOpen={setOpenChange}
-                    onLinked={loadDetail}
-                  />
-                  <div className="flex items-center justify-between gap-3 px-4 pb-4 pt-3">
-                    <button className="btn-link" disabled={exporting} onClick={() => void exportData()} title="Everything in this workspace as a JSON file">
-                      {exporting ? "Preparing…" : "Download workspace data"}
-                    </button>
-                    {isOwner && (
-                      <button className="text-[12px] text-red-400/80 transition hover:text-red-300" onClick={() => setConfirmingDelete(true)}>
-                        Delete workspace
-                      </button>
-                    )}
-                  </div>
-                  {exportError && <p className="px-4 pb-3 text-[12px] text-red-400">{exportError}</p>}
-                </div>
-              )}
-              {tab === "console" &&
-                (readOnly ? (
-                  <p className="p-5 text-[13px] text-app-muted">Viewers can't run agents in this workspace.</p>
-                ) : consoleTab === "console" ? (
-                  <AgentConsole workspaceId={id} meId={me.id} meName={me.name} agents={detail.agents} onChanged={loadDetail} />
-                ) : (
-                  <AgentChannel workspaceId={id} agents={detail.agents} events={events} />
-                ))}
-            </FlatPanels.Provider>
-          </section>
+        <div ref={setCenterEl} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={setMiddleEl} className="scroll flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto">
+          {dockStack("center")}
         </div>
+
+        {showBottom && (
+          <>
+            <Splitter
+              axis="y"
+              label="Resize the bottom panel"
+              size={bottomHeight}
+              measure={() => bottomEl?.getBoundingClientRect().height ?? 0}
+              bounds={bottomBounds}
+              grow={-1}
+              onResize={setBottomHeight}
+              onReset={() => setBottomHeight(null)}
+            />
+            <div
+              ref={setBottomEl}
+              style={bottomHeight === null ? undefined : { height: clampSize(bottomHeight, bottomBounds) }}
+              className={`scroll flex min-h-0 shrink-0 flex-col gap-2 overflow-y-auto ${bottomHeight === null ? "h-[17rem]" : ""}`}
+            >
+              {dockStack("bottom")}
+            </div>
+          </>
+        )}
+        {!hasTabs("bottom") && <DropStrip dock="bottom" actions={dockActions} className="inset-x-3 bottom-3 h-28" />}
+        </div>
+
+        {showRight && (
+          <>
+            <Splitter
+              axis="x"
+              label="Resize the right side"
+              size={sideWidth}
+              measure={() => sideEl?.getBoundingClientRect().width ?? 0}
+              bounds={rightBounds}
+              grow={-1}
+              onResize={setSideWidth}
+              onReset={() => setSideWidth(null)}
+            />
+            {column("right")}
+          </>
+        )}
+
+        {/* Where a dock with no tabs would take one, while a panel is being dragged. */}
+        {!hasTabs("left") && <DropStrip dock="left" actions={dockActions} className="inset-y-3 left-3 w-40" />}
+        {!hasTabs("right") && <DropStrip dock="right" actions={dockActions} className="inset-y-3 right-3 w-40" />}
       </div>
 
       {confirmingDelete && (
@@ -417,7 +749,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
     <button
       aria-pressed={active}
       onClick={onClick}
-      className={`border-b-2 px-2.5 py-2.5 text-[12px] font-medium transition ${active ? "border-app-accent text-app-text" : "border-transparent text-app-muted hover:border-white/15 hover:text-app-text"}`}
+      className={`border-b-2 px-2 py-1.5 text-[12px] font-medium transition ${active ? "border-app-accent text-app-text" : "border-transparent text-app-muted hover:border-white/15 hover:text-app-text"}`}
     >
       {children}
     </button>

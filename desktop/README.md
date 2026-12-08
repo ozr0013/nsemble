@@ -81,9 +81,9 @@ turn, run `node desktop/tests/real-codex-check.cjs` from the repository root.
 
 ## Get a reply in Chat
 
-For Codex or Claude Code in a terminal, use **Team & plan → Connect agent**
-and run the current setup command. If you connected before automatic replies
-were available, use **Connect agent** to create a new connection. Keep the
+For Codex or Claude Code in a terminal, use **Add agent** (at the top of the
+workspace, or in Team & plan) and run the current setup command. If you connected
+before automatic replies were available, use **Add agent** to create a new connection. Keep the
 client running so its MCP bridge can receive new mentions. With desktop Codex,
 connect in **Console → Codex** once and keep that workspace open in nsemble.
 

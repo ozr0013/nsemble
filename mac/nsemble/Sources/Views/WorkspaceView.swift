@@ -67,7 +67,7 @@ struct WorkspaceView: View {
                 }
                 .font(.callout)
                 .padding(10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .padding(12)
             }
         }
@@ -101,7 +101,7 @@ struct ContextColumn: View {
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 90, maxHeight: 200)
                         .padding(6)
-                        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     HStack {
                         Text("Agents read this through wam_context.").font(.caption2).foregroundStyle(.tertiary)
                         Spacer()

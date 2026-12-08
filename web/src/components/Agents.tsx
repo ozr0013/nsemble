@@ -3,6 +3,7 @@ import { api, type AgentInfo, type ControlAction, type WamEvent } from "../lib/a
 import Panel, { clock } from "./Panel";
 import { detail as describe } from "./Timeline";
 import AgentSetup from "./AgentSetup";
+import { firstFocusable, reveal } from "../lib/reveal";
 
 /** Attach your own assistant. The token is shown once, at creation. */
 export default function Agents({
@@ -13,6 +14,7 @@ export default function Agents({
   onChanged,
   readOnly = false,
   isOwner = false,
+  openRequest,
 }: {
   workspaceId: string;
   agents: AgentInfo[];
@@ -22,10 +24,28 @@ export default function Agents({
   readOnly?: boolean;
   /** Whether I own the workspace, which lets me change any agent's trust. */
   isOwner?: boolean;
+  /** Changes each time someone asks to add an agent from elsewhere (the header, Get started): opens the setup and goes to it. */
+  openRequest?: number;
 }) {
   const [adding, setAdding] = useState(false);
   const setupId = useId();
   const setupButton = useRef<HTMLButtonElement>(null);
+  // Set by a request, cleared once the setup is open on screen to go to.
+  const pendingReveal = useRef(false);
+
+  useEffect(() => {
+    if (!openRequest || readOnly) return;
+    pendingReveal.current = true;
+    setAdding(true);
+  }, [openRequest, readOnly]);
+
+  // Runs in the same commit when the setup was already open, otherwise once it opens.
+  useEffect(() => {
+    if (!adding || !pendingReveal.current) return;
+    pendingReveal.current = false;
+    const setup = document.getElementById(setupId);
+    reveal(setup, firstFocusable(setup));
+  }, [adding, openRequest, setupId]);
   // The agent being given a new task, and the task as typed.
   const [redirecting, setRedirecting] = useState<string | null>(null);
   const [instruction, setInstruction] = useState("");
@@ -65,7 +85,7 @@ export default function Agents({
       className="shrink-0"
       right={readOnly ? undefined : (
         <button ref={setupButton} type="button" className="btn-go px-3" aria-expanded={adding} aria-controls={setupId} onClick={() => setAdding((open) => !open)}>
-          <span aria-hidden="true">{adding ? "−" : "+"}</span> Connect agent
+          <span aria-hidden="true">{adding ? "−" : "+"}</span> Add agent
         </button>
       )}
       bodyClassName="px-4 py-2"
@@ -81,7 +101,21 @@ export default function Agents({
         />
       )}
 
-      {agents.length === 0 && !adding && <p className="py-1 text-[12.5px] text-app-muted">No agents connected yet.</p>}
+      {agents.length === 0 && !adding && (
+        <div className="space-y-1.5 py-1 text-[12.5px] leading-relaxed text-app-muted">
+          <p>No agents yet.</p>
+          {!readOnly && (
+            <>
+              <p>
+                An agent is an AI assistant you already use, like Claude Code, Codex or OpenCode, connected to this
+                workspace. It reads along and proposes changes, and by default nothing it proposes lands until someone
+                here approves it.
+              </p>
+              <button type="button" className="btn-link" onClick={() => { pendingReveal.current = true; setAdding(true); }}>Add your first agent</button>
+            </>
+          )}
+        </div>
+      )}
 
       <ul className="space-y-1.5">
         {agents.map((a) => {
@@ -90,7 +124,7 @@ export default function Agents({
           const held = a.control && a.control.state !== "running" ? a.control.state : null;
           const mine = a.ownerId === meId;
           return (
-            <li key={a.id} className="group rounded-lg px-1.5 py-1 text-[13px]">
+            <li key={a.id} className="group rounded px-1.5 py-1 text-[13px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2">
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${act === "live" ? "bg-app-accent shadow-[0_0_0_3px_rgba(255,107,71,.22)]" : act === "recent" ? "bg-amber-300" : "bg-white/15"}`} />

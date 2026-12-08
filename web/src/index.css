@@ -177,7 +177,7 @@ body {
 .workspace-document ol { @apply mb-5 list-decimal space-y-1 pl-5; }
 .workspace-document li::marker { color: #a9a69e; }
 .workspace-document code { @apply rounded bg-white/[.07] px-1 py-0.5 font-mono text-[12px]; }
-.workspace-document pre { @apply mb-5 overflow-auto rounded-lg border border-white/10 bg-black/20 p-4 text-[12px] leading-relaxed; }
+.workspace-document pre { @apply mb-5 overflow-auto rounded border border-white/10 bg-black/20 p-3 text-[12px] leading-relaxed; }
 .workspace-document pre code { @apply bg-transparent p-0; }
 .workspace-document > :first-child { margin-top: 0; }
 
@@ -185,23 +185,32 @@ body {
   .app .animate-ping { animation: none; }
 }
 
-/* The landing page's glass-panel, tuned for long reading: a faint sheen on
-   the top edge, the backdrop blurred through, a soft shadow beneath. */
+/* Apple's continuous corners: a squircle, whose curve eases into the straight
+   edge instead of meeting it at an angle, so corners look smooth rather than
+   stamped on. Where a browser can't draw one (Safari and Firefox for now, and
+   the desktop app until its Electron is on Chromium 139+), corners stay
+   circular at Tailwind's sizes. Circles stay circles. */
+@supports (corner-shape: squircle) {
+  .app {
+    --radius-sm: 3px;
+    --radius: 6px;
+    --radius-md: 9px;
+    --radius-lg: 12px;
+    --radius-xl: 18px;
+  }
+  .app :is([class*="rounded"], .panel, .field, .btn-go, .btn-quiet, .btn-danger, .pill, .pill-amber, .pill-live, .mono-block, .workspace-document :is(pre, code)):not(.rounded-full) {
+    corner-shape: squircle;
+  }
+}
+
+/* A flat surface with a hairline border and small corners, like an editor's
+   panes: it reads as structure, not decoration, and packs tightly. */
 .panel {
-  @apply flex min-h-0 flex-col overflow-hidden rounded-[22px];
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 120px),
-    rgba(18, 18, 20, 0.7);
-  -webkit-backdrop-filter: blur(24px) saturate(125%);
-  backdrop-filter: blur(24px) saturate(125%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 24px 60px rgba(0, 0, 0, 0.35);
+  @apply flex min-h-0 flex-col overflow-hidden rounded border border-white/[.08] bg-app-surface;
 }
 
 .panel-head {
-  @apply flex shrink-0 items-center justify-between gap-3 border-b border-white/[.06] px-5 py-3;
+  @apply flex shrink-0 items-center justify-between gap-2 border-b border-white/[.06] px-3 py-2;
 }
 
 .label {
@@ -209,17 +218,17 @@ body {
 }
 
 .field {
-  @apply w-full rounded-xl bg-white/[.06] px-3.5 py-2 text-[13px] text-app-text outline-none ring-1 ring-white/[.08]
+  @apply w-full rounded bg-white/[.05] px-2.5 py-1.5 text-[13px] text-app-text outline-none ring-1 ring-white/[.09]
     transition placeholder:text-app-faint focus:ring-white/25 disabled:opacity-50;
 }
 
 .btn-go {
-  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-app-text px-4 py-1.5 text-[12.5px] font-medium
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded bg-app-text px-3 py-1 text-[12.5px] font-medium
     text-app-bg transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-30;
 }
 
 .btn-quiet {
-  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-white/[.07] px-4 py-1.5 text-[12.5px] text-app-muted
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded bg-white/[.06] px-3 py-1 text-[12.5px] text-app-muted
     ring-1 ring-white/[.08] transition hover:bg-white/[.1] hover:text-app-text disabled:cursor-not-allowed disabled:opacity-40;
 }
 
@@ -230,7 +239,7 @@ body {
 /* The confirm button of a destructive dialog. Red, not the orange accent,
    which means live and approved. */
 .btn-danger {
-  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-red-500/85 px-4 py-1.5 text-[12.5px] font-medium
+  @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded bg-red-500/85 px-3 py-1 text-[12.5px] font-medium
     text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40;
 }
 
@@ -253,15 +262,15 @@ body {
 }
 
 .pill {
-  @apply inline-flex items-center rounded-full bg-white/[.06] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-app-muted;
+  @apply inline-flex items-center rounded-sm bg-white/[.06] px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-app-muted;
 }
 
 .pill-amber {
-  @apply inline-flex items-center rounded-full bg-amber-400/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-amber-300;
+  @apply inline-flex items-center rounded-sm bg-amber-400/15 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-amber-300;
 }
 
 .pill-live {
-  @apply inline-flex items-center gap-1.5 rounded-full bg-app-accent/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-app-accent;
+  @apply inline-flex items-center gap-1.5 rounded-sm bg-app-accent/15 px-1.5 py-px font-mono text-[10px] uppercase tracking-wide text-app-accent;
 }
 
 .seq {
@@ -269,7 +278,7 @@ body {
 }
 
 .mono-block {
-  @apply rounded-lg bg-black/30 p-2.5 font-mono text-[11.5px] leading-snug text-app-text/90;
+  @apply rounded bg-black/30 p-2 font-mono text-[11.5px] leading-snug text-app-text/90;
 }
 
 .scroll {

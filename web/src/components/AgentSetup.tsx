@@ -73,7 +73,7 @@ export default function AgentSetup({ id, open, workspaceId, agents, onChanged, o
 
   return (
     <div id={id} hidden={!open}>
-      <section aria-label="Connect agent" className="mb-3 space-y-3 rounded-xl border border-white/15 bg-white/[.045] p-3">
+      <section aria-label="Add agent" className="mb-3 space-y-3 rounded border border-white/15 bg-white/[.045] p-3">
         {!issued && <div>
           <p id={`${id}-client`} className="mb-2 text-[12px] text-app-muted">Choose your agent</p>
           <div role="group" aria-labelledby={`${id}-client`} className="flex flex-wrap gap-2">
@@ -83,7 +83,7 @@ export default function AgentSetup({ id, open, workspaceId, agents, onChanged, o
                 type="button"
                 aria-pressed={client?.id === option.id}
                 disabled={busy}
-                className="rounded-lg border border-white/[.16] px-3 py-1.5 text-[12px] font-medium text-app-text transition hover:bg-white/10 aria-pressed:border-app-accent/60 aria-pressed:bg-app-accent/10 aria-pressed:text-app-accent disabled:opacity-50"
+                className="rounded border border-white/[.16] px-3 py-1.5 text-[12px] font-medium text-app-text transition hover:bg-white/10 aria-pressed:border-app-accent/60 aria-pressed:bg-app-accent/10 aria-pressed:text-app-accent disabled:opacity-50"
                 onClick={() => { setClient(option); setError(""); }}
               >
                 {option.name}
@@ -130,7 +130,7 @@ export default function AgentSetup({ id, open, workspaceId, agents, onChanged, o
               <CopySetupText value={prompt} label="Copy starter prompt" onError={() => setShowPrompt(true)} />
               {showPrompt && <p className="w-full text-app-text">{prompt}</p>}
             </div>
-            <details className="rounded-lg border border-white/10 px-3 py-2">
+            <details className="rounded border border-white/10 px-3 py-2">
               <summary className="cursor-pointer text-app-muted">Show one-time token</summary>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <code className="min-w-0 flex-1 break-all text-app-text">{issued.token}</code>

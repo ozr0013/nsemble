@@ -10,6 +10,7 @@ export const FlatPanels = createContext(false);
 export default function Panel({
   label,
   right,
+  handle,
   children,
   className = "",
   bodyClassName = "",
@@ -17,6 +18,8 @@ export default function Panel({
 }: {
   label: ReactNode;
   right?: ReactNode;
+  /** Before the label: a grip to drag the panel somewhere else (components/Dock.tsx). */
+  handle?: ReactNode;
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
@@ -27,8 +30,11 @@ export default function Panel({
   return (
     <section className={`${flat ? "flex min-h-0 flex-col" : "panel"} ${className}`}>
       {(!flat || flatHeader) && (
-        <div className={flat ? "flex shrink-0 items-center justify-between gap-3 px-4 pb-1 pt-3" : "panel-head"}>
-          <span className="label truncate">{label}</span>
+        <div className={flat ? "flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-2" : "panel-head"}>
+          <span className="flex min-w-0 items-center gap-1.5">
+            {handle}
+            <span className="label truncate">{label}</span>
+          </span>
           {right && <span className="flex shrink-0 items-center gap-2">{right}</span>}
         </div>
       )}

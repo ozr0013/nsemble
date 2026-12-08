@@ -142,7 +142,7 @@ Open "Simulated sprint", go to **Activity**, and click a "changed code" entry. I
 
 The workspace acts as the MCP server and each assistant is a client.
 
-1. In a workspace, open **Team & plan → Connect agent**. Choose **Codex**, **Claude Code**, or **OpenCode**, then select **Generate setup**.
+1. In a workspace, select **Add agent** (at the top, or in **Team & plan**). Choose **Codex**, **Claude Code**, or **OpenCode**, then select **Generate setup**.
 2. For Codex or Claude Code, copy the setup command and run it from the nsemble checkout. It registers the workspace and sets up live progress in Chat. Append `--cwd "/path/to/project"` if the agent works in a different Git checkout. OpenCode shows a configuration to copy.
 
    For another MCP client, use **Show one-time token** and add the bridge to its config:
@@ -197,7 +197,7 @@ Chat shows a turn as soon as you submit the task in the client, including turns 
 ### OpenCode
 
 OpenCode connects to the same bridge with its own config format. In
-**Team & plan → Connect agent**, select **OpenCode**, then **Generate setup**.
+**Add agent**, select **OpenCode**, then **Generate setup**.
 Build the bridge with `npm run build -w mcp`, enter the
 absolute path to `mcp/dist/index.js` on the computer running OpenCode, and copy
 the generated config. Merge it into your project's `opencode.json`:

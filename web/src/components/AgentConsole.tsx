@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useMessageBox } from "./Splitter";
 import { api, type AgentInfo } from "../lib/api";
 import { desktop, isDesktop } from "../lib/desktop";
 import { PROVIDERS, runAgent, type ConsoleItem, type Provider } from "../lib/agent";
@@ -39,6 +40,8 @@ function ModelConsole({
   onChanged: () => void;
 }) {
   const [provider, setProvider] = useState<Provider>("openai");
+  // The task box can be dragged taller by its top edge.
+  const box = useMessageBox("wam.layout.console-box-height", "Resize the task box");
   const [model, setModel] = useState(PROVIDERS.openai.defaultModel);
   const [models, setModels] = useState<string[]>([]);
   const [apiKey, setApiKey] = useState("");
@@ -171,7 +174,7 @@ function ModelConsole({
             <button className="btn-quiet py-1" onClick={loadModels}>Load models</button>
           </div>
           <p className="text-[11px] leading-snug text-app-faint">
-            To connect an agent you run separately, use Team &amp; plan → Connect agent.
+            To connect an agent you run separately, use Add agent at the top of the workspace.
           </p>
           <div className="flex items-center justify-between gap-2 text-[12px]">
             {attached ? (
@@ -201,9 +204,10 @@ function ModelConsole({
         <div ref={bottom} />
       </div>
 
-      <form className="flex shrink-0 gap-2 border-t border-white/[.06] p-2.5" onSubmit={(e) => { e.preventDefault(); void run(); }}>
+      {box.divider}
+      <form className={`flex shrink-0 gap-2 p-2.5 ${box.sized ? "items-end" : ""}`} onSubmit={(e) => { e.preventDefault(); void run(); }}>
         <textarea
-          className="field min-h-[2.4rem] max-h-32 flex-1"
+          ref={box.ref} style={box.style} className={`field flex-1 ${box.sized ? "" : "min-h-[2.4rem] max-h-32"}`}
           rows={1}
           placeholder={ready ? "What should the agent do? ⌘↵ to run" : "Finish setup above, then give the agent a task"}
           value={task}
@@ -225,7 +229,7 @@ function Item({ item }: { item: ConsoleItem }) {
   switch (item.kind) {
     case "user":
       return (
-        <div className="mb-2 rounded-lg bg-white/[.04] p-2">
+        <div className="mb-2 rounded bg-white/[.04] p-2">
           <div className="label">{item.title}</div>
           <div className="mt-0.5 whitespace-pre-wrap">{item.body}</div>
         </div>

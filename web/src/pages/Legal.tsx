@@ -50,7 +50,8 @@ export function Privacy() {
           only as a one-way hash (bcrypt); we never store or see the password itself.
         </li>
         <li>
-          <strong>Workspaces:</strong> each workspace's name, goal and plan, who its members are, and who owns it.
+          <strong>Workspaces:</strong> each workspace's name, goal and plan, who its members are, who owns it, and the
+          color each member picked for their shared code there, if they picked one.
         </li>
         <li>
           <strong>Activity:</strong> every workspace keeps a timeline of what happened in it: messages, proposals and the
@@ -94,6 +95,10 @@ export function Privacy() {
       <ul>
         <li>
           Your sign-in token, in a cookie and in your browser's local storage. It lasts 30 days, or until you sign out.
+        </li>
+        <li>
+          How you arranged the workspace screen: the sizes you dragged its panels to, where you moved each one, and the cards you closed,
+          in your browser's local storage. It never leaves your device.
         </li>
         <li>
           In the desktop app: the server address and your settings, plus any AI provider API keys and agent tokens you

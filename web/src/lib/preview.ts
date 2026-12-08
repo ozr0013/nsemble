@@ -187,6 +187,12 @@ export async function previewRequest(path: string, init: RequestInit = {}): Prom
     } else if (resource === "members" && method === "PATCH") {
       room.detail.members = room.detail.members.map((member) => member.id === itemId ? { ...member, role: body.role } : member);
       result = { ok: true };
+    } else if (resource === "code-color" && method === "PUT") {
+      if (body.hue !== null && room.detail.members.some((m) => m.id !== previewUser.id && m.codeHue === body.hue)) {
+        throw new Error("someone in this workspace already uses that color");
+      }
+      room.detail.members = room.detail.members.map((member) => member.id === previewUser.id ? { ...member, codeHue: body.hue } : member);
+      result = { ok: true };
     }
     else if (resource === "coordinator") {
       // The master agent, faked: it "starts" and runs, but no model is called and the key is dropped.

@@ -1,7 +1,8 @@
 import { isUIPreview } from "./preview-mode";
 
 export type User = { id: string; name: string; email: string };
-export type Member = User & { role: string };
+/** `codeHue`: the color they picked for their shared code here, or null for the one their join order gives. */
+export type Member = User & { role: string; codeHue?: number | null };
 export type AgentInfo = {
   id: string;
   name: string;
@@ -242,6 +243,9 @@ export const api = {
     }),
   removeMember: (id: string, userId: string) =>
     request<{ ok: true }>(`/api/workspaces/${id}/members/${userId}`, { method: "DELETE" }),
+  /** Your color for shared code in this workspace; null goes back to the join-order one. */
+  setCodeColor: (id: string, hue: number | null) =>
+    request<{ ok: true }>(`/api/workspaces/${id}/code-color`, { method: "PUT", body: JSON.stringify({ hue }) }),
 
   events: (id: string) => request<{ events: WamEvent[] }>(`/api/workspaces/${id}/events`),
   postMessage: (id: string, text: string, toAgentId?: string) =>

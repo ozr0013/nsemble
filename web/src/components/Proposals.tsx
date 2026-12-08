@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, type Proposal } from "../lib/api";
 import { detectConflicts } from "../lib/conflicts";
 import Panel, { clock } from "./Panel";
@@ -21,6 +21,7 @@ export default function Proposals({
   history = true,
   compact = false,
   readOnly = false,
+  handle,
 }: {
   workspaceId: string;
   proposals: Proposal[];
@@ -31,6 +32,8 @@ export default function Proposals({
   compact?: boolean;
   /** Viewers can see what's waiting but not decide it. */
   readOnly?: boolean;
+  /** A grip to move the card (components/Dock.tsx). */
+  handle?: ReactNode;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -80,6 +83,7 @@ export default function Proposals({
   return (
     <Panel
       label="Needs your review"
+      handle={handle}
       className={className}
       right={pending.length > 0 ? <span className="pill-amber">{pending.length} waiting</span> : undefined}
       bodyClassName="p-3"
@@ -89,7 +93,7 @@ export default function Proposals({
         const who = names.length > 2 ? `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}` : names.join(" and ");
         const rewrite = c.proposals.find((p) => p.action.kind === "doc.replace");
         return (
-          <p key={c.docKey} className="mb-2.5 rounded-lg bg-amber-400/10 p-2.5 text-[12px] leading-snug text-amber-200 ring-1 ring-amber-400/30">
+          <p key={c.docKey} className="mb-2.5 rounded bg-amber-400/10 p-2.5 text-[12px] leading-snug text-amber-200 ring-1 ring-amber-400/30">
             <span className="font-medium">{who}</span> {names.length > 2 ? "all" : "both"} want to change{" "}
             <code className="font-mono">{c.docKey}</code>.{" "}
             {rewrite
@@ -120,7 +124,7 @@ export default function Proposals({
 
       <div className="space-y-2.5">
         {pending.map((p) => (
-          <div key={p.id} className="rounded-xl bg-white/[.04] p-3 ring-1 ring-amber-400/20">
+          <div key={p.id} className="rounded bg-white/[.04] p-3 ring-1 ring-amber-400/20">
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-start gap-2">
                 {!readOnly && pending.length > 1 && (
@@ -139,7 +143,7 @@ export default function Proposals({
               {!compact && <span className="pill shrink-0">{p.action.kind === "doc.replace" ? "rewrites" : "adds to"} {p.action.docKey ?? "notes"}</span>}
             </div>
             {!!p.secrets?.length && (
-              <p role="alert" className="mt-2 rounded-lg bg-red-400/10 p-2 text-[12px] leading-snug text-red-300 ring-1 ring-red-400/30">
+              <p role="alert" className="mt-2 rounded bg-red-400/10 p-2 text-[12px] leading-snug text-red-300 ring-1 ring-red-400/30">
                 This may contain {p.secrets.join(", ")}. Approving shares it with everyone here and their agents.
               </p>
             )}

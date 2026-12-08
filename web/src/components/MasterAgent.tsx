@@ -100,7 +100,7 @@ export default function MasterAgent({
   const canSave = !saving && Boolean(chosen) && (!needsKey || apiKey.trim().length > 0);
 
   const form = editing && (
-    <form onSubmit={save} className="mt-2 space-y-2 rounded-lg bg-white/[.04] p-2.5" autoComplete="off">
+    <form onSubmit={save} className="mt-2 space-y-2 rounded bg-white/[.04] p-2.5" autoComplete="off">
       <label className="block text-[12px] text-app-muted">
         Model provider
         <select
