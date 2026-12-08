@@ -1,12 +1,34 @@
 {
-  "name": "@wam/mcp",
-  "private": true,
+  "name": "@nsemble/mcp",
+  "version": "0.1.0",
+  "description": "nsemble MCP bridge: connect Claude Code, Codex, Cursor, OpenCode or any MCP client to an nsemble workspace with an agent token.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "agents",
+    "nsemble",
+    "claude",
+    "codex",
+    "cursor"
+  ],
   "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
   "bin": {
+    "mcp": "dist/index.js",
     "wam-mcp": "dist/index.js",
     "wam-mcp-http": "dist/http.js",
     "wam-share": "dist/share.js",
     "wam-live-edits": "dist/live-edits.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -15,7 +37,8 @@
     "test": "tsx --test --test-reporter=spec \"src/**/*.test.ts\"",
     "http": "tsx src/http.ts",
     "share": "tsx src/share.ts",
-    "live-edits": "node --import tsx src/live-edits.ts"
+    "live-edits": "node --import tsx src/live-edits.ts",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.13.0",

@@ -18,8 +18,9 @@
 import http from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { agentCall, createServer } from "./tools.js";
+import { wamUrl } from "./defaults.js";
 
-const baseUrl = (process.env.WAM_URL ?? "http://localhost:4000").replace(/\/$/, "");
+const baseUrl = wamUrl();
 const port = Number(process.env.MCP_PORT ?? 4010);
 
 function send(res: http.ServerResponse, status: number, body: unknown) {

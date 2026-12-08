@@ -8,7 +8,9 @@
  * mediate over the same shared state, and every write goes through the
  * approval gate.
  *
- *   WAM_AGENT_TOKEN=wam_... WAM_URL=http://localhost:4000 wam-mcp
+ *   WAM_AGENT_TOKEN=wam_... WAM_URL=http://localhost:4000 npx -y @nsemble/mcp
+ *
+ * (or `wam-mcp` from a checkout, after `npm run build -w mcp`).
  *
  * For clients that can only reach a URL (ChatGPT connectors, hosted agents),
  * run http.ts instead.
@@ -17,8 +19,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createServer } from "./tools.js";
 import { startAutoShare } from "./autoshare.js";
 import { startChatReplies } from "./chat-replies.js";
+import { wamUrl } from "./defaults.js";
 
-const baseUrl = (process.env.WAM_URL ?? "http://localhost:4000").replace(/\/$/, "");
+const baseUrl = wamUrl();
 const token = process.env.WAM_AGENT_TOKEN;
 
 if (!token) {
