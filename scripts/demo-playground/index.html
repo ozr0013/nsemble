@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Study Spots</title>
+<style>
+  body { margin: 0; background: #faf8f5; color: #1c1917; font: 16px/1.5 -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 24px; }
+  h1 { margin: 0; font-size: 36px; letter-spacing: -0.02em; }
+  .lead { margin: 8px 0 32px; color: #57534e; }
+  ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+  li { padding: 18px; background: #fff; border: 1px solid #e7e5e4; border-radius: 8px; }
+  h2 { margin: 0 0 6px; font-size: 17px; }
+  li p { margin: 0; color: #57534e; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Campus Study Spots</h1>
+  <p class="lead">Find a good place to study.</p>
+  <ul id="spots"></ul>
+</main>
+<script>
+  // Sample places, made up for the demo.
+  const spots = [
+    { name: "Library, 3rd floor", noise: "Silent", closes: "Midnight" },
+    { name: "Student union tables", noise: "Lively", closes: "10 pm" },
+    { name: "Engineering atrium", noise: "Moderate", closes: "9 pm" },
+    { name: "Law school reading room", noise: "Silent", closes: "8 pm" },
+    { name: "Science cafe", noise: "Lively", closes: "6 pm" },
+    { name: "Garden courtyard", noise: "Quiet", closes: "Sunset" },
+  ];
+
+  const list = document.getElementById("spots");
+  for (const spot of spots) {
+    const item = document.createElement("li");
+    const name = document.createElement("h2");
+    const details = document.createElement("p");
+    name.textContent = spot.name;
+    details.textContent = `${spot.noise} · closes ${spot.closes}`;
+    item.append(name, details);
+    list.append(item);
+  }
+</script>
+</body>
+</html>

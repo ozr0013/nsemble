@@ -27,6 +27,8 @@
     "test": "npm test --workspaces --if-present",
     "test:changes": "tsx --test --test-reporter=spec server/src/lib/code-sessions.test.ts mcp/src/changes.test.ts && node scripts/check.mjs --only e2e --e2e changes-check,changes-sim",
     "test:ui": "node scripts/ui-demo.mjs",
+    "demo:safe": "node scripts/demo-safe.mjs",
+    "demo:claude": "node scripts/demo-safe.mjs claude",
     "desktop": "npm run dev -w desktop",
     "desktop:preview": "node scripts/preview-desktop.mjs",
     "coordinator": "npm run start -w coordinator",

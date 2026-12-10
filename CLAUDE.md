@@ -21,6 +21,7 @@ npm run coordinator         # resident coordinator agent (needs WAM_AGENT_TOKEN,
                             # or add an API key in a workspace's Team tab: the server starts the runner itself
 npm run typecheck           # all workspaces, or -w <server|web|mcp|coordinator|desktop>
 npm run test:ui             # the code-changes UI with a simulated team, in your browser (throwaway DB + server; Ctrl-C deletes it)
+npm run demo:safe           # the professor's demo: own local DB in .demo/, kept between runs, plus a locked-down Claude Code (docs/DEMO-SAFE.md)
 npm run share -w mcp -- <setup|now|pause|hook install|status>   # wam-share: share a clone's code changes (see "Shared code changes")
 ```
 

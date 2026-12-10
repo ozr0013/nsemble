@@ -17,5 +17,8 @@ desktop/dist/
 desktop/release/
 coordinator/.state/
 
+# npm run demo:safe: its database, settings and log
+.demo/
+
 # npm run check: server log from the e2e stage
 .check/

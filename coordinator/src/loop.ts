@@ -45,7 +45,12 @@ export type LoopOptions = {
 const MEMORY = 6;
 const DECISIONS = new Set(["proposal.approved", "proposal.rejected"]);
 
-type State = { cursor: number; notes: string[] };
+type State = {
+  cursor: number;
+  notes: string[];
+  /** False until a run has worked. Missing in state saved before this existed, which counts as true. */
+  introduced?: boolean;
+};
 
 /** A member's directive, as the server attaches it to any response (server/src/lib/control.ts). */
 type Control = { state: "running" | "paused" | "cancelled"; action: string; instruction?: string; seq: number };
@@ -90,6 +95,7 @@ export function explainModelError(message: string): string {
   if (/HTTP 404|model.*not.*found|does not exist/i.test(message)) {
     return "The model provider doesn't know that model name. Pick another model.";
   }
+  if (/HTTP 529|overloaded/i.test(message)) return "The model provider is overloaded right now. It will try again.";
   if (/HTTP 429|rate.?limit/i.test(message)) return "The model provider is rate limiting this key. It will try again.";
   return `The last run failed: ${message}`;
 }
@@ -165,6 +171,7 @@ export async function runCoordinator(opts: LoopOptions): Promise<void> {
       const summary = await brain.run({ system: systemPrompt(me.name, state.notes), prompt }, log);
       log(`done in ${((Date.now() - started) / 1000).toFixed(1)}s: ${summary.replace(/\s+/g, " ").slice(0, 300)}`);
       state.notes = [...state.notes, `${new Date().toISOString()} ${summary.slice(0, 600)}`].slice(-MEMORY);
+      state.introduced = true;
       status("running");
     } catch (e) {
       const message = (e as Error).message;
@@ -173,19 +180,29 @@ export async function runCoordinator(opts: LoopOptions): Promise<void> {
     }
   };
 
+  /**
+   * Its first run, which is also what proves the key works. One that failed
+   * (a mistyped key, say) is still owed after a restart, rather than the loop
+   * resuming as "running" on a key that never worked.
+   */
+  const introduce = async (state: State) => {
+    await wake(introPrompt(), state);
+    save(state);
+  };
+
   // Resume where it left off if it has run here before; otherwise start at
   // the head of the log and introduce itself instead of replaying history.
   let state: State;
   if (fs.existsSync(statePath)) {
     state = JSON.parse(fs.readFileSync(statePath, "utf8")) as State;
     log(`resuming after seq ${state.cursor}`);
-    status("running");
+    if (state.introduced === false) await introduce(state);
+    else status("running");
   } else {
     const { events: history } = await eventsSince(-1);
-    state = { cursor: history.at(-1)?.seq ?? -1, notes: [] };
+    state = { cursor: history.at(-1)?.seq ?? -1, notes: [], introduced: false };
     save(state);
-    await wake(introPrompt(), state);
-    save(state);
+    await introduce(state);
   }
 
   // `seen` is how far it has read; the saved cursor stops short of events

@@ -33,13 +33,34 @@ function baseURL(provider: Provider, creds: Credentials): string {
   }
 }
 
+/** Overloaded, rate limited, or a gateway hiccup: the same request usually works a moment later. */
+const TRANSIENT = new Set([408, 429, 500, 502, 503, 504, 529]);
+
+async function fetchWithRetry(url: string, init: RequestInit, waits: number[]): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= waits.length;
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(240_000) });
+      if (last || !TRANSIENT.has(res.status)) return res;
+      await res.body?.cancel();
+    } catch (e) {
+      // A dropped connection is worth another try. A four-minute timeout isn't.
+      if (last || (e as Error).name === "TimeoutError") throw e;
+    }
+    await new Promise((r) => setTimeout(r, waits[attempt]));
+  }
+}
+
+let retryWaits = [1500, 5000];
+/** For tests, which shouldn't sit through the real waits. */
+export function setRetryWaits(ms: number[]) { retryWaits = ms; }
+
 async function send(url: string, method: string, headers: Record<string, string>, body?: unknown) {
-  const res = await fetch(url, {
+  const res = await fetchWithRetry(url, {
     method,
     headers: { "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(240_000),
-  });
+  }, retryWaits);
   const text = await res.text();
   let json: Record<string, unknown> = {};
   try { json = JSON.parse(text); } catch { /* not json */ }
@@ -123,7 +144,9 @@ async function completeAnthropic(model: string, turns: Turn[], tools: ToolSpec[]
     }
   }
   flush();
-  const body: Record<string, unknown> = { model, max_tokens: 4096, messages };
+  // Current Claude models think before they answer, and that counts against
+  // this limit too: a low one can cut a reply off partway through a tool call.
+  const body: Record<string, unknown> = { model, max_tokens: 16_000, messages };
   if (system) body.system = system;
   if (tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
   const headers = { "x-api-key": creds.apiKey, "anthropic-version": "2023-06-01" };
