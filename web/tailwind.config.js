@@ -20,6 +20,8 @@ export default {
         display: ["Inter", "'IBM Plex Sans'", "ui-sans-serif", "system-ui", "sans-serif"],
         // The wordmark: Outfit Bold is the closest match to the logo's lettering.
         brand: ["Outfit", "Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+        // The italic accent word in the landing headline.
+        accent: ["'Instrument Serif'", "'New York'", "ui-serif", "Georgia", "serif"],
       },
       colors: {
         landing: {

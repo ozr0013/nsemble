@@ -306,3 +306,12 @@ body {
   outline-color: rgba(255, 255, 255, 0.15);
 }
 }
+
+/* Matte finish over the landing hero's photo (with the img's grayscale and low
+   contrast): a heavy grain for the paper tooth, and a cream wash that lifts the
+   blacks to charcoal and dulls the whites, so it reads as printed. */
+.matte-photo {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.43 0 0 0 0 0.4 0 0 0 .38 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    rgba(236, 229, 214, 0.24);
+}
