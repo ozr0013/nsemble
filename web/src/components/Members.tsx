@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AgentInfo, type Invite, type Member } from "../lib/api";
+import { useDemo } from "../lib/demo";
 import { desktop } from "../lib/desktop";
 import { firstFocusable, reveal } from "../lib/reveal";
 import Panel from "./Panel";
@@ -48,6 +49,8 @@ export default function Members({
   const [hours, setHours] = useState(24 * 7);
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // The demo's owner is on localhost, which is no use to anyone they invite.
+  const demo = useDemo();
   const [error, setError] = useState("");
 
   const loadInvites = useCallback(async () => {
@@ -64,7 +67,7 @@ export default function Members({
   const createInvite = () => attempt(async () => {
     const { token } = await api.createInvite(workspaceId, role, hours);
     // The token can't be read back later, so this is the one chance to copy it.
-    setLink(`${desktop?.serverURL ?? location.origin}/invite/${token}`);
+    setLink(`${desktop?.serverURL ?? demo?.publicUrl ?? location.origin}/invite/${token}`);
     setCopied(false);
     await loadInvites();
   });

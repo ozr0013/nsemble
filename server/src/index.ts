@@ -50,7 +50,8 @@ app.use("/api/runner", runnerRouter);
 // Serve the built frontend when it exists, so `npm run build && npm start`
 // gives a single-process deployment.
 const here = path.dirname(fileURLToPath(import.meta.url));
-const webDist = path.resolve(here, "../../web/dist");
+// WEB_DIST serves another build of it, so a demo can't disturb the one a running server is using.
+const webDist = process.env.WEB_DIST ?? path.resolve(here, "../../web/dist");
 if (fs.existsSync(webDist)) {
   app.use(express.static(webDist));
   app.get(/^(?!\/api|\/ws).*/, (_req, res) => res.sendFile(path.join(webDist, "index.html")));

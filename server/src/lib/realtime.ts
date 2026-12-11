@@ -126,6 +126,39 @@ export function attachRealtime(server: Server) {
       }
     })();
   });
+
+  keepAlive(docWss);
+  keepAlive(eventWss);
+}
+
+/**
+ * Ping every socket so a quiet one isn't cut: proxies in front of the server
+ * (a Cloudflare tunnel, a load balancer) close WebSockets after ~100 s with no
+ * traffic, and the events channel can sit silent that long. A socket that
+ * hasn't answered the previous ping is dead; terminate it so its presence
+ * session ends and the client's reconnect takes over.
+ */
+const PING_MS = 25_000;
+function keepAlive(wss: WebSocketServer) {
+  const alive = new WeakMap<WebSocket, boolean>();
+  const timer = setInterval(() => {
+    // `wss.clients` tracks sockets from handleUpgrade, but with noServer no
+    // "connection" event fires, so a socket is registered the first time we see it.
+    for (const ws of wss.clients) {
+      if (!alive.has(ws)) ws.on("pong", () => alive.set(ws, true));
+      else if (alive.get(ws) === false) {
+        ws.terminate();
+        continue;
+      }
+      alive.set(ws, false);
+      try {
+        ws.ping();
+      } catch {
+        /* closing */
+      }
+    }
+  }, PING_MS);
+  timer.unref();
 }
 
 /* ------------------------------- doc channel ------------------------------ */

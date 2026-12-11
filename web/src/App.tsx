@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useMatch, useNavigate, useSearchParams } from "react-router-dom";
 import { api, clearToken, getToken, type User } from "./lib/api";
+import { demoSignIn, useDemo } from "./lib/demo";
 import { desktop, isDesktop } from "./lib/desktop";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
@@ -35,6 +36,7 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
   const [workspace, setWorkspace] = useState<{ id: string; name: string }>();
   const currentSection = workspaceSections[workspaceSection(params.get("view"))];
   const pageName = PAGE_NAMES[useLocation().pathname];
+  const demo = useDemo();
   return (
     <div className={`app relative isolate flex flex-col font-display ${isUIPreview ? "h-[calc(100dvh-2.5rem)]" : "h-screen"}`}>
       <Backdrop />
@@ -54,6 +56,7 @@ function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: ()
               </> : <li className="text-app-muted">{pageName ?? (user ? "All workspaces" : "Sign in")}</li>}
             </ol>
           </nav>
+          {demo && user && <a href={demo.gameUrl} target="_blank" rel="noopener" className="btn-quiet no-drag shrink-0 py-1">Play the game ↗</a>}
           {user ? (
             <details className="no-drag relative shrink-0">
               <summary className="flex cursor-pointer list-none items-center gap-2 rounded px-2 py-1.5 text-[13px] text-app-muted hover:bg-white/[.06] hover:text-app-text">
@@ -83,7 +86,7 @@ export default function App() {
   const navigate = useNavigate();
   const route = useLocation();
   // Set when a signed-out visitor was sent to sign in first, e.g. from an invite.
-  const returnTo = (route.state as { returnTo?: string } | null)?.returnTo ?? "/";
+  const returnTo = (route.state as { returnTo?: string } | null)?.returnTo ?? demoSignIn()?.to ?? "/";
 
   useEffect(() => {
     api

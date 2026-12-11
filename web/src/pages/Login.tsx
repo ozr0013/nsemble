@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, setToken, type User } from "../lib/api";
 import { desktop, isDesktop } from "../lib/desktop";
+import { demoSignIn } from "../lib/demo";
 import { isUIPreview } from "../lib/preview-mode";
 
 // Set only by `npm run demo:safe`, whose local-only account fills itself in.
@@ -13,8 +14,8 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const [mode, setMode] = useState<"login" | "register">(params.get("mode") === "register" ? "register" : "login");
-  const [email, setEmail] = useState(params.get("email") ?? DEMO_EMAIL);
-  const [password, setPassword] = useState(DEMO_PASSWORD);
+  const [email, setEmail] = useState(params.get("email") ?? demoSignIn()?.email ?? DEMO_EMAIL);
+  const [password, setPassword] = useState(demoSignIn()?.password ?? DEMO_PASSWORD);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -78,7 +79,7 @@ export default function Login({ onAuth }: { onAuth: (u: User) => void }) {
           <button className="btn-link" onClick={() => setMode(mode === "login" ? "register" : "login")}>
             {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
           </button>
-          <span className="font-mono text-[10.5px] text-app-faint">{isUIPreview ? "preview · use any sample email and password" : DEMO_EMAIL ? "demo · just click Sign in" : "demo · omar@wam.dev / password123"}</span>
+          <span className="font-mono text-[10.5px] text-app-faint">{isUIPreview ? "preview · use any sample email and password" : DEMO_EMAIL || demoSignIn() ? "demo · just click Sign in" : "demo · omar@wam.dev / password123"}</span>
         </div>
       </div>
     </div>

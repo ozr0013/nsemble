@@ -20,5 +20,8 @@ coordinator/.state/
 # npm run demo:safe: its database, settings and log
 .demo/
 
+# npm run demo:city: its database, settings, log and copy of the game
+.city/
+
 # npm run check: server log from the e2e stage
 .check/

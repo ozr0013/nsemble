@@ -22,6 +22,7 @@ npm run coordinator         # resident coordinator agent (needs WAM_AGENT_TOKEN,
 npm run typecheck           # all workspaces, or -w <server|web|mcp|coordinator|desktop>
 npm run test:ui             # the code-changes UI with a simulated team, in your browser (throwaway DB + server; Ctrl-C deletes it)
 npm run demo:safe           # the professor's demo: own local DB in .demo/, kept between runs, plus a locked-down Claude Code (docs/DEMO-SAFE.md)
+npm run demo:city           # the two-person demo: you and a teammate change one three.js game, over public links (docs/DEMO-CITY.md)
 npm run share -w mcp -- <setup|now|pause|hook install|status>   # wam-share: share a clone's code changes (see "Shared code changes")
 ```
 
@@ -66,7 +67,7 @@ Windows: `scripts/windows/start.ps1 [-Build] [-Seed]` runs the server for LAN de
 | `desktop/` | Electron shell around the web app: tray approvals, notifications, agent console. `llm.ts` is the multi-provider model client (OpenAI, xAI, Anthropic, Ollama); `codex.ts` runs the Codex CLI as a child process and `chatgpt-auth.ts` verifies the ChatGPT sign-in for it; `mcp-entry.ts` bundles the MCP bridge into the installed app. |
 | `mac/` | Native SwiftUI Mac client (xcodegen `project.yml`). Talks to the same human and agent APIs as the web app. |
 | `cli/` | (`cli-test` branch) Go + Cobra + Bubble Tea terminal client in the style of Claude Code: connect to a session, set up an agent, send prompts. A UI frontend over a placeholder API for now. See `cli/README.md`. |
-| `scripts/` | `check.mjs` (every check, as CI runs them); the smoke, CRDT, MCP, deletion and code-changes check scripts, `realtime-checks.mjs` (`npm run check:realtime`) and `wait-for-server.mjs`; `changes-sim.mjs` (simulated team) and `ui-demo.mjs` (`npm run test:ui`); desktop preview launcher; Windows helpers. |
+| `scripts/` | `check.mjs` (every check, as CI runs them); the smoke, CRDT, MCP, deletion and code-changes check scripts, `realtime-checks.mjs` (`npm run check:realtime`) and `wait-for-server.mjs`; `changes-sim.mjs` (simulated team) and `ui-demo.mjs` (`npm run test:ui`); `demo-city/` (`npm run demo:city`: launcher, game server and git host, the `npx` command teammates join with, and the tested sync between agents' clones); desktop preview launcher; Windows helpers. |
 | `.gitlab-ci.yml` | CI: the `check.mjs` stages as jobs, with a Postgres service for e2e. |
 | `docs/` | Design document (LaTeX), `threat-model.md` and `WINDOWS_SERVER.md`. |
 
