@@ -10,7 +10,7 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 BrandMark(size: 12)
-                Text("nsemble").font(.headline.monospaced())
+                Text("nsemble").font(.system(.headline, design: .rounded, weight: .bold))
                 Spacer()
                 if let s = app.selectedStore {
                     Circle().fill(s.connected ? Color.green : Color.orange).frame(width: 7, height: 7)
@@ -31,10 +31,19 @@ struct MenuBarView: View {
                             Text("\(a.name) · \(p.action.kind.replacingOccurrences(of: "doc.", with: "")) → \(p.action.docKey ?? "notes")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text(p.action.content).font(.caption.monospaced()).lineLimit(3).foregroundStyle(.secondary)
-                        HStack {
-                            Button("Reject") { Task { await store.reject(p) } }.controlSize(.small)
-                            Button("Approve") { Task { await store.approve(p) } }.controlSize(.small).buttonStyle(.borderedProminent)
+                        if p.fitsCompactReview {
+                            Text(p.action.content).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if store.canEdit {
+                                HStack {
+                                    Button("Reject") { Task { await store.reject(p) } }.controlSize(.small)
+                                    Button("Approve") { Task { await store.approve(p) } }.controlSize(.small).buttonStyle(.borderedProminent)
+                                }
+                            }
+                        } else {
+                            Text(p.mayContainSecrets ? "May contain a credential." : "Too long to review here.")
+                                .font(.caption).foregroundStyle(p.mayContainSecrets ? .red : .secondary)
+                            Button("Review in nsemble") { app.show(workspace: store.id, tab: .proposals); openMain() }.controlSize(.small)
                         }
                     }
                     .padding(8)
@@ -49,16 +58,17 @@ struct MenuBarView: View {
 
             Divider()
             HStack {
-                Button("Open nsemble") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    let mains = NSApp.windows.filter { $0.canBecomeMain && !$0.className.contains("StatusBar") }
-                    if mains.isEmpty { openWindow(id: "main") } else { mains.forEach { $0.makeKeyAndOrderFront(nil) } }
-                }
+                Button("Open nsemble", action: openMain)
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
             }
         }
         .padding(12)
         .frame(width: 320)
+    }
+
+    private func openMain() {
+        openWindow(id: "main")
+        NSApp.activate()
     }
 }

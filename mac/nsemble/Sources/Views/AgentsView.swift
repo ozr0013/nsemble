@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AgentsSection: View {
     @Bindable var store: WorkspaceStore
+    @Environment(AppState.self) private var app
     @State private var showAttach = false
 
     var body: some View {
@@ -9,7 +10,7 @@ struct AgentsSection: View {
             HStack {
                 SectionLabel(text: "Agents")
                 Spacer()
-                Button { showAttach = true } label: { Label("Attach", systemImage: "plus") }.controlSize(.small)
+                Button { showAttach = true } label: { Label("Attach", systemImage: "plus") }.controlSize(.small).disabled(!store.canEdit)
             }
             ForEach(store.detail?.agents ?? []) { a in
                 let activity = store.activity(of: a)
@@ -44,7 +45,12 @@ struct AgentsSection: View {
                         Image(systemName: "ellipsis")
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .tint(.secondary)
                     .frame(width: 22)
+                    .opacity(a.ownerId == app.user?.id ? 1 : 0)
+                    .disabled(a.ownerId != app.user?.id)
+                    .accessibilityLabel("Actions for \(a.name)")
                 }
             }
             if (store.detail?.agents ?? []).isEmpty {
@@ -93,7 +99,7 @@ struct AttachAgentSheet: View {
                 CopyField(label: "Agent token", value: r.token, mono: true)
                 CopyField(label: "MCP config (Claude Desktop, Cursor, any MCP client)", value: mcpConfig(r.token), mono: true, lines: 10)
                 CopyField(label: "Claude Code", value: claudeCommand(r.token), mono: true, lines: 2)
-                Text("Replace /path/to/WAM with where the repo lives on that machine.").font(.caption2).foregroundStyle(.tertiary)
+                Text("Replace /path/to/nsemble with where the repo lives on that machine.").font(.caption2).foregroundStyle(.tertiary)
                 HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent) }
             } else {
                 TextField("Name, e.g. Omar's Claude Code", text: $name).textFieldStyle(.roundedBorder)
@@ -134,10 +140,10 @@ struct AttachAgentSheet: View {
           "mcpServers": {
             "nsemble": {
               "command": "npx",
-              "args": ["tsx", "/path/to/WAM/mcp/src/index.ts"],
+              "args": ["tsx", "/path/to/nsemble/mcp/src/index.ts"],
               "env": {
                 "WAM_AGENT_TOKEN": "\(token)",
-                "WAM_URL": "\(app.serverURLString.trimmingTrailingSlash)"
+                "WAM_URL": "\(app.activeServer)"
               }
             }
           }
@@ -146,6 +152,6 @@ struct AttachAgentSheet: View {
     }
 
     private func claudeCommand(_ token: String) -> String {
-        "claude mcp add nsemble -e WAM_AGENT_TOKEN=\(token) -e WAM_URL=\(app.serverURLString.trimmingTrailingSlash) -- npx tsx /path/to/WAM/mcp/src/index.ts"
+        "claude mcp add nsemble -e WAM_AGENT_TOKEN=\(token) -e WAM_URL=\(app.activeServer) -- npx tsx /path/to/nsemble/mcp/src/index.ts"
     }
 }

@@ -3,12 +3,14 @@ import Foundation
 /// The model providers the console can drive. The workspace does not care
 /// which one runs; every write still goes through the approval gate.
 enum Provider: String, CaseIterable, Identifiable, Codable {
-    case openai, xai, anthropic, ollama
+    case apple, coreai, openai, xai, anthropic, ollama
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .apple: return "Apple Intelligence (on device)"
+        case .coreai: return "Core AI model (on device)"
         case .openai: return "OpenAI"
         case .xai: return "xAI Grok"
         case .anthropic: return "Anthropic Claude"
@@ -18,6 +20,8 @@ enum Provider: String, CaseIterable, Identifiable, Codable {
 
     var defaultModel: String {
         switch self {
+        case .apple: return "Apple Foundation Model"
+        case .coreai: return ""
         case .openai: return "gpt-5"
         case .xai: return "grok-4"
         case .anthropic: return "claude-sonnet-5"
@@ -25,11 +29,14 @@ enum Provider: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var needsKey: Bool { self != .ollama }
+    /// Runs in this process on Apple silicon, through a LanguageModelSession.
+    var isOnDevice: Bool { self == .apple || self == .coreai }
+    var needsKey: Bool { !isOnDevice && self != .ollama }
     var keychainKey: String { "provider.\(rawValue).key" }
 
     func baseURL(ollamaHost: String) -> URL? {
         switch self {
+        case .apple, .coreai: return nil
         case .openai: return URL(string: "https://api.openai.com/v1")
         case .xai: return URL(string: "https://api.x.ai/v1")
         case .anthropic: return URL(string: "https://api.anthropic.com/v1")
@@ -238,7 +245,7 @@ struct AnthropicClient: LLMClient {
         }
         flushResults()
 
-        var body: [String: Any] = ["model": model, "max_tokens": 4096, "messages": messages]
+        var body: [String: Any] = ["model": model, "max_tokens": 16_000, "messages": messages]
         if !system.isEmpty { body["system"] = system }
         if !tools.isEmpty {
             body["tools"] = tools.map { ["name": $0.name, "description": $0.description, "input_schema": $0.parameters] }

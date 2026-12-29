@@ -95,7 +95,7 @@ Each of these talks to the server above, and has its own README with more detail
 | Component | Run it | More |
 | --- | --- | --- |
 | Desktop app (Electron) | `npm run dev -w web`, then `npm run dev -w desktop` | [desktop/README.md](desktop/README.md) |
-| Mac app (SwiftUI, needs Xcode 16+ and `brew install xcodegen`) | `cd mac && xcodegen generate && open nsemble.xcodeproj` | [mac/README.md](mac/README.md) |
+| Mac app (SwiftUI, needs Xcode 27 and `brew install xcodegen`) | `cd mac && xcodegen generate && open nsemble.xcodeproj` | [mac/README.md](mac/README.md) |
 | Coordinator agent | Attach an agent named Coordinator, then `WAM_AGENT_TOKEN=wam_... npm run coordinator` | [coordinator/README.md](coordinator/README.md) |
 | Self-hosted on Windows | `scripts\windows\start.ps1 -Seed` | [docs/WINDOWS_SERVER.md](docs/WINDOWS_SERVER.md) |
 

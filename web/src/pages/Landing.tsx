@@ -159,6 +159,7 @@ function Window({ title, tabs, children, className = "" }: { title?: string; tab
 const NAV = [
   { href: "#how", label: "How it works" },
   { href: "#trust", label: "Security" },
+  { href: "/download", label: "Mac app" },
   { href: REPO_URL, label: "GitHub", external: true },
 ];
 

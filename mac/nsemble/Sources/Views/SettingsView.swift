@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
@@ -6,13 +7,24 @@ struct SettingsView: View {
     @State private var xai = Keychain.get(Provider.xai.keychainKey) ?? ""
     @State private var anthropic = Keychain.get(Provider.anthropic.keychainKey) ?? ""
     @AppStorage("nsemble.ollamaHost") private var ollamaHost = ""
+    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
 
     var body: some View {
         @Bindable var app = app
         TabView {
             Form {
+                Toggle("Open nsemble at login", isOn: $opensAtLogin)
+                    .onChange(of: opensAtLogin) { _, on in setOpensAtLogin(on) }
+                Text(loginError ?? "Keeps the menu bar item and notifications ready.")
+                    .font(.caption).foregroundStyle(loginError == nil ? .secondary : Color.red)
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("General", systemImage: "gearshape") }
+
+            Form {
                 TextField("Server URL", text: $app.serverURLString)
-                Text("Where the nsemble server runs, for example http://192.168.1.20:4000 on your Windows box. Takes effect at the next sign in.")
+                Text("Where the nsemble server runs, for example https://nsemble.example.com, or a computer on your own network. Takes effect at the next sign in.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .formStyle(.grouped)
@@ -36,6 +48,17 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Providers", systemImage: "cpu") }
         }
-        .frame(width: 520, height: 320)
+        .frame(width: 520, height: 340)
+    }
+
+    private func setOpensAtLogin(_ on: Bool) {
+        guard on != (SMAppService.mainApp.status == .enabled) else { return }
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch {
+            loginError = error.localizedDescription
+            opensAtLogin = SMAppService.mainApp.status == .enabled
+        }
     }
 }

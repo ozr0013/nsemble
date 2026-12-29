@@ -2,9 +2,12 @@ import Foundation
 
 /// The six nsemble tools, the same surface the MCP bridge exposes, executed
 /// natively against the agent-scoped API with this console's agent token.
-struct AgentToolbox {
+struct AgentToolbox: Sendable {
     let api: APIClient
     let agentToken: String
+    /// Longest tool result handed to the model. On-device models have small
+    /// context windows, so they get less.
+    var outputLimit = 16_000
 
     private static func schema(_ properties: [String: Any], required: [String] = []) -> [String: Any] {
         var s: [String: Any] = ["type": "object", "properties": properties]
@@ -58,8 +61,9 @@ struct AgentToolbox {
             case "wam_context":
                 return pretty(try await api.agentCall("/context", agentToken: agentToken))
             case "wam_read_doc":
+                // Alphanumerics only: `urlQueryAllowed` lets & and = through.
                 let key = (args["key"] as? String ?? "notes")
-                    .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "notes"
+                    .addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "notes"
                 return pretty(try await api.agentCall("/doc?key=\(key)", agentToken: agentToken))
             case "wam_read_events":
                 let since = (args["since"] as? Int) ?? Int((args["since"] as? Double) ?? -1)
@@ -98,8 +102,8 @@ struct AgentToolbox {
     /// Re-serialized for readability, truncated so a long log cannot blow the context.
     private func pretty(_ data: Data) -> String {
         let object = (try? JSONSerialization.jsonObject(with: data)) ?? [:]
-        let text = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]))
+        let text = (try? JSONSerialization.data(withJSONObject: object, options: outputLimit < 16_000 ? [.sortedKeys] : [.prettyPrinted, .sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? String(data: data, encoding: .utf8) ?? ""
-        return text.count > 16_000 ? String(text.prefix(16_000)) + "\n… (truncated)" : text
+        return text.count > outputLimit ? String(text.prefix(outputLimit)) + "\n… (truncated)" : text
     }
 }

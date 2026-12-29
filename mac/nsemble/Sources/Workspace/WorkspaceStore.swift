@@ -9,12 +9,11 @@ final class WorkspaceStore {
     let api: APIClient
 
     var detail: WorkspaceDetail?
-    var doc: String = ""
-    /// Bumped whenever `doc` changes from the server, so editors can tell a
-    /// remote change from their own typing.
-    var docVersion = 0
+    /// The shared doc and whatever is being typed into it. It lives here, not in
+    /// the editor view, so switching tabs doesn't throw typing away.
+    var draft = DocDraft()
     var events: [WamEvent] = []
-    var proposals: [Proposal] = []
+    private(set) var proposals: [Proposal] = []
     var participants: [Participant] = []
     var connected = false
     var lastError: String?
@@ -24,10 +23,24 @@ final class WorkspaceStore {
     /// Re-evaluated on a timer so "active now" badges age out without a server event.
     var now = Date()
 
-    init(id: String, api: APIClient) {
+    private let userID: String?
+    private var proposalsLoaded = false
+    private var stopped = false
+
+    @ObservationIgnored var onPendingChange: () -> Void = {}
+    @ObservationIgnored var onNewProposal: (Proposal, WorkspaceStore) -> Void = { _, _ in }
+    @ObservationIgnored var onEnded: (String) -> Void = { _ in }
+
+    init(id: String, api: APIClient, userID: String?) {
         self.id = id
         self.api = api
+        self.userID = userID
     }
+
+    var role: String? { detail?.members.first { $0.id == userID }?.role }
+    /// Viewers read. The server enforces this; the UI just doesn't offer what would fail.
+    var canEdit: Bool { role.map { $0 != "viewer" } ?? false }
+    var isOwner: Bool { role == "owner" }
 
     var pending: [Proposal] { proposals.filter(\.isPending) }
     var decided: [Proposal] { proposals.filter { !$0.isPending } }
@@ -41,6 +54,8 @@ final class WorkspaceStore {
 
     func start() async {
         await refreshAll()
+        // Signed out, or removed from the workspace, while that was loading.
+        guard !stopped else { return }
         openSocket()
         heartbeat?.invalidate()
         heartbeat = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
@@ -53,6 +68,7 @@ final class WorkspaceStore {
     }
 
     func stop() {
+        stopped = true
         heartbeat?.invalidate()
         heartbeat = nil
         socket?.close()
@@ -95,10 +111,7 @@ final class WorkspaceStore {
         do {
             let env = try await api.workspace(id)
             detail = env.workspace
-            if env.doc != doc {
-                doc = env.doc
-                docVersion += 1
-            }
+            draft.receive(env.doc)
             lastError = nil
         } catch { lastError = error.localizedDescription }
     }
@@ -112,7 +125,20 @@ final class WorkspaceStore {
     }
 
     func refreshProposals() async {
-        do { proposals = try await api.proposals(id) } catch { lastError = error.localizedDescription }
+        do {
+            let fresh = try await api.proposals(id)
+            let known = Set(proposals.map(\.id))
+            let waitingBefore = Set(pending.map(\.id))
+            proposals = fresh
+            let waiting = Set(pending.map(\.id))
+            Notifier.shared.withdraw(Array(waitingBefore.subtracting(waiting)))
+            // The first load is what was already there, not news.
+            if proposalsLoaded {
+                for p in pending where !known.contains(p.id) { onNewProposal(p, self) }
+            }
+            proposalsLoaded = true
+            onPendingChange()
+        } catch { lastError = error.localizedDescription }
     }
 
     private func merge(_ incoming: [WamEvent]) {
@@ -155,6 +181,9 @@ final class WorkspaceStore {
             Task { await refreshDetail() }
         case .presence(let list):
             participants = list
+        case .ended(let reason):
+            stop()
+            onEnded(reason)
         }
     }
 
@@ -198,16 +227,18 @@ final class WorkspaceStore {
         catch { lastError = error.localizedDescription }
     }
 
-    @discardableResult
-    func saveDoc(_ text: String) async -> Bool {
+    /// Saves the draft, unless the document moved on since it was started. A
+    /// save replaces the whole document, so it looks first; what's left is the
+    /// moment between the look and the write, which only `/ws/doc` could close.
+    func saveDoc() async {
         do {
-            doc = try await api.writeDoc(id, kind: "doc.replace", content: text)
-            docVersion += 1
+            draft.receive(try await api.workspace(id).doc)
+            guard draft.isDirty, !draft.hasConflict else { return }
+            let sent = draft.text
+            draft.saved(sent, server: try await api.writeDoc(id, kind: "doc.replace", content: sent))
             lastError = nil
-            return true
         } catch {
             lastError = error.localizedDescription
-            return false
         }
     }
 
@@ -215,6 +246,14 @@ final class WorkspaceStore {
         let created = try await api.createAgent(id, name: name, scopes: scopes)
         await refreshDetail()
         return created
+    }
+
+    /// The agent a stored token belongs to. The server only ever shows a token's prefix.
+    func agent(withToken token: String) -> AgentInfo? {
+        detail?.agents.first { agent in
+            guard let prefix = agent.tokenPrefix, prefix.count >= 6 else { return false }
+            return agent.ownerId == userID && token.hasPrefix(prefix)
+        }
     }
 
     func revokeAgent(_ agent: AgentInfo) async {

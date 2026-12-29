@@ -1,0 +1,164 @@
+# Builds the native Mac app. GitLab CI has no macOS runners, so this one runs on
+# the GitHub copy of the repo.
+#
+# Every push that touches the app builds and tests it and keeps a DMG on the run.
+# A `mac-v*` tag also makes a draft release, which a person publishes.
+#
+# With the signing secrets set (see mac/README.md) the DMG is signed with a
+# Developer ID and notarized, so it opens normally on any Mac. Without them it
+# is ad-hoc signed: fine for the team, blocked by Gatekeeper for everyone else,
+# so a tag refuses to make a release from it.
+name: Mac app
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+    tags: ["mac-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      SIGNED: ${{ secrets.MAC_CERTIFICATE_P12 != '' && secrets.NOTARY_KEY_P8 != '' }}
+    outputs:
+      signed: ${{ env.SIGNED }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate the Xcode project
+        working-directory: mac
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Test
+        working-directory: mac
+        run: |
+          set -o pipefail
+          xcodebuild test -project nsemble.xcodeproj -scheme nsemble \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath build \
+            -skipMacroValidation -skipPackagePluginValidation \
+            CODE_SIGN_IDENTITY=- | tee test.log | grep -E "error:|warning: unre|Test Case|\*\* " || { tail -60 test.log; exit 1; }
+
+      - name: Import the signing certificate
+        if: env.SIGNED == 'true'
+        env:
+          P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          PASSWORD="$(openssl rand -base64 24)"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          rm "$RUNNER_TEMP/cert.p12"
+          echo "IDENTITY=Developer ID Application" >> "$GITHUB_ENV"
+
+      - name: Build the release app
+        working-directory: mac
+        env:
+          SERVER: ${{ vars.NSEMBLE_SERVER_URL }}
+        run: |
+          set -o pipefail
+          VERSION_ARGS=()
+          if [[ "$GITHUB_REF" == refs/tags/mac-v* ]]; then VERSION_ARGS=("MARKETING_VERSION=${GITHUB_REF_NAME#mac-v}"); fi
+          TIMESTAMP=$([[ "$SIGNED" == true ]] && echo "--timestamp" || echo "--timestamp=none")
+          xcodebuild archive -project nsemble.xcodeproj -scheme nsemble -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build -archivePath build/nsemble.xcarchive \
+            -skipMacroValidation -skipPackagePluginValidation \
+            CODE_SIGN_IDENTITY="${IDENTITY:--}" OTHER_CODE_SIGN_FLAGS="$TIMESTAMP" CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" NSEMBLE_DEFAULT_SERVER="$SERVER" "${VERSION_ARGS[@]}" \
+            | tee build.log | grep -E "error:|\*\* " || { tail -60 build.log; exit 1; }
+
+      - name: Check the built app
+        working-directory: mac
+        run: |
+          APP=build/nsemble.xcarchive/Products/Applications/nsemble.app
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -d --entitlements - --xml "$APP" | plutil -convert xml1 -o - - | tee entitlements.txt
+          grep -q app-sandbox entitlements.txt
+          codesign -dv "$APP" 2>&1 | grep -q "flags=.*runtime"
+          lipo -archs "$APP/Contents/MacOS/nsemble"
+          plutil -p "$APP/Contents/Info.plist"
+          # It has to start: a missing library or a bad entitlement only shows here.
+          "$APP/Contents/MacOS/nsemble" & PID=$!
+          sleep 8
+          kill -0 "$PID" && kill "$PID"
+
+      - name: Make the DMG
+        working-directory: mac
+        run: |
+          mkdir -p dmg
+          cp -R build/nsemble.xcarchive/Products/Applications/nsemble.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname nsemble -srcfolder dmg -ov -format UDZO nsemble.dmg
+          if [[ "$SIGNED" == true ]]; then codesign --sign "$IDENTITY" --timestamp nsemble.dmg; fi
+
+      - name: Notarize
+        if: env.SIGNED == 'true'
+        working-directory: mac
+        env:
+          KEY: ${{ secrets.NOTARY_KEY_P8 }}
+          KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          printf '%s' "$KEY" > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool submit nsemble.dmg --key "$RUNNER_TEMP/notary.p8" --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 30m
+          rm "$RUNNER_TEMP/notary.p8"
+          xcrun stapler staple nsemble.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=2 nsemble.dmg
+
+      - run: cd mac && shasum -a 256 nsemble.dmg | tee nsemble.dmg.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nsemble-mac${{ env.SIGNED != 'true' && '-unsigned' || '' }}
+          path: |
+            mac/nsemble.dmg
+            mac/nsemble.dmg.sha256
+          if-no-files-found: error
+
+      # Generated on macOS only, so hand it back for committing.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcodeproj
+          path: |
+            mac/nsemble.xcodeproj
+            mac/nsemble/Info.plist
+            mac/nsemble/nsemble.entitlements
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Refuse to release an unsigned app
+        if: needs.build.outputs.signed != 'true'
+        run: |
+          echo "::error::The signing secrets aren't set, so Gatekeeper would block this download. See mac/README.md."
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: nsemble-mac
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" nsemble.dmg nsemble.dmg.sha256 --repo "$GITHUB_REPOSITORY" \
+            --draft --title "nsemble for Mac ${GITHUB_REF_NAME#mac-v}" --generate-notes

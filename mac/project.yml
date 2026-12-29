@@ -3,40 +3,71 @@ options:
   bundleIdPrefix: ai.nsemble
   createIntermediateGroups: true
   deploymentTarget:
-    macOS: "14.0"
+    # Core AI and Apple's coreai-models package start at macOS 27.
+    macOS: "27.0"
+packages:
+  CoreAIModels:
+    url: https://github.com/apple/coreai-models
+    exactVersion: 1.0.0
 settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    MACOSX_DEPLOYMENT_TARGET: "14.0"
-    CODE_SIGN_STYLE: Automatic
+    MACOSX_DEPLOYMENT_TARGET: "27.0"
+    ARCHS: arm64
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
-    ENABLE_HARDENED_RUNTIME: false
+    ENABLE_HARDENED_RUNTIME: true
     DEAD_CODE_STRIPPING: true
+    # The server a fresh install signs in to. The release workflow sets it.
+    NSEMBLE_DEFAULT_SERVER: ""
 targets:
   nsemble:
     type: application
     platform: macOS
     sources:
       - path: nsemble/Sources
+      - path: nsemble/Resources
+    dependencies:
+      - package: CoreAIModels
+        product: CoreAILM
     info:
       path: nsemble/Info.plist
       properties:
         CFBundleName: nsemble
         CFBundleDisplayName: nsemble
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
-        LSMinimumSystemVersion: "14.0"
+        CFBundleIconFile: AppIcon
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: "nsemble"
+        NSEMBLEDefaultServer: $(NSEMBLE_DEFAULT_SERVER)
+        CFBundleURLTypes:
+          - CFBundleURLName: ai.nsemble.mac
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [nsemble]
+        # HTTPS everywhere except this Mac and private networks, where teams
+        # run their own server and Ollama without certificates.
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            10.0.0.0/8: { NSExceptionAllowsInsecureHTTPLoads: true }
+            172.16.0.0/12: { NSExceptionAllowsInsecureHTTPLoads: true }
+            192.168.0.0/16: { NSExceptionAllowsInsecureHTTPLoads: true }
+        NSLocalNetworkUsageDescription: nsemble connects to a server or an Ollama model that you run on your own network.
         NSSupportsAutomaticTermination: false
         NSSupportsSuddenTermination: false
     entitlements:
       path: nsemble/nsemble.entitlements
       properties:
-        com.apple.security.app-sandbox: false
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        # The Core AI model folder the person picks, remembered between launches.
+        com.apple.security.files.user-selected.read-only: true
+        com.apple.security.files.bookmarks.app-scope: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.nsemble.mac
@@ -44,6 +75,20 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: false
         ENABLE_PREVIEWS: true
+  nsembleTests:
+    type: bundle.unit-test
+    platform: macOS
+    # Pure logic only, compiled in directly, so tests need no running app.
+    sources:
+      - path: nsembleTests
+      - path: nsemble/Sources/Core/DocDraft.swift
+      - path: nsemble/Sources/Core/DeepLink.swift
+      - path: nsemble/Sources/Core/Models.swift
+      - path: nsemble/Sources/Core/Conflicts.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        PRODUCT_BUNDLE_IDENTIFIER: ai.nsemble.mac.tests
 schemes:
   nsemble:
     build:
@@ -51,3 +96,5 @@ schemes:
         nsemble: all
     run:
       config: Debug
+    test:
+      targets: [nsembleTests]

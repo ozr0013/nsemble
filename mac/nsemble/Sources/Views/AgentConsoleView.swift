@@ -1,4 +1,6 @@
+import FoundationModels
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Run an agent from the Mac. Pick a provider and model, give it a task, and
 /// watch it work through the same six tools any MCP client gets. It is
@@ -8,7 +10,7 @@ struct AgentConsoleView: View {
     @Bindable var store: WorkspaceStore
     @Environment(AppState.self) private var app
 
-    @AppStorage("nsemble.provider") private var providerRaw = Provider.openai.rawValue
+    @AppStorage("nsemble.provider") private var providerRaw = Provider.apple.rawValue
     @AppStorage("nsemble.ollamaHost") private var ollamaHost = ""
     @State private var model = ""
     @State private var models: [String] = []
@@ -17,15 +19,19 @@ struct AgentConsoleView: View {
     @State private var runner = AgentRunner()
     @State private var consoleToken: String?
     @State private var status: String?
+    @State private var choosingModel = false
+    private var library: CoreAIModelLibrary { .shared }
 
-    private var provider: Provider { Provider(rawValue: providerRaw) ?? .openai }
-    private var tokenKey: String { "console.agent.\(store.id)" }
+    private var provider: Provider { Provider(rawValue: providerRaw) ?? .apple }
+    private var tokenKey: String { "console.agent.\(app.user?.id ?? "").\(store.id)" }
     private var agentName: String { "\(app.user?.name ?? "Someone")'s Mac console" }
 
     private var canRun: Bool {
         !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && consoleToken != nil
-            && !model.isEmpty
+            && (provider.isOnDevice || !model.isEmpty)
+            && (provider != .apple || OnDeviceAssistant.unavailableReason == nil)
+            && (provider != .coreai || (library.name != nil && !library.loading))
             && (!provider.needsKey || !apiKey.isEmpty)
     }
 
@@ -53,7 +59,8 @@ struct AgentConsoleView: View {
                     ForEach(Provider.allCases) { p in Text(p.label).tag(p.rawValue) }
                 }
                 .labelsHidden()
-                .frame(width: 170)
+                .frame(maxWidth: provider.isOnDevice ? 280 : 150)
+                if !provider.isOnDevice {
                 TextField("model", text: $model)
                     .textFieldStyle(.roundedBorder)
                     .font(.body.monospaced())
@@ -66,9 +73,15 @@ struct AgentConsoleView: View {
                 .menuStyle(.borderlessButton)
                 .frame(width: 24)
                 Button("Load") { Task { await loadModels() } }.controlSize(.small)
+                }
             }
 
-            if provider.needsKey {
+            if provider == .apple {
+                Text(OnDeviceAssistant.unavailableReason ?? "Runs on this Mac. No API key, and nothing is sent to a model provider.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if provider == .coreai {
+                coreAIConfiguration
+            } else if provider.needsKey {
                 SecureField("\(provider.label) API key (saved in your Keychain)", text: $apiKey)
                     .textFieldStyle(.roundedBorder)
                     .onChange(of: apiKey) { _, v in Keychain.set(v, for: provider.keychainKey) }
@@ -79,14 +92,14 @@ struct AgentConsoleView: View {
 
             HStack(spacing: 8) {
                 if consoleToken == nil {
-                    Button("Attach this console as an agent") { Task { await attach() } }.controlSize(.small)
+                    Button("Attach as agent") { Task { await attach() } }.controlSize(.small).disabled(!store.canEdit)
                     Text("Creates an agent token with read + propose, kept in your Keychain.")
                         .font(.caption2).foregroundStyle(.tertiary)
                 } else {
                     Label("Attached as \(agentName)", systemImage: "checkmark.circle")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Detach") { Keychain.delete(tokenKey); consoleToken = nil }
+                    Button("Detach") { Task { await detach() } }
                         .controlSize(.small).buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }
@@ -95,6 +108,31 @@ struct AgentConsoleView: View {
             }
         }
         .padding(10)
+    }
+
+    private var coreAIConfiguration: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Button(library.name == nil ? "Choose model folder…" : "Change…") { choosingModel = true }
+                    .controlSize(.small).disabled(library.loading)
+                if let name = library.name {
+                    Text(name).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                    if let size = library.sizeOnDisk {
+                        Text(Int64(size), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button("Free memory") { library.unload() }.controlSize(.small).disabled(library.loading || runner.running)
+                }
+                if library.loading { ProgressView().controlSize(.small) }
+            }
+            Text("A folder exported with Apple's coreai-models, for example Qwen3. The first run prepares the model for this Mac and can take a few minutes.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .fileImporter(isPresented: $choosingModel, allowedContentTypes: [.folder]) { result in
+            Task {
+                do { try await library.choose(try result.get()); status = nil }
+                catch { status = error.localizedDescription }
+            }
+        }
     }
 
     private var transcript: some View {
@@ -130,7 +168,7 @@ struct AgentConsoleView: View {
                 if runner.running {
                     Button("Stop") { runner.cancel() }
                 } else {
-                    Button("Run") { Task { await run() } }
+                    Button("Run", action: run)
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!canRun)
@@ -164,6 +202,8 @@ struct AgentConsoleView: View {
 
     private func makeClient() -> LLMClient? {
         switch provider {
+        case .apple, .coreai:
+            return nil
         case .anthropic:
             return AnthropicClient(apiKey: apiKey)
         default:
@@ -194,13 +234,40 @@ struct AgentConsoleView: View {
         }
     }
 
-    private func run() async {
-        guard let token = consoleToken, let client = makeClient() else { return }
+    /// Revokes the agent on the server, then forgets its token. Forgetting it
+    /// alone would leave a working credential nobody can see.
+    private func detach() async {
+        if let token = consoleToken, let agent = store.agent(withToken: token) {
+            await store.revokeAgent(agent)
+            if store.agent(withToken: token) != nil { return } // it failed; lastError says why
+        }
+        Keychain.delete(tokenKey)
+        consoleToken = nil
+    }
+
+    private func run() {
+        guard let token = consoleToken else { return }
         let prompt = task.trimmingCharacters(in: .whitespacesAndNewlines)
-        task = ""
         let toolbox = AgentToolbox(api: app.api, agentToken: token)
-        await runner.run(task: prompt, client: client, model: model, toolbox: toolbox,
-                         agentName: agentName, userName: app.user?.name ?? "You")
+        let userName = app.user?.name ?? "You"
+        let name = agentName, model = model, provider = provider, client = makeClient()
+        task = ""
+        runner.start { runner in
+            switch provider {
+            case .apple:
+                await runner.runOnDevice(task: prompt, model: SystemLanguageModel.default, label: provider.defaultModel,
+                                         toolbox: toolbox, agentName: name, userName: userName)
+            case .coreai:
+                do {
+                    let loaded = try await CoreAIModelLibrary.shared.loaded()
+                    await runner.runOnDevice(task: prompt, model: loaded, label: CoreAIModelLibrary.shared.name ?? "Core AI",
+                                             toolbox: toolbox, agentName: name, userName: userName)
+                } catch { runner.fail("Core AI", error.localizedDescription) }
+            default:
+                guard let client else { runner.fail("Provider", "Bad provider URL"); return }
+                await runner.run(task: prompt, client: client, model: model, toolbox: toolbox, agentName: name, userName: userName)
+            }
+        }
     }
 }
 

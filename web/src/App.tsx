@@ -8,6 +8,7 @@ import Landing from "./pages/Landing";
 import Workspace from "./pages/Workspace";
 import Account from "./pages/Account";
 import Invite from "./pages/Invite";
+import Download from "./pages/Download";
 import { Privacy, Terms } from "./pages/Legal";
 import { LogoMark } from "./components/Logo";
 import { isUIPreview } from "./lib/preview-mode";
@@ -27,7 +28,7 @@ function Backdrop() {
 }
 
 /** Breadcrumb names for pages outside a workspace. */
-const PAGE_NAMES: Record<string, string> = { "/account": "Account", "/privacy": "Privacy policy", "/terms": "Terms of service" };
+const PAGE_NAMES: Record<string, string> = { "/account": "Account", "/download": "Download", "/privacy": "Privacy policy", "/terms": "Terms of service" };
 
 function Shell({ user, onSignOut, children }: { user: User | null; onSignOut: () => void; children: React.ReactNode }) {
   const match = useMatch("/w/:id");
@@ -170,6 +171,14 @@ export default function App() {
         element={
           <Shell user={user} onSignOut={signOut}>
             <Privacy />
+          </Shell>
+        }
+      />
+      <Route
+        path="/download"
+        element={
+          <Shell user={user} onSignOut={signOut}>
+            <Download />
           </Shell>
         }
       />

@@ -63,6 +63,9 @@ struct ProposalCard: View {
     let store: WorkspaceStore
     @State private var expanded = false
     @State private var deciding = false
+    @State private var brief: ProposalBrief?
+    @State private var briefing = false
+    @State private var briefError: String?
 
     var body: some View {
         GroupBox {
@@ -98,17 +101,50 @@ struct ProposalCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .onTapGesture { expanded.toggle() }
+                briefing(for: proposal)
                 HStack {
                     Text("→ \(proposal.action.docKey ?? "notes")").font(.caption).foregroundStyle(.tertiary)
                     Spacer()
+                    if OnDeviceAssistant.unavailableReason == nil, brief == nil {
+                        Button { explain() } label: { Label(briefing ? "Reading…" : "Explain", systemImage: "apple.intelligence") }
+                            .disabled(briefing)
+                            .help("Explains this change with the model on this Mac. Nothing is sent anywhere.")
+                    }
                     Button("Reject") { decide { await store.reject(proposal) } }
-                        .disabled(deciding)
+                        .disabled(deciding || !store.canEdit)
                     Button("Approve") { decide { await store.approve(proposal) } }
                         .buttonStyle(.borderedProminent)
-                        .disabled(deciding)
+                        .disabled(deciding || !store.canEdit)
                 }
             }
             .padding(4)
+        }
+    }
+
+    @ViewBuilder
+    private func briefing(for proposal: Proposal) -> some View {
+        if let brief {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Explained on this Mac. It can be wrong, so read the change too.", systemImage: "apple.intelligence")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Text(brief.summary).font(.callout)
+                ForEach(brief.checks, id: \.self) { Label($0, systemImage: "magnifyingglass").font(.caption) }
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Brand.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        } else if let briefError {
+            Text(briefError).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func explain() {
+        briefing = true
+        briefError = nil
+        Task {
+            do { brief = try await OnDeviceAssistant.brief(proposal, currentDoc: store.draft.base) }
+            catch { briefError = error.localizedDescription }
+            briefing = false
         }
     }
 
