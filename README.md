@@ -1,10 +1,12 @@
-# Ensemble
+# nsemble
 
 **One live workspace for your whole team and all of its AI agents.**
 
 Working with an AI agent is a single player activity today. Each person runs an assistant in a private terminal or chat window, and teammates only see the end result: a pasted transcript, a screen share, a commit nobody watched being made.
 
-Ensemble gives a small team one shared workspace where several people and the agents they already use (Claude, ChatGPT, or anything that speaks MCP) work on the same task at the same time. Every member attaches their own assistant, and every message, proposal, edit, and tool call lands in one shared timeline with clear attribution. Agents can suggest anything, but nothing they write touches shared state until a human approves it.
+nsemble gives a small team one shared workspace where several people and the agents they already use (Claude, ChatGPT, or anything that speaks MCP) work on the same task at the same time. Every member attaches their own assistant, and every message, proposal, edit, and tool call lands in one shared timeline with clear attribution. Agents can suggest anything, but nothing they write touches shared state until a human approves it.
+
+**Use it** in a browser, as a [native Mac app](#mac-app) that can run agents entirely on your own machine, or as an Electron app for macOS, Windows and Linux.
 
 > CS 4000 Senior Capstone, University of Utah, Fall 2026. See the [project wiki](../../wikis/home) for the team overview, meeting schedule, and design document.
 
@@ -15,9 +17,11 @@ Ensemble gives a small team one shared workspace where several people and the ag
 - [Features](#features)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
+- [Mac app](#mac-app)
 - [Connecting an agent](#connecting-an-agent)
 - [Architecture](#architecture)
 - [Testing](#testing)
+- [Deploying and releasing](#deploying-and-releasing)
 - [Project layout](#project-layout)
 - [Roadmap](#roadmap)
 - [Known limitations](#known-limitations)
@@ -37,11 +41,12 @@ Ensemble gives a small team one shared workspace where several people and the ag
 | **Live collaborative editing** | Humans and agents edit one Yjs CRDT document without clobbering each other |
 | **Attributed event log** | A gapless, replayable history of who (or which agent) did what |
 | **Workspace plan** | A human-edited plan that every attached agent can read |
-| **Master Agent placeholder** | A workspace section for planned agent coordination and progress tracking |
+| **Master agent** | Add a model API key and a resident agent keeps the team on one plan, flags collisions and proposes next steps |
 | **Secret warnings** | Reviewers are warned when a proposal looks like it contains a credential |
 | **Provenance** | Agents can see who wrote each passage, and unreviewed text stays out of what they read by default |
 | **Interrupt an agent** | Pause, stop or give a new task to a running agent; it hears on its next tool call |
 | **Session replay** | Scrub through the log and watch the document and proposals rebuild, then export the session |
+| **On-device agents** | On a Mac, run an agent with Apple's built-in model or your own Core AI model: no API key, nothing sent to a model provider |
 | **Conflict detection** | Flags when two agents have pending proposals touching the same document |
 | **Mentions and notes** | @mention a teammate or an agent in chat, or leave an agent a note it picks up on its next poll |
 | **Shared code changes** | Each person's and agent's uncommitted and unmerged work in the linked repo, file by file, colored per person (opt in per clone) |
@@ -50,13 +55,15 @@ Ensemble gives a small team one shared workspace where several people and the ag
 
 | Layer | Choice |
 | --- | --- |
-| Language | TypeScript throughout |
+| Languages | TypeScript for the server, web, MCP bridge and Electron app; Swift for the Mac app |
 | Frontend | React, Vite, Tailwind CSS |
 | Backend | Node.js, Express, WebSockets |
 | Realtime sync | Yjs (CRDT) |
 | Agent integration | Model Context Protocol (stdio and Streamable HTTP) |
+| Native Mac app | SwiftUI, Foundation Models, Core AI, App Intents, Core Spotlight |
 | Database | Postgres (Neon) with Drizzle ORM |
 | Platforms | Web, Electron desktop app, native Mac app |
+| CI | GitLab CI for every package but the Mac app, which GitHub Actions builds, tests and packages |
 | Hosting | Server on Render (`render.yaml`), database on Neon, web build optionally on Vercel (`web/vercel.json`) |
 
 ## Getting started
@@ -65,7 +72,7 @@ Ensemble gives a small team one shared workspace where several people and the ag
 
 ```bash
 git clone <this repo>
-cd ensemble
+cd <the folder it made>
 cp .env.example .env   # then set DATABASE_URL: on Neon, the pooled connection string
 npm install
 npm run seed      # demo team, workspace, and agent token
@@ -96,7 +103,7 @@ Each of these talks to the server above, and has its own README with more detail
 | --- | --- | --- |
 | Desktop app (Electron) | `npm run dev -w web`, then `npm run dev -w desktop` | [desktop/README.md](desktop/README.md) |
 | Mac app (SwiftUI, needs Xcode 27 and `brew install xcodegen`) | `cd mac && xcodegen generate && open nsemble.xcodeproj` | [mac/README.md](mac/README.md) |
-| Coordinator agent | Attach an agent named Coordinator, then `WAM_AGENT_TOKEN=wam_... npm run coordinator` | [coordinator/README.md](coordinator/README.md) |
+| Coordinator agent, run by hand | Usually you turn it on in **Team & plan → Master Agent** instead. By hand: attach an agent named Coordinator, then `WAM_AGENT_TOKEN=wam_... npm run coordinator` | [coordinator/README.md](coordinator/README.md) |
 | Self-hosted on Windows | `scripts\windows\start.ps1 -Seed` | [docs/WINDOWS_SERVER.md](docs/WINDOWS_SERVER.md) |
 
 ### Preview the UI without a database
@@ -138,6 +145,36 @@ This starts a throwaway database and server, runs a simulated team sharing real 
 
 Open "Simulated sprint", go to **Activity**, and click a "changed code" entry. It opens that person's or agent's changes file by file, in their color. Use "Show whole file" to read a change in context. **Team & plan** shows the linked repo and who is sharing. For a few minutes the simulated agent keeps editing, so you can watch its entry update. The terminal prints the clones' folders if you want to make edits of your own. The "View on GitLab" links point at a demo repo that doesn't exist. Press Ctrl-C to stop; that deletes the database and the clones.
 
+## Mac app
+
+A native SwiftUI client in [`mac/`](mac/README.md). It works with the same server and workspaces as the web app, and adds what a browser tab can't.
+
+| | |
+| --- | --- |
+| **Agents on your Mac** | The console runs an agent with Apple's on-device model, or with a model you export using Apple's [coreai-models](https://github.com/apple/coreai-models), such as Qwen3. OpenAI, xAI, Anthropic and Ollama work too |
+| **Explain and catch up** | Apple's on-device model explains a proposal before you decide it, and summarizes recent activity |
+| **Decide from anywhere** | Pending proposals in the menu bar and in notifications. Approve appears only when the whole change is shown; anything longer, or that looks like a credential, opens for review |
+| **Shortcuts, Siri, Spotlight** | Open a workspace, post to the timeline, see what's waiting, or get caught up. No shortcut can approve a proposal |
+| **Links** | `nsemble://` links open a workspace, or an invite that asks before joining |
+| **Sandboxed** | It reads no files except the model folder you pick. Keys and tokens stay in your Keychain |
+
+**Requirements:** macOS 27 or later on Apple silicon, where Core AI starts. The Apple model also needs Apple Intelligence turned on. On an older Mac, use the web app or the Electron app.
+
+**Install it:** there is no public release yet. Once there is, it will be on the [releases page](https://github.com/ozr0013/nsemble/releases) and the website's `/download` page: open `nsemble.dmg` and drag nsemble to Applications.
+
+**Try a development build:** open the latest successful [Mac app run](https://github.com/ozr0013/nsemble/actions/workflows/mac.yml) while signed in to GitHub, and download `nsemble-mac-unsigned`. It isn't signed with an Apple Developer ID, so macOS blocks it the first time; allow it under **System Settings → Privacy & Security**. Only do that for a build from this repository.
+
+**Build it yourself** with Xcode 27:
+
+```bash
+brew install xcodegen
+cd mac && xcodegen generate && open nsemble.xcodeproj   # then ⌘R
+```
+
+On the sign-in screen, open **Server** and enter your server's address, `http://localhost:4000` for the one above. Plain `http://` works only for your own Mac and private networks.
+
+The app is new. Its live updates, approvals, document editing and agent tools have been tested against a real server, but **a full agent run on an on-device model has not been tested yet**.
+
 ## Connecting an agent
 
 The workspace acts as the MCP server and each assistant is a client.
@@ -150,7 +187,7 @@ The workspace acts as the MCP server and each assistant is a client.
 ```json
 {
   "mcpServers": {
-    "ensemble": {
+    "nsemble": {
       "command": "npx",
       "args": ["tsx", "/absolute/path/to/repo/mcp/src/index.ts"],
       "env": {
@@ -208,7 +245,7 @@ the generated config. Merge it into your project's `opencode.json`:
   "mcp": {
     "nsemble": {
       "type": "local",
-      "command": ["node", "/absolute/path/to/ensemble/mcp/dist/index.js"],
+      "command": ["node", "/absolute/path/to/repo/mcp/dist/index.js"],
       "enabled": true,
       "environment": {
         "WAM_AGENT_TOKEN": "wam_...",
@@ -219,10 +256,10 @@ the generated config. Merge it into your project's `opencode.json`:
 }
 ```
 
-Use the Ensemble server URL reachable from OpenCode. Node.js 22.13+ must be
+Use the nsemble server URL reachable from OpenCode. Node.js 22.13+ must be
 available on its PATH. Keep the token-bearing config out of version control.
 Restart OpenCode and ask it to **use nsemble to read the workspace context**.
-The agent shows as active in Ensemble after its first tool call. By default,
+The agent shows as active in nsemble after its first tool call. By default,
 document changes become proposals for human approval. See the
 [OpenCode MCP documentation](https://docs.opencode.ai/docs/mcp-servers/).
 
@@ -255,9 +292,9 @@ document changes become proposals for human approval. See the
 
 **Realtime channels.** `/ws/doc` carries binary Yjs sync and awareness frames. `/ws/events` carries JSON: a replay of recent history on connect, then live events, proposal updates, and presence. Credentials never go in these URLs: browsers send them as a websocket subprotocol, and native clients as an `Authorization` header.
 
-**Conflict detection.** A pure function over pending proposals flags any pair from different agents that touch the same document key, so it stays correct as proposals resolve. See `web/src/lib/conflicts.ts`. The Slack notice shown next to it is a UI mock.
+**Conflict detection.** A pure function over pending proposals flags any pair from different agents that touch the same document key, so it stays correct as proposals resolve. See `web/src/lib/conflicts.ts`.
 
-**No hidden LLM.** Ensemble itself never calls a model. Every agent action comes from a real assistant connected over MCP, which keeps attribution honest.
+**No hidden LLM.** The server never calls a model. Models run in agent clients: assistants connected over MCP, the app consoles, and the master agent, a separate process that uses a key a member added. Each one acts through its own agent token, which keeps attribution honest. The Mac app's explanations and summaries run on the Mac and are only shown to the person who asked.
 
 ## Testing
 
@@ -276,7 +313,7 @@ npm run check -- --only unit        # or just some stages: hygiene, typecheck, u
 | build | The web app and the MCP bridge |
 | e2e | The real server on a throwaway database: the smoke suite, the realtime (CRDT) check, the MCP bridge check, a database-level deletion check, and the code-sharing checks plus a simulated team sharing real git changes (`npm run test:changes` runs just those) |
 
-The same stages run in GitLab CI (`.gitlab-ci.yml`) on every merge request. Never point the checks at a real database: they register users and delete workspaces and an account.
+The same stages run in GitLab CI (`.gitlab-ci.yml`) on every merge request. The Mac app isn't part of them, because GitLab CI has no macOS runners: `.github/workflows/mac.yml` builds it, runs its unit tests, starts it, and packages a DMG whenever `mac/` changes on GitHub. To run its tests yourself, press ⌘U in Xcode. Never point the checks at a real database: they register users and delete workspaces and an account.
 
 The end-to-end scripts also run on their own against a server you started. Point these at a throwaway database, since they create users and delete workspaces:
 
@@ -290,6 +327,26 @@ Some smoke checks read the database directly, so set `DATABASE_URL` to the same 
 
 The smoke suite verifies that a proposal does not change the document, an agent without `write` cannot write directly, rejected proposals leave the document alone, approved ones land, a decision cannot be made twice, the log has no gaps, agent actions are attributed to the agent rather than its owner, revoked tokens stop working, raw agent and invite tokens never reach the database, joining needs a valid invite, viewers and read-only agents can't change the doc even over its websocket, batches and trust levels leave a complete log, runaway agents get 429s, the server refuses to start without a real `JWT_SECRET`, only the owner can delete a workspace, which hangs up its open sockets and cuts off its agents, and deleting an account signs it out everywhere, hands its shared workspaces on, and leaves its name nowhere in the shared log.
 
+## Deploying and releasing
+
+**Server and web app.** `render.yaml` describes the server on Render; set `DATABASE_URL` there, and `JWT_SECRET` is generated. One process serves the API and the web app. To host the web build on Vercel instead, set `VITE_API_URL` to the server when you build it, and add the site's address to the server's `WEB_ORIGIN`. For a server on your own network, see the [Windows guide](docs/WINDOWS_SERVER.md).
+
+**Mac app.** Once per repository, on GitHub:
+
+1. Join the Apple Developer Program and add the five signing secrets listed in [mac/README.md](mac/README.md#release-it).
+2. Set the Actions variable `NSEMBLE_SERVER_URL` to the hosted server, so a new install knows where to sign in.
+
+Then, for each version:
+
+```bash
+git tag mac-v0.2.0
+git push <github remote> mac-v0.2.0
+```
+
+That builds, signs and notarizes the app and drafts a GitHub release. Publish the draft to make it the one `/download` serves. Without the signing secrets the release is refused, since macOS would block the download.
+
+**Electron app.** `npm run dist:mac -w desktop` or `npm run dist:win -w desktop`. These builds are unsigned; see [desktop/README.md](desktop/README.md).
+
 ## Project layout
 
 ```
@@ -297,22 +354,23 @@ server/        Express API, WebSockets, Yjs rooms, event log
 web/           Vite + React + Tailwind client
 mcp/           MCP bridge over stdio and HTTP (the bring your own agent part)
 desktop/       Electron shell: tray approvals, notifications, agent console
-mac/           Native SwiftUI client
+mac/           Native SwiftUI client with on-device agents, and its tests
 coordinator/   Resident agent that keeps a workspace on one plan
 scripts/       smoke, CRDT, and MCP checks; desktop preview; Windows helpers
 docs/          Design document, threat model, and Windows server guide
+.github/       Mac app build and release workflow
 ```
 
-**Data model:** `users`, `workspaces`, `memberships`, `invites`, `agents`, `events`, `proposals`, `docs`, `sessions`, `activity`, in Postgres. Schema lives in `server/src/db/schema.ts` and is applied at boot. Deleting a workspace or an account goes through `server/src/lib/deletion.ts`; the privacy policy (`/privacy`) describes what is stored and what deletion removes.
+**Data model:** `users`, `workspaces`, `memberships`, `invites`, `agents`, `events`, `proposals`, `docs`, `sessions`, `activity`, `code_snapshots`, `code_views` and the master agents' settings, in Postgres. Schema lives in `server/src/db/schema.ts` and is applied at boot. Deleting a workspace or an account goes through `server/src/lib/deletion.ts`; the privacy policy (`/privacy`) describes what is stored and what deletion removes.
 
 ## Roadmap
 
 - [ ] Finer grained agent permissions (per path and per document scopes)
 - [ ] Agent to agent handoff, plus branching and merging sessions
-- [ ] Session replay UI that scrubs through the event log
 - [ ] Multiple documents and real files per workspace
 - [ ] Redis pub/sub for multi node deployment (`server/src/lib/bus.ts` is the seam), which rate limit counters will need too
 - [ ] Hosted deployment
+- [ ] First signed, public release of the Mac app
 
 ## Known limitations
 
@@ -321,6 +379,8 @@ These are deliberate MVP shortcuts, not the intended design:
 - An invite link works for anyone who has it until it expires or is revoked.
 - Sign-in tokens are kept in the browser's local storage.
 - Each workspace has a single `notes` document.
+- The Mac app saves the whole document rather than merging as you type. It checks for a teammate's newer version first and asks, but an edit in the instant before the save can still be replaced.
+- On-device summaries can be wrong, and proposal text can try to mislead them. Read the change itself before approving.
 - Trust levels treat any append as safe, since documents have no sections to scope them to yet.
 
 ## Team

@@ -82,8 +82,8 @@ up in the list as soon as it makes its first call, and the timeline records
 
 Right panel → **Console**.
 
-1. Pick a provider. The two on-device ones need no key. For OpenAI, xAI, and Anthropic add the API key once; for
-   Ollama set the host of the GPU machine (defaults to the server's host on
+1. Pick a provider. The two on-device ones need no key. For OpenAI, xAI, and
+   Anthropic add the API key once; for Ollama set the host of the GPU machine (defaults to the server's host on
    port 11434).
 2. **Load** lists the provider's models; or type one.
 3. **Attach as agent** once per workspace. It creates an agent

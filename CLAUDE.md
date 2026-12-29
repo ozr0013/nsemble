@@ -4,7 +4,7 @@ nsemble: a shared, live workspace where a small team and the AI agents they alre
 
 ## Names
 
-The product is **nsemble** (the README still says "Ensemble"). The codebase codename is **WAM**, and it is load-bearing: npm packages are `@wam/*`, agent tokens start with `wam_`, MCP tools are `wam_*`, env vars are `WAM_*`, the session cookie is `wam_session`. Do not rename `wam_` identifiers. Connected agents and the MCP config depend on them.
+The product is **nsemble** (some older text still says "Ensemble"). The codebase codename is **WAM**, and it is load-bearing: npm packages are `@wam/*`, agent tokens start with `wam_`, MCP tools are `wam_*`, env vars are `WAM_*`, the session cookie is `wam_session`. Do not rename `wam_` identifiers. Connected agents and the MCP config depend on them.
 
 ## Commands
 
