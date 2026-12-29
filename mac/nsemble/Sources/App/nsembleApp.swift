@@ -17,6 +17,13 @@ struct NsembleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = AppState.shared
 
+    /// A template image, so macOS tints it for light, dark and highlighted menu bars.
+    private static let menuBarIcon: NSImage = {
+        let image = NSImage(named: "MenuBarTemplate") ?? NSImage()
+        image.isTemplate = true
+        return image
+    }()
+
     var body: some Scene {
         // One window: links and notifications bring it forward instead of opening another.
         Window("nsemble", id: "main") {
@@ -53,7 +60,7 @@ struct NsembleApp: App {
             MenuBarView().environment(app)
         } label: {
             HStack(spacing: 3) {
-                Image(systemName: app.pendingCount > 0 ? "asterisk.circle.fill" : "asterisk.circle")
+                Image(nsImage: Self.menuBarIcon)
                 if app.pendingCount > 0 { Text("\(app.pendingCount)") }
             }
             .accessibilityLabel(app.pendingCount > 0 ? "nsemble, \(app.pendingCount) waiting" : "nsemble")

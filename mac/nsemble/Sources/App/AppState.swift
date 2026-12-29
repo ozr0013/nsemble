@@ -128,7 +128,8 @@ final class AppState {
             authError = nil
             offlineMessage = nil
             await loadWorkspaces()
-            await Notifier.shared.requestPermission()
+            // Not awaited: it returns only once the person answers the prompt.
+            Task { await Notifier.shared.requestPermission() }
         } catch {
             authError = error.localizedDescription
         }

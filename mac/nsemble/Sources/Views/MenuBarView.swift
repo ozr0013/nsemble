@@ -10,7 +10,7 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 BrandMark(size: 12)
-                Text("nsemble").font(.headline.monospaced())
+                Text("nsemble").font(.system(.headline, design: .rounded, weight: .bold))
                 Spacer()
                 if let s = app.selectedStore {
                     Circle().fill(s.connected ? Color.green : Color.orange).frame(width: 7, height: 7)

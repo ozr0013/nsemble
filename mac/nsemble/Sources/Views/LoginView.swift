@@ -7,64 +7,63 @@ struct LoginView: View {
     @State private var name = ""
     @State private var registering = false
     @State private var health: String?
+    /// Open when there is no hosted server built in, since then it has to be typed.
+    @State private var showServer = AppState.shared.serverURLString.contains("localhost")
 
     var body: some View {
         @Bindable var app = app
         VStack(spacing: 18) {
             BrandMark(size: 40)
             Text("nsemble")
-                .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                .font(.system(size: 30, weight: .bold, design: .rounded))
             Text("one workspace · many people · many agents")
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            GroupBox {
-                VStack(alignment: .leading, spacing: 10) {
-                    LabeledContent("Server") {
-                        HStack {
-                            TextField("https://nsemble.example.com", text: $app.serverURLString)
-                                .textFieldStyle(.roundedBorder)
-                                .autocorrectionDisabled()
-                            Button("Test") { Task { await test() } }
-                        }
-                    }
-                    if let health {
-                        Text(health).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if registering {
-                        LabeledContent("Name") {
-                            TextField("Your name", text: $name).textFieldStyle(.roundedBorder)
-                        }
-                    }
-                    LabeledContent("Email") {
-                        TextField("you@team.dev", text: $email)
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                    }
-                    LabeledContent("Password") {
-                        SecureField("at least 8 characters", text: $password)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit(submit)
-                    }
-                    if let err = app.authError {
-                        Text(err).foregroundStyle(.red).font(.callout)
-                    }
+            Form {
+                if registering {
+                    TextField("Name", text: $name, prompt: Text(verbatim: "Your name"))
+                        .textContentType(.name)
+                }
+                TextField("Email", text: $email, prompt: Text(verbatim: "you@example.com"))
+                    .textContentType(.username)
+                    .autocorrectionDisabled()
+                SecureField("Password", text: $password, prompt: Text(verbatim: registering ? "At least 8 characters" : "Required"))
+                    .textContentType(registering ? .newPassword : .password)
+                    .onSubmit(submit)
+                DisclosureGroup("Server", isExpanded: $showServer) {
+                    TextField("Address", text: $app.serverURLString, prompt: Text(verbatim: "https://nsemble.example.com"))
+                        .autocorrectionDisabled()
                     HStack {
-                        Toggle("Create an account", isOn: $registering).toggleStyle(.checkbox)
+                        Text(health ?? "Your team's nsemble server.").font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        if app.busy { ProgressView().controlSize(.small) }
-                        Button(registering ? "Create and sign in" : "Sign in", action: submit)
-                            .keyboardShortcut(.defaultAction)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(app.busy || email.isEmpty || password.isEmpty || (registering && name.isEmpty))
+                        Button("Test") { Task { await test() } }.controlSize(.small)
                     }
                 }
-                .padding(6)
+                if let err = app.authError {
+                    Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)
+                }
             }
-            .frame(width: 460)
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .scrollContentBackground(.hidden)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 440)
+
+            Button(action: submit) {
+                Text(registering ? "Create account" : "Sign in").frame(maxWidth: .infinity)
+            }
+            .keyboardShortcut(.defaultAction)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .frame(width: 400)
+            .disabled(app.busy || email.isEmpty || password.isEmpty || (registering && name.isEmpty))
+
+            Button(registering ? "I already have an account" : "Create an account") { registering.toggle(); app.authError = nil }
+                .buttonStyle(.link)
 
             #if DEBUG
-            Text("A seeded server has omar@wam.dev / password123.")
+            Text(verbatim: "A seeded server has omar@wam.dev / password123.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             #endif
