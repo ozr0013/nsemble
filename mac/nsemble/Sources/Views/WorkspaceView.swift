@@ -352,16 +352,16 @@ struct EventRow: View {
             Text("#\(event.seq)")
                 .font(.caption.monospaced())
                 .foregroundStyle(.tertiary)
-                .frame(width: 46, alignment: .trailing)
+                .frame(width: 30, alignment: .trailing)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Image(systemName: icon)
                         .font(.caption)
                         .foregroundStyle(event.isByAgent ? Brand.red : .secondary)
-                    Text(event.actorName).font(.callout.weight(.semibold))
-                    Text(EventLabels.label(event.type)).font(.caption).foregroundStyle(EventLabels.tone(event.type))
+                    Text(event.actorName).font(.callout.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                    Text(EventLabels.label(event.type)).font(.caption).foregroundStyle(EventLabels.tone(event.type)).lineLimit(1)
                     Spacer()
-                    Text(ISO.short(event.createdAt)).font(.caption2).foregroundStyle(.tertiary)
+                    Text(ISO.short(event.createdAt)).font(.caption2).foregroundStyle(.tertiary).fixedSize()
                 }
                 if let summary = EventLabels.summary(event), !summary.isEmpty {
                     Text(summary)
