@@ -20,7 +20,7 @@ struct SidebarView: View {
                 }
             }
         }
-        .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 320)
+        .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 320)
         .safeAreaInset(edge: .bottom) { footer }
         .toolbar {
             ToolbarItemGroup {

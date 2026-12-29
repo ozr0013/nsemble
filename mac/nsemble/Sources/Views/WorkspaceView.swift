@@ -3,42 +3,29 @@ import SwiftUI
 struct WorkspaceView: View {
     @Bindable var store: WorkspaceStore
     @Environment(AppState.self) private var app
+    @AppStorage("nsemble.panelWidth") private var panelWidth = 420.0
     @State private var catchUp: String?
     @State private var catchingUp = false
 
     var body: some View {
         @Bindable var app = app
-        HStack(spacing: 0) {
-            ContextColumn(store: store).frame(width: 230)
-            Divider()
-            TimelineColumn(store: store).frame(minWidth: 250, maxWidth: .infinity)
-        }
-        .inspector(isPresented: $app.showsPanel) {
-            VStack(spacing: 0) {
-                Picker("Panel", selection: $app.tab) {
-                    ForEach(WorkspaceTab.allCases, id: \.self) { tab in
-                        if tab == .proposals, !store.pending.isEmpty {
-                            Text("\(tab.rawValue) (\(store.pending.count))").tag(tab)
-                        } else {
-                            Text(tab.rawValue).tag(tab)
-                        }
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(10)
+        // Sized here rather than by HSplitView or .inspector: the first ignores
+        // the sidebar's width and pushes this panel off a small window, and the
+        // second fights the window's minimum size and never settles.
+        GeometryReader { area in
+            HStack(spacing: 0) {
+                ContextColumn(store: store).frame(width: Self.contextWidth)
                 Divider()
-                Group {
-                    switch app.tab {
-                    case .proposals: ProposalsView(store: store)
-                    case .doc: SharedDocView(store: store)
-                    case .console: AgentConsoleView(store: store)
-                    }
+                TimelineColumn(store: store).frame(maxWidth: .infinity)
+                if app.showsPanel {
+                    let widest = max(Self.panelMin, min(640, area.size.width - Self.contextWidth - Self.timelineMin))
+                    let width = min(max(panelWidth, Self.panelMin), widest)
+                    PanelDivider(width: $panelWidth, current: width, range: Self.panelMin...widest)
+                    panel(app: app).frame(width: width)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .inspectorColumnWidth(min: 320, ideal: 400, max: 640)
         }
+        .frame(minWidth: Self.contextWidth + Self.timelineMin + Self.panelMin)
         .navigationTitle(store.detail?.name ?? "Workspace")
         .navigationSubtitle(store.detail?.goal ?? "")
         .toolbar {
@@ -92,6 +79,37 @@ struct WorkspaceView: View {
 }
 
 extension WorkspaceView {
+    // With the narrowest sidebar (180) these fit the window's 1000 minimum.
+    fileprivate static let contextWidth = 220.0
+    fileprivate static let timelineMin = 240.0
+    fileprivate static let panelMin = 320.0
+
+    private func panel(app: AppState) -> some View {
+        VStack(spacing: 0) {
+            Picker("Panel", selection: Bindable(app).tab) {
+                ForEach(WorkspaceTab.allCases, id: \.self) { tab in
+                    if tab == .proposals, !store.pending.isEmpty {
+                        Text("\(tab.rawValue) (\(store.pending.count))").tag(tab)
+                    } else {
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(10)
+            Divider()
+            Group {
+                switch app.tab {
+                case .proposals: ProposalsView(store: store)
+                case .doc: SharedDocView(store: store)
+                case .console: AgentConsoleView(store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+
     private func summarize() {
         catchingUp = true
         Task {
@@ -99,6 +117,36 @@ extension WorkspaceView {
             catch { store.lastError = error.localizedDescription }
             catchingUp = false
         }
+    }
+}
+
+/// The line between the timeline and the panel. Drag it to resize the panel.
+private struct PanelDivider: View {
+    @Binding var width: Double
+    let current: Double
+    let range: ClosedRange<Double>
+    @State private var start: Double?
+
+    var body: some View {
+        Divider()
+            .overlay { Color.clear.frame(width: 9).contentShape(Rectangle()) }
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { drag in
+                        let from = start ?? current
+                        start = from
+                        width = min(max(from - drag.translation.width, range.lowerBound), range.upperBound)
+                    }
+                    .onEnded { _ in start = nil }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Panel width")
+            .accessibilityValue("\(Int(current)) points")
+            .accessibilityAdjustableAction { direction in
+                let step = direction == .increment ? 40.0 : -40.0
+                width = min(max(current + step, range.lowerBound), range.upperBound)
+            }
     }
 }
 
