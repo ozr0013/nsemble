@@ -94,6 +94,14 @@ struct WamEvent: Codable, Identifiable, Hashable {
     let payload: [String: JSONValue]
     let createdAt: String
     let actor: EventActor
+
+    /// A decision is logged against the agent whose proposal it was, with the
+    /// person who made it in the payload. That person is who acted.
+    private var decider: String? {
+        type == "proposal.approved" || type == "proposal.rejected" ? payload["decidedBy"]?.stringValue : nil
+    }
+    var actorName: String { decider ?? actor.name }
+    var isByAgent: Bool { decider == nil && actor.kind == "agent" }
 }
 
 struct ProposalAction: Codable, Hashable {

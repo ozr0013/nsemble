@@ -106,6 +106,16 @@ final class ProposalTests: XCTestCase {
         XCTAssertEqual(detectConflicts([proposal(id: "1"), proposal(id: "2", agent: "b")]).count, 1)
     }
 
+    func testADecisionIsCreditedToThePersonWhoMadeIt() {
+        func event(_ type: String) -> WamEvent {
+            WamEvent(id: "e", seq: 1, type: type, payload: ["decidedBy": .string("Omar")], createdAt: "",
+                     actor: EventActor(kind: "agent", id: "a", name: "Claude", ownerId: "u"))
+        }
+        XCTAssertEqual(event("proposal.approved").actorName, "Omar")
+        XCTAssertFalse(event("proposal.approved").isByAgent)
+        XCTAssertEqual(event("proposal.created").actorName, "Claude")
+    }
+
     /// The shape GET /api/workspaces/:id sends, with fields this app doesn't know.
     func testDecodesTheServersWorkspace() throws {
         let json = #"""

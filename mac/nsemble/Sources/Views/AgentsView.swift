@@ -45,6 +45,8 @@ struct AgentsSection: View {
                         Image(systemName: "ellipsis")
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .tint(.secondary)
                     .frame(width: 22)
                     .opacity(a.ownerId == app.user?.id ? 1 : 0)
                     .disabled(a.ownerId != app.user?.id)

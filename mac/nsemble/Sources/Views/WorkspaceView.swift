@@ -10,9 +10,9 @@ struct WorkspaceView: View {
         @Bindable var app = app
         HSplitView {
             ContextColumn(store: store)
-                .frame(minWidth: 250, idealWidth: 290, maxWidth: 380)
+                .frame(minWidth: 200, idealWidth: 270, maxWidth: 360)
             TimelineColumn(store: store)
-                .frame(minWidth: 380, idealWidth: 520)
+                .frame(minWidth: 270, idealWidth: 480)
             VStack(spacing: 0) {
                 Picker("", selection: $app.tab) {
                     ForEach(WorkspaceTab.allCases, id: \.self) { tab in
@@ -33,7 +33,7 @@ struct WorkspaceView: View {
                 case .console: AgentConsoleView(store: store)
                 }
             }
-            .frame(minWidth: 400, idealWidth: 480)
+            .frame(minWidth: 320, idealWidth: 460)
         }
         .navigationTitle(store.detail?.name ?? "Workspace")
         .navigationSubtitle(store.detail?.goal ?? "")
@@ -236,7 +236,7 @@ struct TimelineColumn: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 180)
+                .frame(maxWidth: 150)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -270,7 +270,7 @@ struct TimelineColumn: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 160)
+                .frame(maxWidth: 130)
                 TextField("Say something in the timeline…", text: $draft)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(send)
@@ -302,8 +302,8 @@ struct EventRow: View {
                 HStack(spacing: 6) {
                     Image(systemName: icon)
                         .font(.caption)
-                        .foregroundStyle(event.actor.kind == "agent" ? Brand.red : .secondary)
-                    Text(event.actor.name).font(.callout.weight(.semibold))
+                        .foregroundStyle(event.isByAgent ? Brand.red : .secondary)
+                    Text(event.actorName).font(.callout.weight(.semibold))
                     Text(EventLabels.label(event.type)).font(.caption).foregroundStyle(EventLabels.tone(event.type))
                     Spacer()
                     Text(ISO.short(event.createdAt)).font(.caption2).foregroundStyle(.tertiary)
@@ -321,11 +321,8 @@ struct EventRow: View {
     }
 
     private var icon: String {
-        switch event.actor.kind {
-        case "agent": return "cpu"
-        case "user": return "person"
-        default: return "gearshape"
-        }
+        if event.isByAgent { return "cpu" }
+        return event.actor.kind == "system" ? "gearshape" : "person"
     }
 }
 

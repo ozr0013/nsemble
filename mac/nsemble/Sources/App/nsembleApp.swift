@@ -29,7 +29,7 @@ struct NsembleApp: App {
         Window("nsemble", id: "main") {
             RootView()
                 .environment(app)
-                .frame(minWidth: 1040, minHeight: 640)
+                .frame(minWidth: 1000, minHeight: 620)
                 .tint(Brand.red)
                 .task { await app.bootstrap() }
                 .onOpenURL { app.open($0) }

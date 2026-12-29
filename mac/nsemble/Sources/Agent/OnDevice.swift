@@ -103,7 +103,7 @@ enum OnDeviceAssistant {
         if let reason = unavailableReason { throw Failure.unavailable(reason) }
         let lines = events.suffix(40).map { event in
             let detail = EventLabels.summary(event) ?? ""
-            return "\(event.actor.name) \(EventLabels.label(event.type)) \(detail.prefix(160))"
+            return "\(event.actorName) \(EventLabels.label(event.type)) \(detail.prefix(160))"
         }
         guard !lines.isEmpty else { return "Nothing has happened in \(workspace) yet." }
         let session = LanguageModelSession(instructions: """
