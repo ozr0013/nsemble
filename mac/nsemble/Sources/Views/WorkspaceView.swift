@@ -8,13 +8,14 @@ struct WorkspaceView: View {
 
     var body: some View {
         @Bindable var app = app
-        HSplitView {
-            ContextColumn(store: store)
-                .frame(minWidth: 200, idealWidth: 270, maxWidth: 360)
-            TimelineColumn(store: store)
-                .frame(minWidth: 270, idealWidth: 480)
+        HStack(spacing: 0) {
+            ContextColumn(store: store).frame(width: 230)
+            Divider()
+            TimelineColumn(store: store).frame(minWidth: 250, maxWidth: .infinity)
+        }
+        .inspector(isPresented: $app.showsPanel) {
             VStack(spacing: 0) {
-                Picker("", selection: $app.tab) {
+                Picker("Panel", selection: $app.tab) {
                     ForEach(WorkspaceTab.allCases, id: \.self) { tab in
                         if tab == .proposals, !store.pending.isEmpty {
                             Text("\(tab.rawValue) (\(store.pending.count))").tag(tab)
@@ -27,13 +28,16 @@ struct WorkspaceView: View {
                 .labelsHidden()
                 .padding(10)
                 Divider()
-                switch app.tab {
-                case .proposals: ProposalsView(store: store)
-                case .doc: SharedDocView(store: store)
-                case .console: AgentConsoleView(store: store)
+                Group {
+                    switch app.tab {
+                    case .proposals: ProposalsView(store: store)
+                    case .doc: SharedDocView(store: store)
+                    case .console: AgentConsoleView(store: store)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
-            .frame(minWidth: 320, idealWidth: 460)
+            .inspectorColumnWidth(min: 320, ideal: 400, max: 640)
         }
         .navigationTitle(store.detail?.name ?? "Workspace")
         .navigationSubtitle(store.detail?.goal ?? "")
@@ -44,7 +48,7 @@ struct WorkspaceView: View {
                     Text(store.connected ? "live" : "reconnecting").font(.caption).foregroundStyle(.secondary)
                 }
                 if !store.pending.isEmpty {
-                    Button { app.tab = .proposals } label: {
+                    Button { app.open(tab: .proposals) } label: {
                         Label("\(store.pending.count) waiting", systemImage: "hourglass")
                     }
                     .tint(.orange)
@@ -64,6 +68,9 @@ struct WorkspaceView: View {
                 }
                 Button { Task { await store.refreshAll() } } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                Button { app.showsPanel.toggle() } label: {
+                    Label(app.showsPanel ? "Hide panel" : "Show panel", systemImage: "sidebar.trailing")
                 }
             }
         }

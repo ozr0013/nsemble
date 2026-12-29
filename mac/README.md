@@ -80,13 +80,13 @@ up in the list as soon as it makes its first call, and the timeline records
 
 ## Running an agent from the Mac
 
-Right column → **Agent console**.
+Right panel → **Console**.
 
 1. Pick a provider. The two on-device ones need no key. For OpenAI, xAI, and Anthropic add the API key once; for
    Ollama set the host of the GPU machine (defaults to the server's host on
    port 11434).
 2. **Load** lists the provider's models; or type one.
-3. **Attach this console as an agent** once per workspace. It creates an agent
+3. **Attach as agent** once per workspace. It creates an agent
    named after you with `read + propose`.
 4. Type a task and **Run**. The transcript shows every tool call and result.
    Proposals it makes appear in the Proposals tab and the menu bar for a
@@ -112,7 +112,7 @@ mac/
 
 ## Core AI models
 
-Export one with Apple's tools, then pick the folder in **Agent console → Core AI
+Export one with Apple's tools, then pick the folder in **Console → Core AI
 model → Choose model folder**:
 
 ```sh

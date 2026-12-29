@@ -42,7 +42,7 @@ struct NsembleApp: App {
             SidebarCommands()
             CommandMenu("Workspace") {
                 ForEach(Array(WorkspaceTab.allCases.enumerated()), id: \.element) { index, tab in
-                    Button(tab.rawValue) { app.tab = tab }
+                    Button(tab.rawValue) { app.open(tab: tab) }
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 }
                 Divider()

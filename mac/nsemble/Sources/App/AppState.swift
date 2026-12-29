@@ -5,8 +5,8 @@ import Observation
 /// The panels on the right of a workspace, in ⌘1 to ⌘3 order.
 enum WorkspaceTab: String, CaseIterable {
     case proposals = "Proposals"
-    case doc = "Shared doc"
-    case console = "Agent console"
+    case doc = "Document"
+    case console = "Console"
 }
 
 /// Session, server, and the set of live workspace stores. One per process, so
@@ -29,6 +29,7 @@ final class AppState {
         didSet { if let id = selectedWorkspaceID { _ = store(for: id) } }
     }
     var tab: WorkspaceTab = .proposals
+    var showsPanel = true
     var authError: String?
     /// Set when there is a saved session but the server can't be reached.
     var offlineMessage: String?
@@ -226,9 +227,14 @@ final class AppState {
 
     /// Selects a workspace now, or once the list that contains it has loaded.
     func show(workspace id: String, tab: WorkspaceTab? = nil) {
-        if let tab { self.tab = tab }
+        if let tab { open(tab: tab) }
         if workspaces.contains(where: { $0.id == id }) { selectedWorkspaceID = id } else { linkedWorkspaceID = id }
         NSApp.activate()
+    }
+
+    func open(tab: WorkspaceTab) {
+        self.tab = tab
+        showsPanel = true
     }
 
     private func updateBadge() {

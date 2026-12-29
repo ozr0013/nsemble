@@ -59,7 +59,7 @@ struct AgentConsoleView: View {
                     ForEach(Provider.allCases) { p in Text(p.label).tag(p.rawValue) }
                 }
                 .labelsHidden()
-                .frame(width: provider.isOnDevice ? 260 : 170)
+                .frame(maxWidth: provider.isOnDevice ? 280 : 150)
                 if !provider.isOnDevice {
                 TextField("model", text: $model)
                     .textFieldStyle(.roundedBorder)
@@ -92,7 +92,7 @@ struct AgentConsoleView: View {
 
             HStack(spacing: 8) {
                 if consoleToken == nil {
-                    Button("Attach this console as an agent") { Task { await attach() } }.controlSize(.small).disabled(!store.canEdit)
+                    Button("Attach as agent") { Task { await attach() } }.controlSize(.small).disabled(!store.canEdit)
                     Text("Creates an agent token with read + propose, kept in your Keychain.")
                         .font(.caption2).foregroundStyle(.tertiary)
                 } else {
