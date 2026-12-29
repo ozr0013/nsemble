@@ -46,6 +46,10 @@ Nobody did anything careless, and the attacker never touched nsemble. B's agent 
 | A secret lands in shared state | Proposals are scanned, reviewers are warned, and a flagged proposal never auto-approves | `lib/secrets.ts` | Partial, see limits |
 | Review fatigue lets a bad write through | Batch decisions, and trust levels so people only review what can do damage | `lib/proposals.ts`, design document | In place |
 | A trusted agent is turned against the team | Trust covers appends only, so a poisoned agent can add but not erase. Everything is logged and attributed | `lib/proposals.ts` | Partial, see limits |
+| Someone approves on the Mac without seeing the change | Notifications and the menu bar offer Approve only for a short append they show in full. Rewrites, long changes and detected secrets open in the app. No shortcut or Siri action approves | `fitsCompactReview` in `Models.swift`, `Notifier.swift`, `Intents.swift` | In place |
+| Shared text steers the Mac's on-device summaries | Those sessions have no tools and their output is only shown to a person, labeled as fallible | `OnDevice.swift` | Partial, see limits |
+| A link opens the Mac app and acts as you | An `nsemble://` invite asks before joining, and a link can't change the server | `DeepLink.swift`, `RootView.swift` | In place |
+| The Mac app sends a session to the wrong server | The token is only sent to the server that issued it. Plain HTTP is allowed only for this Mac and private networks | `AppState.swift`, `mac/project.yml` | In place |
 | A database leak hands out credentials | Agent tokens and invites are stored as SHA-256 hashes, passwords with bcrypt | `lib/auth.ts` | In place |
 | Credentials end up in logs | Websocket credentials travel in headers, never in the URL | `lib/realtime.ts` | In place, except the HTTP bridge below |
 | Sessions are forged | The server won't start without a real `JWT_SECRET` | `lib/auth.ts` | In place |
@@ -69,6 +73,8 @@ These are not solved, and it's better that we say so.
 - **Titles and messages stay visible.** A proposal's title and an agent's messages are in the log every agent reads. They are short and attributed, but they are a channel for injection. Hiding them would break coordination.
 - **Approved text is trusted by approval only.** A human can approve poison that reads as reasonable, and then it's in the doc for every agent. Provenance tells agents where it came from, not that it's safe.
 - **Provenance is claimed by clients for live edits.** The server sets the author on writes it applies, but a client typing over the Yjs socket sets its own. A member can mislabel their own edits as a teammate's or an agent's. Names are limited to the workspace, so nobody can name an outsider. Don't use provenance as proof of who wrote something; the event log is the record.
+- **An on-device summary can be wrong or steered.** Proposal text can try to talk the Mac's model into a reassuring explanation. It is there to help someone read the change, not to replace reading it.
+- **The Mac's doc editor saves the whole document.** It checks for a newer version first and asks, but an edit landing between that check and the save is still replaced. The web editor merges as you type and doesn't have this gap.
 - **The secret scanner is a pattern list.** It misses anything without a known shape. It scans proposals and automatic Chat replies. People editing the doc and agents with the `write` scope can still introduce secrets. Secrets also stay in the proposal, the log and the Yjs history after a rejection.
 - **The `write` scope and `auto-append` are real trust.** An agent with `write` skips the gate. A member who grants it accepts that.
 - **The HTTP MCP bridge has its token in the URL** (`/mcp/<token>`), because connectors like ChatGPT's are configured with one URL. Proxies can log it. Keep that endpoint private, and revoke a token if its URL leaks.
