@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { detail } from "./Timeline";
+import { actedBy } from "../lib/replay";
 import type { WamEvent } from "../lib/api";
 
 const event = (type: string, payload: Record<string, unknown>): WamEvent => ({
@@ -46,4 +47,12 @@ test("shared code changes show their size; the repo link shows the repo", () => 
 test("events with nothing more to say show no detail", () => {
   assert.equal(detail(event("workspace.exported", {})), "");
   assert.equal(detail(event("agent.connected", { agentName: "Claude" })), "");
+});
+
+test("a decision is credited to the person who made it, not the agent that proposed", () => {
+  const byAgent = (type: string, payload: Record<string, unknown>) => ({ ...event(type, payload), actor: { kind: "agent" as const, id: "a1", name: "Claude" } });
+  assert.deepEqual(actedBy(byAgent("proposal.approved", { decidedBy: "Omar" })), { kind: "user", name: "Omar" });
+  assert.deepEqual(actedBy(byAgent("proposal.rejected", { decidedBy: "Omar" })), { kind: "user", name: "Omar" });
+  assert.deepEqual(actedBy(byAgent("proposal.auto_approved", {})), { kind: "agent", name: "Claude" });
+  assert.deepEqual(actedBy(byAgent("proposal.created", {})), { kind: "agent", name: "Claude" });
 });

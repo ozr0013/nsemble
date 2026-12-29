@@ -93,4 +93,15 @@ export function replayTo(events: WamEvent[], index: number, docKey = "notes"): R
 }
 
 /** `kind:id`, the key the actor filter and the session export use. */
+/**
+ * Who did it, for display. A decision is logged against the agent whose
+ * proposal it was, with the person who decided in the payload; that person is
+ * who acted, and saying the agent approved its own work would be wrong.
+ */
+export function actedBy(e: WamEvent): { kind: string; name: string } {
+  const decider = (e.payload as { decidedBy?: unknown }).decidedBy;
+  if ((e.type === "proposal.approved" || e.type === "proposal.rejected") && typeof decider === "string") return { kind: "user", name: decider };
+  return { kind: e.actor.kind, name: e.actor.name };
+}
+
 export const actorKey = (e: WamEvent) => `${e.actor.kind}:${e.actor.id}`;

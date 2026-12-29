@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type WamEvent } from "../lib/api";
 import { downloadJson, slug } from "../lib/download";
-import { actorKey, replayTo } from "../lib/replay";
+import { actedBy, actorKey, replayTo } from "../lib/replay";
 import Panel, { clock } from "./Panel";
 import { detail, LABELS } from "./Timeline";
 
@@ -204,7 +204,7 @@ export function ReplayControls({ replay, workspaceName, className = "" }: { repl
         <div className="shrink-0 border-b border-white/[.06] px-4 py-3">
           <p className="label mb-1">This event</p>
           <p className="text-[12.5px] leading-relaxed">
-            <span className="font-medium text-app-text">{current.actor.name}</span>{" "}
+            <span className="font-medium text-app-text">{actedBy(current).name}</span>{" "}
             <span className="text-app-muted">{LABELS[current.type] ?? current.type}</span>
           </p>
           {detail(current) && <p className="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-[12px] text-app-muted">{detail(current)}</p>}

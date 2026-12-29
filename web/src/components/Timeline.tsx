@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AgentInfo, ChangeSummary, LiveRun, Participant, WamEvent } from "../lib/api";
 import { chatFeedback } from "../lib/chat-feedback";
 import type { Tint } from "../lib/colors";
+import { actedBy } from "../lib/replay";
 import Panel, { clock } from "./Panel";
 import { Dot, NewBadge } from "./CodeMarks";
 import ChatRun from "./ChatRun";
@@ -144,7 +145,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [jumpRun, setJumpRun] = useState<string | null>(null);
-  const entries = events.filter((e) => shown(e) && (view === "chat" ? e.type === "message.posted" : e.type !== "message.posted") && (filter === "all" || e.actor.kind === filter));
+  const entries = events.filter((e) => shown(e) && (view === "chat" ? e.type === "message.posted" : e.type !== "message.posted") && (filter === "all" || actedBy(e).kind === filter));
   const feedback = view === "chat" ? chatFeedback(events, runs ?? [], participants, Date.now()) : undefined;
   const unattached = filter === "user" ? [] : feedback?.unattached ?? [];
   const openRuns = feedback?.openRuns ?? [];
@@ -302,7 +303,7 @@ export default function Timeline({ events, onSend, className = "", view = "chat"
             <li key={e.id} className="flex items-start gap-2.5 border-b border-white/[.05] py-2 last:border-0">
               <span aria-hidden="true" className={`mt-0.5 text-[13px] ${TONE[e.type] ?? "text-app-muted"}`}>{e.type === "proposal.approved" || e.type === "proposal.auto_approved" ? "✓" : "·"}</span>
               <div className="min-w-0 flex-1">
-                <p className="text-[12px] leading-relaxed"><span className="font-medium text-app-text">{e.actor.name}</span> <span className={TONE[e.type] ?? "text-app-muted"}>{LABELS[e.type] ?? e.type}</span></p>
+                <p className="text-[12px] leading-relaxed"><span className="font-medium text-app-text">{actedBy(e).name}</span> <span className={TONE[e.type] ?? "text-app-muted"}>{LABELS[e.type] ?? e.type}</span></p>
                 {d && <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-app-muted">{d}</p>}
               </div>
               <time dateTime={e.createdAt} className="mt-0.5 shrink-0 text-[10px] text-app-muted">{clock(e.createdAt)}</time>
