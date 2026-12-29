@@ -22,7 +22,7 @@ struct LoginView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     LabeledContent("Server") {
                         HStack {
-                            TextField("http://192.168.1.20:4000", text: $app.serverURLString)
+                            TextField("https://nsemble.example.com", text: $app.serverURLString)
                                 .textFieldStyle(.roundedBorder)
                                 .autocorrectionDisabled()
                             Button("Test") { Task { await test() } }
@@ -33,7 +33,7 @@ struct LoginView: View {
                     }
                     if registering {
                         LabeledContent("Name") {
-                            TextField("Omar", text: $name).textFieldStyle(.roundedBorder)
+                            TextField("Your name", text: $name).textFieldStyle(.roundedBorder)
                         }
                     }
                     LabeledContent("Email") {
@@ -63,9 +63,11 @@ struct LoginView: View {
             }
             .frame(width: 460)
 
+            #if DEBUG
             Text("A seeded server has omar@wam.dev / password123.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+            #endif
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

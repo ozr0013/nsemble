@@ -2,23 +2,20 @@ import SwiftUI
 
 struct WorkspaceView: View {
     @Bindable var store: WorkspaceStore
-    @State private var rightTab: RightTab = .proposals
-
-    enum RightTab: String, CaseIterable {
-        case proposals = "Proposals"
-        case doc = "Shared doc"
-        case console = "Agent console"
-    }
+    @Environment(AppState.self) private var app
+    @State private var catchUp: String?
+    @State private var catchingUp = false
 
     var body: some View {
+        @Bindable var app = app
         HSplitView {
             ContextColumn(store: store)
                 .frame(minWidth: 250, idealWidth: 290, maxWidth: 380)
             TimelineColumn(store: store)
                 .frame(minWidth: 380, idealWidth: 520)
             VStack(spacing: 0) {
-                Picker("", selection: $rightTab) {
-                    ForEach(RightTab.allCases, id: \.self) { tab in
+                Picker("", selection: $app.tab) {
+                    ForEach(WorkspaceTab.allCases, id: \.self) { tab in
                         if tab == .proposals, !store.pending.isEmpty {
                             Text("\(tab.rawValue) (\(store.pending.count))").tag(tab)
                         } else {
@@ -30,7 +27,7 @@ struct WorkspaceView: View {
                 .labelsHidden()
                 .padding(10)
                 Divider()
-                switch rightTab {
+                switch app.tab {
                 case .proposals: ProposalsView(store: store)
                 case .doc: SharedDocView(store: store)
                 case .console: AgentConsoleView(store: store)
@@ -47,10 +44,23 @@ struct WorkspaceView: View {
                     Text(store.connected ? "live" : "reconnecting").font(.caption).foregroundStyle(.secondary)
                 }
                 if !store.pending.isEmpty {
-                    Button { rightTab = .proposals } label: {
+                    Button { app.tab = .proposals } label: {
                         Label("\(store.pending.count) waiting", systemImage: "hourglass")
                     }
                     .tint(.orange)
+                }
+                if OnDeviceAssistant.unavailableReason == nil {
+                    Button { summarize() } label: { Label("Catch me up", systemImage: "apple.intelligence") }
+                        .help("Summarizes recent activity with the model on this Mac")
+                        .disabled(catchingUp)
+                        .popover(isPresented: Binding(get: { catchUp != nil }, set: { if !$0 { catchUp = nil } })) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(catchUp ?? "").textSelection(.enabled)
+                                Text("Written on this Mac. It can be wrong; the timeline is the record.")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .padding(14).frame(width: 320)
+                        }
                 }
                 Button { Task { await store.refreshAll() } } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
@@ -74,6 +84,17 @@ struct WorkspaceView: View {
     }
 }
 
+extension WorkspaceView {
+    private func summarize() {
+        catchingUp = true
+        Task {
+            do { catchUp = try await OnDeviceAssistant.catchUp(events: store.events, workspace: store.detail?.name ?? "this workspace") }
+            catch { store.lastError = error.localizedDescription }
+            catchingUp = false
+        }
+    }
+}
+
 // MARK: - Context column
 
 struct ContextColumn: View {
@@ -89,7 +110,7 @@ struct ContextColumn: View {
                     TextField("What is this session for?", text: $goalDraft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .lineLimit(2...6)
-                    if goalDraft != (store.detail?.goal ?? "") {
+                    if store.canEdit, goalDraft != (store.detail?.goal ?? "") {
                         Button("Save goal") { Task { await store.setGoal(goalDraft) } }.controlSize(.small)
                     }
                 }
@@ -105,7 +126,7 @@ struct ContextColumn: View {
                     HStack {
                         Text("Agents read this through wam_context.").font(.caption2).foregroundStyle(.tertiary)
                         Spacer()
-                        if planDraft != (store.detail?.plan ?? "") {
+                        if store.canEdit, planDraft != (store.detail?.plan ?? "") {
                             Button("Save plan") { Task { await store.setPlan(planDraft) } }.controlSize(.small)
                         }
                     }
@@ -142,18 +163,49 @@ struct ContextColumn: View {
 
                 AgentsSection(store: store)
 
-                if let d = store.detail {
-                    VStack(alignment: .leading, spacing: 4) {
-                        SectionLabel(text: "Invite")
-                        CopyField(label: "", value: d.id, mono: true)
-                        Text("Teammates join with this id from the sidebar.").font(.caption2).foregroundStyle(.tertiary)
-                    }
-                }
+                if store.isOwner { InviteSection(store: store) }
             }
             .padding(14)
         }
         .onChange(of: store.detail?.goal ?? "", initial: true) { _, new in goalDraft = new }
         .onChange(of: store.detail?.plan ?? "", initial: true) { _, new in planDraft = new }
+    }
+}
+
+/// Makes an invite link. The server returns a token once and keeps its hash, so
+/// the link is only shown here, until the view goes away.
+struct InviteSection: View {
+    let store: WorkspaceStore
+    @Environment(AppState.self) private var app
+    @State private var link: String?
+    @State private var role = "member"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel(text: "Invite")
+            if let link {
+                CopyField(label: "", value: link, mono: true)
+                if let url = URL(string: link) { ShareLink(item: url).controlSize(.small) }
+                Text("Anyone with this link can join for the next 7 days.").font(.caption2).foregroundStyle(.tertiary)
+            } else {
+                HStack {
+                    Picker("Role", selection: $role) {
+                        Text("Member").tag("member")
+                        Text("Viewer").tag("viewer")
+                    }
+                    .labelsHidden()
+                    Button("Create link", action: create)
+                }
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private func create() {
+        Task {
+            do { link = "\(app.activeServer)/invite/\(try await store.api.createInvite(store.id, role: role))" }
+            catch { store.lastError = error.localizedDescription }
+        }
     }
 }
 
@@ -223,7 +275,7 @@ struct TimelineColumn: View {
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(send)
                 Button("Send", action: send)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!store.canEdit || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(10)
         }

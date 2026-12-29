@@ -37,7 +37,7 @@ struct SidebarView: View {
             BrandMark(size: 11)
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.user?.name ?? "").font(.callout)
-                Text(app.serverURLString).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(app.activeServer).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
             Button("Sign out") { Task { await app.signOut() } }

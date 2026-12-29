@@ -4,9 +4,42 @@ struct RootView: View {
     @Environment(AppState.self) private var app
 
     var body: some View {
-        if app.user == nil {
-            LoginView()
-        } else {
+        @Bindable var app = app
+        Group {
+            if app.user != nil { signedIn }
+            else if let message = app.offlineMessage { offline(message) }
+            else if app.token != nil { ProgressView("Signing in…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else { LoginView() }
+        }
+        .alert("nsemble", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(app.notice ?? "") }
+        .confirmationDialog("Join this workspace?", isPresented: Binding(
+            get: { app.pendingInvite != nil && app.user != nil }, set: { if !$0 { app.pendingInvite = nil } }
+        ), presenting: app.pendingInvite) { token in
+            Button("Join") {
+                Task {
+                    do { try await app.joinWorkspace(invite: token) } catch { app.notice = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("An invite link was opened. Its members will see your name and email, on \(app.activeServer).")
+        }
+    }
+
+    private func offline(_ message: String) -> some View {
+        ContentUnavailableView {
+            Label("Can't reach the server", systemImage: "wifi.exclamationmark")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Try again") { Task { await app.bootstrap() } }.buttonStyle(.borderedProminent).disabled(app.busy)
+            Button("Sign out") { app.signOutLocally() }
+        }
+    }
+
+    private var signedIn: some View {
             NavigationSplitView {
                 SidebarView()
             } detail: {
@@ -16,11 +49,10 @@ struct RootView: View {
                     ContentUnavailableView(
                         "Pick a workspace",
                         systemImage: "square.grid.2x2",
-                        description: Text("Create one or join by id from the sidebar.")
+                        description: Text("Create one, or join with an invite link, from the sidebar.")
                     )
                 }
             }
-        }
     }
 }
 
@@ -35,7 +67,8 @@ struct BrandMark: View {
 }
 
 enum Brand {
-    static let red = Color(red: 1.0, green: 0.17, blue: 0.17)
+    /// The logo's orange (#f84623).
+    static let red = Color(red: 0.973, green: 0.275, blue: 0.137)
     static let ink = Color(red: 0.07, green: 0.08, blue: 0.07)
 }
 
@@ -78,6 +111,7 @@ struct CopyField: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Copy")
+                .accessibilityLabel(label.isEmpty ? "Copy" : "Copy \(label)")
             }
         }
     }

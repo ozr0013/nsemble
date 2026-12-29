@@ -6,6 +6,12 @@ enum APIError: LocalizedError {
     case transport(String)
     case decoding(String)
 
+    /// The server looked at the session and refused it, as opposed to being unreachable.
+    var isUnauthorized: Bool {
+        if case .http(401, _) = self { return true }
+        return false
+    }
+
     var errorDescription: String? {
         switch self {
         case .badURL(let s): return "Bad URL: \(s)"
@@ -18,7 +24,7 @@ enum APIError: LocalizedError {
 
 /// Mirrors web/src/lib/api.ts, plus the agent-scoped surface the MCP bridge
 /// uses, so the Mac app can run an agent of its own.
-final class APIClient {
+final class APIClient: Sendable {
     let baseURL: URL
     let token: String?
 
@@ -43,7 +49,7 @@ final class APIClient {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "content-type")
-        req.setValue("nsemble-mac/0.1", forHTTPHeaderField: "user-agent")
+        req.setValue("nsemble-mac/0.2", forHTTPHeaderField: "user-agent")
         if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "authorization") }
         if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body) }
 
@@ -92,6 +98,7 @@ final class APIClient {
 
     struct Ok: Decodable { let ok: Bool? }
     struct JoinedWorkspace: Decodable { let workspaceId: String }
+    struct InviteEnvelope: Decodable { let token: String }
     struct UserEnvelope: Decodable { let user: User }
     struct AuthEnvelope: Decodable { let user: User; let token: String }
     struct WorkspacesEnvelope: Decodable { let workspaces: [WorkspaceSummary] }
@@ -127,6 +134,10 @@ final class APIClient {
     /// Accepts an invite and returns the workspace it was for.
     func acceptInvite(token: String) async throws -> String {
         try await (post("/api/workspaces/join", ["token": token]) as JoinedWorkspace).workspaceId
+    }
+    /// Owner only. The token comes back once; the server keeps its hash.
+    func createInvite(_ id: String, role: String) async throws -> String {
+        try await (post("/api/workspaces/\(id)/invites", ["role": role]) as InviteEnvelope).token
     }
     func workspace(_ id: String) async throws -> WorkspaceEnvelope { try await get("/api/workspaces/\(id)") }
     func setGoal(_ id: String, _ goal: String) async throws {

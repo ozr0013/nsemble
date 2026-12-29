@@ -76,6 +76,8 @@ struct AgentInfo: Codable, Identifiable, Hashable {
     let ownerId: String
     let scopes: [String]
     let lastSeenAt: String?
+    /// The start of the agent's token, so a client holding a token can tell which agent it is.
+    var tokenPrefix: String? = nil
 }
 
 struct EventActor: Codable, Hashable {
@@ -125,6 +127,16 @@ struct Proposal: Codable, Identifiable, Hashable {
     let agent: ProposalAgent?
 
     var isPending: Bool { status == "pending" }
+    var mayContainSecrets: Bool { !(secrets ?? []).isEmpty }
+
+    /// Whether a compact surface (a notification, the menu bar) can show all of
+    /// this change. Approving means having seen it, so anything longer, any
+    /// rewrite of the whole doc, and anything that looks like a credential is
+    /// decided in the app instead.
+    var fitsCompactReview: Bool {
+        action.kind == "doc.append" && !mayContainSecrets && action.content.count <= 180
+            && action.content.split(separator: "\n", omittingEmptySubsequences: false).count <= 3
+    }
 }
 
 struct WorkspaceCounts: Codable, Hashable {

@@ -11,7 +11,13 @@ final class EventSocket: NSObject, URLSessionWebSocketDelegate {
         case proposals
         case agents
         case presence([Participant])
+        /// The workspace was deleted or this person lost access. No reconnect follows.
+        case ended(String)
     }
+
+    /// The server's close codes for "don't come back" (server/src/lib/realtime.ts).
+    private static let deletedCode = 4404
+    private static let revokedCode = 4403
 
     private struct Raw: Decodable {
         let type: String
@@ -82,8 +88,15 @@ final class EventSocket: NSObject, URLSessionWebSocketDelegate {
         case "proposals": emit(.proposals)
         case "agents": emit(.agents)
         case "presence": emit(.presence(raw.participants ?? []))
+        case "workspace.deleted": end("This workspace was deleted.")
         default: break
         }
+    }
+
+    private func end(_ reason: String) {
+        guard !closed else { return }
+        closed = true
+        emit(.ended(reason))
     }
 
     private func scheduleReconnect() {
@@ -114,6 +127,10 @@ final class EventSocket: NSObject, URLSessionWebSocketDelegate {
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        emit(.disconnected(nil))
+        switch closeCode.rawValue {
+        case Self.deletedCode: end("This workspace was deleted.")
+        case Self.revokedCode: end("You no longer have access to this workspace.")
+        default: emit(.disconnected(nil))
+        }
     }
 }
