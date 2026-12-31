@@ -1,4 +1,5 @@
 import FoundationModels
+import NsembleKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -56,7 +57,7 @@ struct AgentConsoleView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Picker("Provider", selection: $providerRaw) {
-                    ForEach(Provider.allCases) { p in Text(p.label).tag(p.rawValue) }
+                    ForEach(Provider.allCases.filter(ManagedSettings.shared.policy.allows)) { p in Text(p.label).tag(p.rawValue) }
                 }
                 .labelsHidden()
                 .frame(maxWidth: provider.isOnDevice ? 280 : 150)
@@ -184,6 +185,7 @@ struct AgentConsoleView: View {
     // MARK: actions
 
     private func load() {
+        if !ManagedSettings.shared.policy.allows(provider) { providerRaw = Provider.apple.rawValue }
         consoleToken = Keychain.get(tokenKey)
         apiKey = Keychain.get(provider.keychainKey) ?? ""
         if model.isEmpty { model = provider.defaultModel }
@@ -213,6 +215,7 @@ struct AgentConsoleView: View {
     }
 
     private func loadModels() async {
+        guard ManagedSettings.shared.policy.allows(provider) else { status = "Your organization only allows models that run on this Mac."; return }
         guard let client = makeClient() else { status = "Bad provider URL"; return }
         do {
             models = try await client.listModels()
@@ -247,6 +250,11 @@ struct AgentConsoleView: View {
 
     private func run() {
         guard let token = consoleToken else { return }
+        // A choice saved before the policy arrived would still be selected.
+        guard ManagedSettings.shared.policy.allows(provider) else {
+            status = "Your organization only allows models that run on this Mac."
+            return
+        }
         let prompt = task.trimmingCharacters(in: .whitespacesAndNewlines)
         let toolbox = AgentToolbox(api: app.api, agentToken: token)
         let userName = app.user?.name ?? "You"

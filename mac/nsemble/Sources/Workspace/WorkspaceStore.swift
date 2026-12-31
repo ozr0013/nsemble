@@ -1,4 +1,5 @@
 import Foundation
+import NsembleKit
 import Observation
 
 /// Live state for one workspace: detail, shared doc, the event log, proposals,
@@ -243,6 +244,10 @@ final class WorkspaceStore {
     }
 
     func createAgent(name: String, scopes: [String]) async throws -> APIClient.AgentCreated {
+        // Checked here, not only in the sheet, so no other caller can skip it.
+        if scopes.contains("write"), !ManagedSettings.shared.policy.allowWriteScope {
+            throw APIError.http(403, "Your organization doesn't let agents skip the approval gate.")
+        }
         let created = try await api.createAgent(id, name: name, scopes: scopes)
         await refreshDetail()
         return created

@@ -81,6 +81,7 @@ jobs:
             -destination 'generic/platform=macOS' -derivedDataPath build -archivePath build/nsemble.xcarchive \
             -skipMacroValidation -skipPackagePluginValidation \
             CODE_SIGN_IDENTITY="${IDENTITY:--}" OTHER_CODE_SIGN_FLAGS="$TIMESTAMP" CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+            ENABLE_HARDENED_RUNTIME=$([[ "$SIGNED" == true ]] && echo YES || echo NO) \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" NSEMBLE_DEFAULT_SERVER="$SERVER" "${VERSION_ARGS[@]}" \
             | tee build.log | grep -E "error:|\*\* " || { tail -60 build.log; exit 1; }
 
@@ -91,7 +92,14 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -d --entitlements - --xml "$APP" | plutil -convert xml1 -o - - | tee entitlements.txt
           grep -q app-sandbox entitlements.txt
-          codesign -dv "$APP" 2>&1 | grep -q "flags=.*runtime"
+          AGENT="$APP/Contents/MacOS/nsembled"
+          codesign -d --entitlements - --xml "$AGENT" | grep -q app-sandbox
+          # The app only accepts an agent with this identifier.
+          codesign -dv "$AGENT" 2>&1 | grep -x "Identifier=ai.nsemble.mac.agent"
+          plutil -lint "$APP/Contents/Library/LaunchAgents/ai.nsemble.mac.agent.plist"
+          if [[ "$SIGNED" == true ]]; then
+            for f in "$APP" "$AGENT" "$APP/Contents/Frameworks/NsembleKit.framework"; do codesign -dv "$f" 2>&1 | grep -q "flags=.*runtime"; done
+          fi
           lipo -archs "$APP/Contents/MacOS/nsemble"
           plutil -p "$APP/Contents/Info.plist"
           # It has to start: a missing library or a bad entitlement only shows here.

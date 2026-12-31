@@ -2,12 +2,15 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppState.self) private var app
+    @State private var showsOfflineCopy = false
 
     var body: some View {
         @Bindable var app = app
         Group {
             if app.user != nil { signedIn }
-            else if let message = app.offlineMessage { offline(message) }
+            else if let message = app.offlineMessage {
+                if showsOfflineCopy { OfflineView { showsOfflineCopy = false; Task { await app.bootstrap() } } } else { offline(message) }
+            }
             else if app.token != nil { ProgressView("Signing in…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             else { LoginView() }
         }
@@ -35,6 +38,7 @@ struct RootView: View {
             Text(message)
         } actions: {
             Button("Try again") { Task { await app.bootstrap() } }.buttonStyle(.borderedProminent).disabled(app.busy)
+            if OfflineCopy.shared.isOn { Button("View offline copy") { showsOfflineCopy = true } }
             Button("Sign out") { app.signOutLocally() }
         }
     }
@@ -90,6 +94,16 @@ enum Brand {
     /// The logo's orange (#f84623).
     static let red = Color(red: 0.973, green: 0.275, blue: 0.137)
     static let ink = Color(red: 0.07, green: 0.08, blue: 0.07)
+}
+
+/// Why a control is missing or locked.
+struct ManagedNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Label("\(text) Managed by your organization.", systemImage: "lock.fill")
+            .font(.caption).foregroundStyle(.secondary)
+    }
 }
 
 /// Section header used across the context column.

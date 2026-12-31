@@ -1,3 +1,4 @@
+import NsembleKit
 import SwiftUI
 
 struct AgentsSection: View {
@@ -104,7 +105,11 @@ struct AttachAgentSheet: View {
             } else {
                 TextField("Name, e.g. Omar's Claude Code", text: $name).textFieldStyle(.roundedBorder)
                 Toggle("propose: queue writes for a teammate to approve", isOn: $propose)
-                Toggle("write: skip the approval gate (not recommended)", isOn: $write)
+                if ManagedSettings.shared.policy.allowWriteScope {
+                    Toggle("write: skip the approval gate (not recommended)", isOn: $write)
+                } else {
+                    ManagedNote("Agents can't be given write access.")
+                }
                 Text("read is always granted. Scopes are per token and can't be widened later; attach a new agent instead.")
                     .font(.caption).foregroundStyle(.tertiary)
                 if let error { Text(error).foregroundStyle(.red).font(.callout) }

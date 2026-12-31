@@ -1,3 +1,4 @@
+import NsembleKit
 import SwiftUI
 
 struct LoginView: View {
@@ -31,6 +32,9 @@ struct LoginView: View {
                 SecureField("Password", text: $password, prompt: Text(verbatim: registering ? "At least 8 characters" : "Required"))
                     .textContentType(registering ? .newPassword : .password)
                     .onSubmit(submit)
+                if let server = ManagedSettings.shared.policy.serverURL {
+                    LabeledContent("Server") { Label(server, systemImage: "lock.fill").help("Managed by your organization") }
+                } else {
                 DisclosureGroup("Server", isExpanded: $showServer) {
                     TextField("Address", text: $app.serverURLString, prompt: Text(verbatim: "https://nsemble.example.com"))
                         .autocorrectionDisabled()
@@ -39,6 +43,7 @@ struct LoginView: View {
                         Spacer()
                         Button("Test") { Task { await test() } }.controlSize(.small)
                     }
+                }
                 }
                 if let err = app.authError {
                     Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)

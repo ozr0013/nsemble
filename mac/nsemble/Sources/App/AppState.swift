@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import NsembleKit
 import Observation
 
 /// The panels on the right of a workspace, in ⌘1 to ⌘3 order.
@@ -18,6 +19,7 @@ final class AppState {
     static let serverKey = "nsemble.serverURL"
     static let sessionServerKey = "nsemble.sessionServer"
     static let tokenKey = "session.token"
+    static let userKey = "nsemble.sessionUser"
 
     /// Where the next sign-in goes. Editing it never moves the current session.
     var serverURLString: String {
@@ -51,6 +53,40 @@ final class AppState {
         serverURLString = server
         token = Keychain.get(Self.tokenKey)
         sessionServer = UserDefaults.standard.string(forKey: Self.sessionServerKey) ?? (token == nil ? nil : server)
+        ManagedSettings.shared.onChange = { [weak self] in self?.apply($0) }
+        ManagedSettings.shared.start()
+        apply(ManagedSettings.shared.policy)
+    }
+
+    // MARK: managed by an organization
+
+    /// Where a sign-in goes: the organization's server if it named one.
+    var signInServer: String { Self.normalized(ManagedSettings.shared.policy.serverURL ?? serverURLString) }
+
+    private func apply(_ policy: ManagedPolicy) {
+        if let required = policy.serverURL, token != nil, let current = sessionServer, Self.normalized(current) != Self.normalized(required) {
+            signOutLocally()
+            authError = "Your organization now manages which server nsemble uses. Sign in again."
+        }
+        if !policy.allowOfflineCopy, OfflineCopy.shared.isOn {
+            Task {
+                do { try await OfflineCopy.shared.turnOff() }
+                catch { notice = "Your organization turned off offline copies, but this one couldn't be erased. \(error.localizedDescription)" }
+            }
+        }
+    }
+
+    /// What the background agent needs to sync as this person.
+    var syncSession: SyncSession? {
+        guard let token, let id = user?.id ?? UserDefaults.standard.string(forKey: Self.userKey) else { return nil }
+        return SyncSession(server: activeServer, token: token, userID: id)
+    }
+
+    private func signedIn(as person: User) {
+        user = person
+        // Remembered so the agent can be restarted while the server is unreachable.
+        UserDefaults.standard.set(person.id, forKey: Self.userKey)
+        if let session = syncSession { Task { await OfflineCopy.shared.resume(session: session) } }
     }
 
     /// Release builds carry the hosted server's address in Info.plist.
@@ -64,7 +100,7 @@ final class AppState {
     }
 
     /// The server in use: the session's when signed in, otherwise what was typed.
-    var activeServer: String { Self.normalized(token == nil ? serverURLString : (sessionServer ?? serverURLString)) }
+    var activeServer: String { Self.normalized(token == nil ? signInServer : (sessionServer ?? signInServer)) }
     var serverURL: URL? { URL(string: activeServer) }
 
     /// A client bound to the current server and session token. Cheap to make.
@@ -92,7 +128,7 @@ final class AppState {
         busy = true
         defer { busy = false }
         do {
-            user = try await api.me()
+            signedIn(as: try await api.me())
             offlineMessage = nil
             await loadWorkspaces()
         } catch let error as APIError where error.isUnauthorized {
@@ -100,6 +136,7 @@ final class AppState {
             authError = "Your session ended. Sign in again."
         } catch {
             offlineMessage = "Can't reach \(activeServer). \(error.localizedDescription)"
+            if let session = syncSession { Task { await OfflineCopy.shared.resume(session: session) } }
         }
     }
 
@@ -112,7 +149,7 @@ final class AppState {
     }
 
     private func authenticate(_ call: @escaping (APIClient) async throws -> APIClient.AuthEnvelope) async {
-        let server = Self.normalized(serverURLString)
+        let server = signInServer
         guard let url = URL(string: server), url.host() != nil else {
             authError = "Enter a server address, for example https://nsemble.example.com"
             return
@@ -125,7 +162,7 @@ final class AppState {
             UserDefaults.standard.set(server, forKey: Self.sessionServerKey)
             token = result.token
             Keychain.set(result.token, for: Self.tokenKey)
-            user = result.user
+            signedIn(as: result.user)
             authError = nil
             offlineMessage = nil
             await loadWorkspaces()
@@ -147,6 +184,12 @@ final class AppState {
         token = nil
         sessionServer = nil
         UserDefaults.standard.removeObject(forKey: Self.sessionServerKey)
+        UserDefaults.standard.removeObject(forKey: Self.userKey)
+        Task {
+            if let problem = await OfflineCopy.shared.signedOut() {
+                notice = "You're signed out, but the offline copy on this Mac couldn't be erased. \(problem)"
+            }
+        }
         Keychain.delete(Self.tokenKey)
         user = nil
         workspaces = []

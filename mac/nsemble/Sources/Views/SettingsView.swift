@@ -1,3 +1,4 @@
+import NsembleKit
 import ServiceManagement
 import SwiftUI
 
@@ -9,6 +10,10 @@ struct SettingsView: View {
     @AppStorage("nsemble.ollamaHost") private var ollamaHost = ""
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @State private var offlineError: String?
+    @State private var offlineBusy = false
+    private var policy: ManagedPolicy { ManagedSettings.shared.policy }
+    private var offline: OfflineCopy { .shared }
 
     var body: some View {
         @Bindable var app = app
@@ -18,19 +23,34 @@ struct SettingsView: View {
                     .onChange(of: opensAtLogin) { _, on in setOpensAtLogin(on) }
                 Text(loginError ?? "Keeps the menu bar item and notifications ready.")
                     .font(.caption).foregroundStyle(loginError == nil ? .secondary : Color.red)
+                offlineSection
+                if policy.isManaged {
+                    Section("Managed by your organization") {
+                        ForEach(managedRules, id: \.self) { Label($0, systemImage: "lock.fill") }
+                        if !policy.problems.isEmpty {
+                            Label("Not understood, tell your administrator: \(policy.problems.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
 
             Form {
+                if let server = policy.serverURL {
+                    LabeledContent("Server URL", value: server)
+                    ManagedNote("Everyone signs in here.")
+                } else {
                 TextField("Server URL", text: $app.serverURLString)
                 Text("Where the nsemble server runs, for example https://nsemble.example.com, or a computer on your own network. Takes effect at the next sign in.")
                     .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("Server", systemImage: "server.rack") }
 
             Form {
+                if policy.onDeviceModelsOnly { ManagedNote("Agents here may only use models on this Mac.") }
                 Section("API keys (stored in your Keychain)") {
                     SecureField("OpenAI", text: $openai)
                         .onChange(of: openai) { _, v in Keychain.set(v, for: Provider.openai.keychainKey) }
@@ -48,7 +68,47 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Providers", systemImage: "cpu") }
         }
-        .frame(width: 520, height: 340)
+        .frame(width: 540, height: 440)
+    }
+
+    private var managedRules: [String] {
+        [policy.serverURL.map { "Server: \($0)" },
+         policy.onDeviceModelsOnly ? "On-device models only" : nil,
+         policy.allowWriteScope ? nil : "Agents always need approval",
+         policy.allowOfflineCopy ? nil : "No offline copy",
+         policy.allowQuickApproval ? nil : "Approve only in the app"].compactMap { $0 }
+    }
+
+    @ViewBuilder
+    private var offlineSection: some View {
+        Section("Offline") {
+            if policy.allowOfflineCopy {
+                Toggle("Keep an offline copy of my workspaces", isOn: Binding(get: { offline.isOn }, set: setOffline))
+                    .disabled(offlineBusy || app.syncSession == nil)
+                Text(offlineError ?? offlineStatus).font(.caption).foregroundStyle(offlineError == nil ? .secondary : Color.red)
+            } else {
+                ManagedNote("Offline copies are off.")
+            }
+        }
+        .task { if offline.isOn { await offline.syncNow() } }
+    }
+
+    private var offlineStatus: String {
+        guard offline.isOn else { return "A background agent copies your workspaces to this Mac, so you can read them without a connection. Signing out erases it." }
+        if let error = offline.status.error { return "Last try failed: \(error)" }
+        return offline.status.lastSync.map { "Copied \($0.formatted(.relative(presentation: .named)))." } ?? "Copying…"
+    }
+
+    private func setOffline(_ on: Bool) {
+        offlineBusy = true
+        Task {
+            do {
+                if on, let session = app.syncSession { try await offline.turnOn(session: session); await offline.syncNow() }
+                else if !on { try await offline.turnOff() }
+                offlineError = nil
+            } catch { offlineError = error.localizedDescription }
+            offlineBusy = false
+        }
     }
 
     private func setOpensAtLogin(_ on: Bool) {

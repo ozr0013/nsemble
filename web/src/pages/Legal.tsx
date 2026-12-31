@@ -104,6 +104,10 @@ export function Privacy() {
           In the desktop app: the server address and your settings, plus any AI provider API keys and agent tokens you
           enter, encrypted with your operating system's keychain where one is available.
         </li>
+        <li>
+          In the Mac app, only if you turn on the offline copy: the goal, plan, shared document and recent timeline of your
+          workspaces, including members' names. It stays on that Mac and is erased when you turn it off or sign out.
+        </li>
       </ul>
 
       <h2>Who can see what</h2>
