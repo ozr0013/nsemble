@@ -1,172 +1,57 @@
-# Builds the native Mac app. GitLab CI has no macOS runners, so this one runs on
-# the GitHub copy of the repo.
-#
-# Every push that touches the app builds and tests it and keeps a DMG on the run.
-# A `mac-v*` tag also makes a draft release, which a person publishes.
-#
-# With the signing secrets set (see mac/README.md) the DMG is signed with a
-# Developer ID and notarized, so it opens normally on any Mac. Without them it
-# is ad-hoc signed: fine for the team, blocked by Gatekeeper for everyone else,
-# so a tag refuses to make a release from it.
-name: Mac app
-
-on:
-  push:
-    branches: ["**"]
-    paths: ["mac/**", ".github/workflows/mac.yml"]
-    tags: ["mac-v*"]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: mac-${{ github.ref }}
-  cancel-in-progress: true
-
+name: tmp live check
+on: { push: { branches: ["tmp/mac-live-check"] } }
+permissions: { contents: read }
 jobs:
-  build:
+  live:
     runs-on: xcode-27
-    timeout-minutes: 60
-    env:
-      SIGNED: ${{ secrets.MAC_CERTIFICATE_P12 != '' && secrets.NOTARY_KEY_P8 != '' }}
-    outputs:
-      signed: ${{ env.SIGNED }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
-      - name: Generate the Xcode project
-        working-directory: mac
-        run: |
-          brew install xcodegen
-          xcodegen generate
-
-      - name: Test
-        working-directory: mac
-        run: |
-          set -o pipefail
-          xcodebuild test -project nsemble.xcodeproj -scheme nsemble \
-            -destination 'platform=macOS,arch=arm64' -derivedDataPath build \
-            -skipMacroValidation -skipPackagePluginValidation \
-            CODE_SIGN_IDENTITY=- | tee test.log | grep -E "error:|warning: unre|Test Case|\*\* " || { tail -60 test.log; exit 1; }
-
-      - name: Import the signing certificate
-        if: env.SIGNED == 'true'
-        env:
-          P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
-          P12_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-        run: |
-          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
-          PASSWORD="$(openssl rand -base64 24)"
-          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
-          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" >/dev/null
-          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
-          rm "$RUNNER_TEMP/cert.p12"
-          echo "IDENTITY=Developer ID Application" >> "$GITHUB_ENV"
-
-      - name: Build the release app
-        working-directory: mac
-        env:
-          SERVER: ${{ vars.NSEMBLE_SERVER_URL }}
-        run: |
-          set -o pipefail
-          VERSION_ARGS=()
-          if [[ "$GITHUB_REF" == refs/tags/mac-v* ]]; then VERSION_ARGS=("MARKETING_VERSION=${GITHUB_REF_NAME#mac-v}"); fi
-          TIMESTAMP=$([[ "$SIGNED" == true ]] && echo "--timestamp" || echo "--timestamp=none")
-          xcodebuild archive -project nsemble.xcodeproj -scheme nsemble -configuration Release \
-            -destination 'generic/platform=macOS' -derivedDataPath build -archivePath build/nsemble.xcarchive \
-            -skipMacroValidation -skipPackagePluginValidation \
-            CODE_SIGN_IDENTITY="${IDENTITY:--}" OTHER_CODE_SIGN_FLAGS="$TIMESTAMP" CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
-            ENABLE_HARDENED_RUNTIME=$([[ "$SIGNED" == true ]] && echo YES || echo NO) \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" NSEMBLE_DEFAULT_SERVER="$SERVER" "${VERSION_ARGS[@]}" \
-            | tee build.log | grep -E "error:|\*\* " || { tail -60 build.log; exit 1; }
-
-      - name: Check the built app
-        working-directory: mac
-        run: |
-          APP=build/nsemble.xcarchive/Products/Applications/nsemble.app
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign -d --entitlements - --xml "$APP" | plutil -convert xml1 -o - - | tee entitlements.txt
-          grep -q app-sandbox entitlements.txt
-          AGENT="$APP/Contents/MacOS/nsembled"
-          codesign -d --entitlements - --xml "$AGENT" | grep -q app-sandbox
-          # The app only accepts an agent with this identifier.
-          codesign -dv "$AGENT" 2>&1 | grep -x "Identifier=ai.nsemble.mac.agent"
-          plutil -lint "$APP/Contents/Library/LaunchAgents/ai.nsemble.mac.agent.plist"
-          if [[ "$SIGNED" == true ]]; then
-            for f in "$APP" "$AGENT" "$APP/Contents/Frameworks/NsembleKit.framework"; do codesign -dv "$f" 2>&1 | grep -q "flags=.*runtime"; done
-          fi
-          lipo -archs "$APP/Contents/MacOS/nsemble"
-          plutil -p "$APP/Contents/Info.plist"
-          # It has to start: a missing library or a bad entitlement only shows here.
-          "$APP/Contents/MacOS/nsemble" & PID=$!
-          sleep 8
-          kill -0 "$PID" && kill "$PID"
-
-      - name: Make the DMG
-        working-directory: mac
-        run: |
-          mkdir -p dmg
-          cp -R build/nsemble.xcarchive/Products/Applications/nsemble.app dmg/
-          ln -s /Applications dmg/Applications
-          hdiutil create -volname nsemble -srcfolder dmg -ov -format UDZO nsemble.dmg
-          if [[ "$SIGNED" == true ]]; then codesign --sign "$IDENTITY" --timestamp nsemble.dmg; fi
-
-      - name: Notarize
-        if: env.SIGNED == 'true'
-        working-directory: mac
-        env:
-          KEY: ${{ secrets.NOTARY_KEY_P8 }}
-          KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
-        run: |
-          printf '%s' "$KEY" > "$RUNNER_TEMP/notary.p8"
-          xcrun notarytool submit nsemble.dmg --key "$RUNNER_TEMP/notary.p8" --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 30m
-          rm "$RUNNER_TEMP/notary.p8"
-          xcrun stapler staple nsemble.dmg
-          spctl --assess --type open --context context:primary-signature --verbose=2 nsemble.dmg
-
-      - run: cd mac && shasum -a 256 nsemble.dmg | tee nsemble.dmg.sha256
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nsemble-mac${{ env.SIGNED != 'true' && '-unsigned' || '' }}
-          path: |
-            mac/nsemble.dmg
-            mac/nsemble.dmg.sha256
-          if-no-files-found: error
-
-      # Generated on macOS only, so hand it back for committing.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xcodeproj
-          path: |
-            mac/nsemble.xcodeproj
-            mac/nsemble/Info.plist
-            mac/nsemble/nsemble.entitlements
-
-  release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/mac-v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Refuse to release an unsigned app
-        if: needs.build.outputs.signed != 'true'
-        run: |
-          echo "::error::The signing secrets aren't set, so Gatekeeper would block this download. See mac/README.md."
-          exit 1
-      - uses: actions/download-artifact@v4
-        with:
-          name: nsemble-mac
-      - name: Draft the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" nsemble.dmg nsemble.dmg.sha256 --repo "$GITHUB_REPOSITORY" \
-            --draft --title "nsemble for Mac ${GITHUB_REF_NAME#mac-v}" --generate-notes
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          brew install xcodegen postgresql@17 >/dev/null 2>&1
+          (cd mac && xcodegen generate)
+          echo "B64GEN $(cd mac && COPYFILE_DISABLE=1 tar cz nsemble.xcodeproj nsemble/Info.plist nsemble/nsemble.entitlements nsembled/Info.plist nsembled/nsembled.entitlements | base64 | tr -d '\n')"
+          PG=$(brew --prefix postgresql@17)/bin; $PG/initdb -D /tmp/pg -U postgres -A trust >/dev/null; $PG/pg_ctl -D /tmp/pg -o "-p 5599 -k /tmp" -l /tmp/pg.log start; $PG/createdb -h localhost -p 5599 -U postgres n
+          ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci >/dev/null 2>&1; npm run build -w web >/dev/null 2>&1
+      - run: |
+          cd mac && xcodebuild test -project nsemble.xcodeproj -scheme nsemble -destination 'platform=macOS,arch=arm64' -derivedDataPath build -skipMacroValidation -skipPackagePluginValidation CODE_SIGN_IDENTITY=- > t.log 2>&1; R=$?
+          grep -E "error:|Test Case.*(passed|failed)|\\*\\* " t.log | sort -u | head -70; grep -E "(NsembleKit|nsembled|nsemble/Sources).*warning:" t.log | sort -u | head -20; exit $R
+      - run: |
+          export DATABASE_URL=postgres://postgres@localhost:5599/n JWT_SECRET=$(openssl rand -hex 32)
+          sudo rm -rf /Applications/nsemble.app; cp -R mac/build/Build/Products/Debug/nsemble.app /Applications/
+          find /Applications/nsemble.app/Contents -maxdepth 3 | grep -v CodeSig | head -40; codesign -dv /Applications/nsemble.app/Contents/MacOS/nsembled 2>&1 | head -4; codesign --verify --deep --strict /Applications/nsemble.app && echo SIGOK
+          (npm start > /tmp/server.log 2>&1 & echo $! > /tmp/srv); sleep 12; node tmpdemo/scene.mjs full >/dev/null
+          B=ai.nsemble.mac
+          go() { # mode
+            : > /tmp/app.log; open -W --env MODE=$1 --stderr /tmp/app.log /Applications/nsemble.app & P=$!
+            for i in $(seq 1 150); do
+              L=$(grep "SHOT " /tmp/app.log | tail -1); N=$(echo "$L" | awk '{print $3}'); W=$(echo "$L" | awk '{print $4}')
+              if [ -n "$N" ] && [ ! -f /tmp/$N.png ]; then sleep 1; screencapture -x -o -l$W /tmp/$N.png || true; fi
+              G=$(grep "GATE server-down" /tmp/app.log | tail -1); if [ -n "$G" ] && [ ! -f /tmp/g ]; then touch /tmp/g; pkill -f "tsx src/index.ts" || true; lsof -ti tcp:4000 -sTCP:LISTEN | xargs kill -9 || true; sleep 2; defaults write $B gate server-down; fi
+              grep -q "CHECK DONE" /tmp/app.log && break; sleep 0.5
+            done
+            sleep 1; cat /tmp/app.log | grep -v "^$" | head -60; pkill -x nsemble || true; sleep 1
+          }
+          go one
+          launchctl print gui/$(id -u)/ai.nsemble.mac.agent 2>&1 | grep -E "state|pid|path =|program" | head; ps aux | grep "[n]sembled" | head -3
+          go offline
+          cat > /tmp/x.swift <<'S'
+          import Foundation
+          @objc protocol P { func workspaces(reply: @escaping (Data?) -> Void) }
+          let c = NSXPCConnection(machServiceName: "ai.nsemble.mac.agent"); c.remoteObjectInterface = NSXPCInterface(with: P.self); c.resume()
+          let p = c.remoteObjectProxyWithErrorHandler { print("CHECK PASS stranger refused: \($0.localizedDescription)"); exit(0) } as! P
+          p.workspaces { print("CHECK FAIL stranger read \($0?.count ?? -1) bytes"); exit(1) }
+          RunLoop.main.run(until: Date() + 10); print("CHECK FAIL no answer")
+          S
+          swiftc /tmp/x.swift -o /tmp/x 2>&1 | grep error; /tmp/x || true
+          defaults write $B OnDeviceModelsOnly -bool true; go forged
+          (npm start >> /tmp/server.log 2>&1 &); sleep 10
+          sudo mkdir -p "/Library/Managed Preferences"
+          /usr/libexec/PlistBuddy -x -c "Print :PayloadContent:0" mac/managed/nsemble.mobileconfig > /tmp/m.plist
+          plutil -replace ServerURL -string http://127.0.0.1:4000 /tmp/m.plist; plutil -replace AllowOfflineCopy -bool false /tmp/m.plist
+          sudo cp /tmp/m.plist "/Library/Managed Preferences/$B.plist"; sudo chmod 644 "/Library/Managed Preferences/$B.plist"; sudo killall cfprefsd || true; sleep 2
+          go managed
+          log show --last 10m --predicate 'subsystem == "ai.nsemble.mac.agent" OR process == "nsembled"' --style compact 2>/dev/null | grep -iE "error|deny|fault|sync" | tail -15
+          for f in /tmp/*.png; do echo "B64IMG $(basename $f .png) $(base64 -i $f | tr -d '\n')"; done

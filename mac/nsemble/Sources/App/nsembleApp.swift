@@ -31,7 +31,7 @@ struct NsembleApp: App {
                 .environment(app)
                 .frame(minWidth: 1000, minHeight: 620)
                 .tint(Brand.red)
-                .task { await app.bootstrap() }
+                .task { await LiveCheck.run(app) }
                 .onOpenURL { app.open($0) }
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
                     if let id = SpotlightIndex.workspaceID(from: activity) { app.show(workspace: id) }
