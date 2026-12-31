@@ -16,9 +16,10 @@ jobs:
           PG=$(brew --prefix postgresql@17)/bin; $PG/initdb -D /tmp/pg -U postgres -A trust >/dev/null; $PG/pg_ctl -D /tmp/pg -o "-p 5599 -k /tmp" -l /tmp/pg.log start; $PG/createdb -h localhost -p 5599 -U postgres n
           ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci >/dev/null 2>&1; npm run build -w web >/dev/null 2>&1
       - run: |
-          cd mac && xcodebuild test -project nsemble.xcodeproj -scheme nsemble -destination 'platform=macOS,arch=arm64' -derivedDataPath build -skipMacroValidation -skipPackagePluginValidation CODE_SIGN_IDENTITY=- > t.log 2>&1; R=$?
-          grep -E "error:|Test Case.*(passed|failed)|\\*\\* " t.log | sort -u | head -70; grep -E "(NsembleKit|nsembled|nsemble/Sources).*warning:" t.log | sort -u | head -20; exit $R
+          cd mac; R=0; xcodebuild test -project nsemble.xcodeproj -scheme nsemble -destination 'platform=macOS,arch=arm64' -derivedDataPath build -skipMacroValidation -skipPackagePluginValidation CODE_SIGN_IDENTITY=- > t.log 2>&1 || R=$?
+          grep -E "error:|Test Case.*(passed|failed)|\\*\\* " t.log | sort -u | head -70 || true; grep -E "(NsembleKit|nsembled|nsemble/Sources).*warning:" t.log | sort -u | head -20 || true; [ $R = 0 ] || grep -iE "error" t.log | sort -u | head -30; exit $R
       - run: |
+          set +e
           export DATABASE_URL=postgres://postgres@localhost:5599/n JWT_SECRET=$(openssl rand -hex 32)
           sudo rm -rf /Applications/nsemble.app; cp -R mac/build/Build/Products/Debug/nsemble.app /Applications/
           find /Applications/nsemble.app/Contents -maxdepth 3 | grep -v CodeSig | head -40; codesign -dv /Applications/nsemble.app/Contents/MacOS/nsembled 2>&1 | head -4; codesign --verify --deep --strict /Applications/nsemble.app && echo SIGOK
