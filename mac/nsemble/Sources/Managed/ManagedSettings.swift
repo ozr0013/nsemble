@@ -32,7 +32,7 @@ final class ManagedSettings {
         }
         #if canImport(ManagedApp)
         Task {
-            for await configuration in ManagedAppConfigurationProvider().configurations(ManagedPolicy.self) {
+            for await configuration in await ManagedAppConfigurationProvider().configurations(ManagedPolicy.self) {
                 declared = configuration ?? .unmanaged
                 refresh()
             }

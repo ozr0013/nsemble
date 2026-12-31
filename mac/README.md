@@ -36,6 +36,13 @@ It also uses what the Mac already has:
   with nobody looking.
 - **Links.** `nsemble://workspace/<id>` and `nsemble://invite/<token>`. An invite
   asks before joining, and a link can't change which server the app uses.
+- **An offline copy.** Turn it on in Settings and a small background agent keeps
+  the goal, plan, document and recent timeline of your workspaces on this Mac, so
+  you can read them when the server is out of reach. Off by default, read-only,
+  and erased when you sign out.
+- **Managed settings.** A school or company can fix the server, keep agents on
+  device, and turn features off, through MDM or declarative device management.
+  See [managed/README.md](managed/README.md).
 
 ## Build
 
@@ -107,8 +114,34 @@ mac/
     Views/      sidebar, workspace, timeline, proposals, doc, agents, menu bar, settings, console
     Agent/      on-device models, LLM clients (OpenAI-compatible, Anthropic), toolbox, runner
     System/     notifications, App Intents, Spotlight
-  nsembleTests/ unit tests for the logic in Core/
+    Managed/    reads the policy an administrator set
+    Offline/    the app's side of the offline copy
+    (LaunchAgents/ holds the background agent's launchd plist)
+  NsembleKit/   framework the app and the agent share: policy, Core Data store,
+                scheduler, lock, and the XPC contract
+  nsembled/     the background agent
+  managed/      sample profile and declaration for administrators
+  nsembleTests/ unit tests for Core/ and NsembleKit
 ```
+
+## The background agent
+
+`nsembled` is a per-user launch agent inside the app bundle, registered with
+`SMAppService` when someone turns on the offline copy. It is a separate process so
+that the copy stays fresh while the app is closed.
+
+- **One owner for the data.** Only the agent opens the Core Data store. The app
+  asks it for snapshots over XPC, so two processes never write one database.
+- **Both ends check who is calling.** The app and the agent each set a code signing
+  requirement on the connection. In a signed build it pins the identifier and the
+  team. An unsigned build has no team, so it can only check the identifier, which
+  another program could copy.
+- **The session token is only in memory.** The app hands it over on each launch. If
+  the agent restarts while the app is closed, it stops syncing until the app opens.
+- **Syncs don't overlap.** A `DispatchSource` timer fires every minute. A request
+  that arrives during a sync gets one more run after it, however many arrive.
+- **It polls instead of holding the events socket**, because an open events socket
+  shows the person as present.
 
 ## Core AI models
 
@@ -125,7 +158,8 @@ The model has to support tool calling; the app checks when you choose it.
 ## Security
 
 The app is sandboxed, with the hardened runtime on. It can make network
-connections and read the one model folder you pick, nothing else. Plain `http://`
+connections, read the one model folder you pick, and talk to its own background
+agent, which is sandboxed too. Plain `http://`
 works only for this Mac and private networks; anything else needs HTTPS. The
 session token goes only to the server that issued it, even if you edit the server
 address while signed in.
@@ -137,7 +171,7 @@ address while signed in.
 release:
 
 ```sh
-git tag mac-v0.2.0 && git push <github remote> mac-v0.2.0
+git tag mac-v0.3.0 && git push <github remote> mac-v0.3.0
 ```
 
 The website's `/download` page links to the newest published release.

@@ -92,10 +92,12 @@ A real SwiftUI app, not a website in a window.
 - **Approve from the menu bar** or a notification, but only when you can see the whole change.
 - **"What's waiting in nsemble?"** Siri, Shortcuts and Spotlight all work with it. None of them can approve anything. That's on purpose.
 - **"Explain"** asks the on-device model what a proposal really does before you say yes.
+- **Read it offline.** Turn on the offline copy and a background agent keeps your workspaces on this Mac, even while the app is closed. Signing out erases it.
+- **Ready for managed Macs.** A school or company can fix the server and keep agents on device, with a configuration profile or declarative device management. [See the keys](mac/managed/README.md).
 - **Sandboxed.** It reads no files except the model folder you pick.
 
 > [!NOTE]
-> The Mac app is brand new. Live updates, approvals, editing and agent tools are tested against a real server. **The on-device model features are built but not tested end to end yet**, and there's no signed public download yet.
+> The Mac app is brand new. Live updates, approvals, editing and agent tools are tested against a real server. The offline copy and settings from a profile are tested on a real Mac. **The on-device model features, and settings delivered by a device management service, are built but not tested end to end yet**, and there's no signed public download yet.
 
 <details>
 <summary><b>Install or build the Mac app</b></summary>
@@ -373,7 +375,7 @@ The parts we're proud of:
 | Backend | Node.js, Express, WebSockets |
 | Realtime sync | Yjs (CRDT) |
 | Agent integration | Model Context Protocol (stdio and Streamable HTTP) |
-| Native Mac app | SwiftUI, Foundation Models, Core AI, App Intents, Core Spotlight |
+| Native Mac app | SwiftUI, Foundation Models, Core AI, App Intents, Core Spotlight, Core Data, XPC, a launch agent, managed settings (MDM and DDM) |
 | Database | Postgres (Neon) with Drizzle ORM |
 | Platforms | Web, Electron desktop app, native Mac app |
 | CI | GitLab CI for every package but the Mac app, which GitHub Actions builds, tests and packages |
@@ -390,7 +392,7 @@ server/        Express API, WebSockets, Yjs rooms, event log
 web/           Vite + React + Tailwind client
 mcp/           MCP bridge over stdio and HTTP (the bring your own agent part)
 desktop/       Electron shell: tray approvals, notifications, agent console
-mac/           Native SwiftUI client with on-device agents, and its tests
+mac/           Native SwiftUI client, its shared framework and background agent, and its tests
 coordinator/   Resident agent that keeps a workspace on one plan
 scripts/       smoke, CRDT, and MCP checks; desktop preview; Windows helpers
 docs/          Design document, threat model, and Windows server guide
@@ -450,8 +452,8 @@ The smoke suite verifies that a proposal does not change the document, an agent 
 Then, for each version:
 
 ```bash
-git tag mac-v0.2.0
-git push <github remote> mac-v0.2.0
+git tag mac-v0.3.0
+git push <github remote> mac-v0.3.0
 ```
 
 That builds, signs and notarizes the app and drafts a GitHub release. Publish the draft to make it the one `/download` serves. Without the signing secrets the release is refused, since macOS would block the download.
