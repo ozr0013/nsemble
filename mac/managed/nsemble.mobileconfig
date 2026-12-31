@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+	<key>PayloadIdentifier</key>
+	<string>edu.example.nsemble</string>
+	<key>PayloadUUID</key>
+	<string>8E0C0F0E-6B0B-4C55-9D57-2F4B8E6E3A11</string>
+	<key>PayloadDisplayName</key>
+	<string>nsemble</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>ai.nsemble.mac</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>edu.example.nsemble.settings</string>
+			<key>PayloadUUID</key>
+			<string>3B1D6A52-9A0D-4E0F-8C3E-5D1C7B9F4E22</string>
+			<key>PayloadDisplayName</key>
+			<string>nsemble settings</string>
+			<key>ServerURL</key>
+			<string>https://nsemble.example.edu</string>
+			<key>OnDeviceModelsOnly</key>
+			<true/>
+			<key>AllowWriteScope</key>
+			<false/>
+			<key>AllowOfflineCopy</key>
+			<true/>
+			<key>AllowQuickApproval</key>
+			<false/>
+		</dict>
+	</array>
+</dict>
+</plist>

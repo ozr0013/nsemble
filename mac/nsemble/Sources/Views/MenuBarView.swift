@@ -1,3 +1,4 @@
+import NsembleKit
 import SwiftUI
 
 /// Pending approvals one click from the menu bar, so a reviewer never has to
@@ -31,7 +32,7 @@ struct MenuBarView: View {
                             Text("\(a.name) · \(p.action.kind.replacingOccurrences(of: "doc.", with: "")) → \(p.action.docKey ?? "notes")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        if p.fitsCompactReview {
+                        if p.fitsCompactReview, ManagedSettings.shared.policy.allowQuickApproval {
                             Text(p.action.content).font(.caption.monospaced()).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if store.canEdit {
@@ -41,7 +42,7 @@ struct MenuBarView: View {
                                 }
                             }
                         } else {
-                            Text(p.mayContainSecrets ? "May contain a credential." : "Too long to review here.")
+                            Text(p.mayContainSecrets ? "May contain a credential." : "Review this one in the app.")
                                 .font(.caption).foregroundStyle(p.mayContainSecrets ? .red : .secondary)
                             Button("Review in nsemble") { app.show(workspace: store.id, tab: .proposals); openMain() }.controlSize(.small)
                         }

@@ -15,11 +15,13 @@ settings:
     SWIFT_STRICT_CONCURRENCY: minimal
     MACOSX_DEPLOYMENT_TARGET: "27.0"
     ARCHS: arm64
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
-    ENABLE_HARDENED_RUNTIME: true
+    # Release builds turn this on. Ad-hoc signed ones can't: library validation
+    # needs a team to match, so the app would refuse its own framework.
+    ENABLE_HARDENED_RUNTIME: false
     DEAD_CODE_STRIPPING: true
     # The server a fresh install signs in to. The release workflow sets it.
     NSEMBLE_DEFAULT_SERVER: ""
@@ -30,7 +32,19 @@ targets:
     sources:
       - path: nsemble/Sources
       - path: nsemble/Resources
+      - path: nsemble/LaunchAgents
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
     dependencies:
+      - target: NsembleKit
+      - target: nsembled
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
       - package: CoreAIModels
         product: CoreAILM
     info:
@@ -68,6 +82,9 @@ targets:
         # The Core AI model folder the person picks, remembered between launches.
         com.apple.security.files.user-selected.read-only: true
         com.apple.security.files.bookmarks.app-scope: true
+        # Talking to the background agent. The sandbox only lets an app look up
+        # Mach services it was granted.
+        com.apple.security.temporary-exception.mach-lookup.global-name: [ai.nsemble.mac.agent]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.nsemble.mac
@@ -75,16 +92,65 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         SWIFT_EMIT_LOC_STRINGS: false
         ENABLE_PREVIEWS: true
+  # Shared by the app and its background agent.
+  NsembleKit:
+    type: framework
+    platform: macOS
+    sources: [NsembleKit]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.nsemble.kit
+        GENERATE_INFOPLIST_FILE: true
+        DEFINES_MODULE: true
+        SKIP_INSTALL: true
+        LD_DYLIB_INSTALL_NAME: "@rpath/NsembleKit.framework/Versions/A/NsembleKit"
+  # The launch agent. Its Info.plist is built into the binary: a sandboxed tool
+  # needs a bundle identifier, and that is the only place it can have one.
+  nsembled:
+    type: tool
+    platform: macOS
+    sources: [nsembled]
+    dependencies:
+      - target: NsembleKit
+        embed: false
+    info:
+      path: nsembled/Info.plist
+      properties:
+        CFBundleName: nsembled
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            10.0.0.0/8: { NSExceptionAllowsInsecureHTTPLoads: true }
+            172.16.0.0/12: { NSExceptionAllowsInsecureHTTPLoads: true }
+            192.168.0.0/16: { NSExceptionAllowsInsecureHTTPLoads: true }
+        NSLocalNetworkUsageDescription: nsemble keeps an offline copy from a server on your own network.
+    entitlements:
+      path: nsembled/nsembled.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.nsemble.mac.agent
+        PRODUCT_NAME: nsembled
+        CREATE_INFOPLIST_SECTION_IN_BINARY: true
+        GENERATE_INFOPLIST_FILE: false
+        SKIP_INSTALL: true
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
   nsembleTests:
     type: bundle.unit-test
     platform: macOS
-    # Pure logic only, compiled in directly, so tests need no running app.
+    # The framework, and the app's pure logic compiled in directly, so tests need no running app.
     sources:
       - path: nsembleTests
       - path: nsemble/Sources/Core/DocDraft.swift
       - path: nsemble/Sources/Core/DeepLink.swift
       - path: nsemble/Sources/Core/Models.swift
       - path: nsemble/Sources/Core/Conflicts.swift
+    dependencies:
+      - target: NsembleKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true

@@ -1,4 +1,5 @@
 import Foundation
+import NsembleKit
 import UserNotifications
 
 /// Tells you an agent is waiting. A short append can be decided from the
@@ -43,7 +44,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
         content.sound = .default
         content.threadIdentifier = workspace.id
-        content.categoryIdentifier = proposal.fitsCompactReview && workspace.canEdit ? Category.decide : Category.review
+        content.categoryIdentifier = proposal.fitsCompactReview && workspace.canEdit && ManagedSettings.shared.policy.allowQuickApproval ? Category.decide : Category.review
         content.userInfo = ["workspace": workspace.id, "proposal": proposal.id]
         center.add(UNNotificationRequest(identifier: proposal.id, content: content, trigger: nil))
     }
@@ -82,7 +83,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             let store = app.store(for: workspaceID)
             await store.refreshProposals()
             // Check it again: the server's copy decides, not what the banner said.
-            guard let proposal = store.pending.first(where: { $0.id == proposalID }), proposal.fitsCompactReview else {
+            guard let proposal = store.pending.first(where: { $0.id == proposalID }), proposal.fitsCompactReview,
+                  ManagedSettings.shared.policy.allowQuickApproval else {
                 app.show(workspace: workspaceID, tab: .proposals)
                 return
             }
